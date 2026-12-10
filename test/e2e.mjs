@@ -1,0 +1,111 @@
+// End-to-end: the BUILT extension in a real Chromium. A faked youtube.com page plays a real video, the content script records it, the
+// background stores it, and the stats page shows it. Then synthetic history is imported and every tab is rendered and screenshotted.
+import { createRequire } from 'node:module';
+import { mkdtempSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import assert from 'node:assert/strict';
+import { synth } from './fixtures/synth.mjs';
+import { makeBackup } from '../src/core/backup.ts';
+
+const require = createRequire('/opt/node-tools/node_modules/');
+const { chromium } = require('playwright');
+const ext = resolve('dist/extension'), shots = process.env.SHOTS ?? join(tmpdir(), 'turboviewer-shots');
+mkdirSync(shots, { recursive: true });
+const work = mkdtempSync(join(tmpdir(), 'tv-e2e-'));
+const clip = join(work, 'clip.webm');
+execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=15', '-f', 'lavfi', '-i', 'sine=frequency=440', '-t', '40', '-c:v', 'libvpx', '-b:v', '200k', '-c:a', 'libvorbis', clip]);
+const clipBytes = (await import('node:fs')).readFileSync(clip);
+
+const page_html = (id, title) => `<!doctype html><html><head><title>${title} - YouTube</title></head><body>
+<ytd-watch-metadata><h1>${title}</h1><div id="owner"><ytd-channel-name><a href="/channel/UC${'z'.repeat(22)}">Fake Channel</a></ytd-channel-name></div></ytd-watch-metadata>
+<div id="movie_player" class="html5-video-player"><video class="html5-main-video" src="/clip.webm" muted loop></video></div></body></html>`;
+
+const ctx = await chromium.launchPersistentContext(mkdtempSync(join(work, 'profile-')), {
+  channel: 'chromium', headless: true, viewport: { width: 1100, height: 900 }, deviceScaleFactor: 1,
+  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, '--autoplay-policy=no-user-gesture-required'],
+});
+let sw = ctx.serviceWorkers()[0] ?? await ctx.waitForEvent('serviceworker', { timeout: 15000 });
+const extId = new URL(sw.url()).host;
+console.log('extension loaded', extId);
+
+await ctx.route('https://www.youtube.com/**', (route) => {
+  const u = new URL(route.request().url());
+  if (u.pathname === '/clip.webm') return route.fulfill({ status: 200, contentType: 'video/webm', body: clipBytes });
+  const v = u.searchParams.get('v') ?? 'x';
+  return route.fulfill({ status: 200, contentType: 'text/html', body: page_html(v, v === 'aaaaaaaaaaa' ? 'First fake video' : 'Second fake video') });
+});
+
+// 1. watch video A for ~6 s, pause 3 s (must not count), then SPA-navigate to video B for ~4 s, then leave
+const page = await ctx.newPage();
+const errors = []; page.on('pageerror', (e) => errors.push(e.message));
+await page.goto('https://www.youtube.com/watch?v=aaaaaaaaaaa');
+await page.evaluate(() => document.querySelector('video').play());
+await page.waitForTimeout(6000);
+await page.evaluate(() => document.querySelector('video').pause());
+await page.waitForTimeout(3000);
+await page.evaluate(() => { history.pushState({}, '', '/watch?v=bbbbbbbbbbb'); document.querySelector('h1').textContent = 'Second fake video'; });
+await page.evaluate(() => { const v = document.querySelector('video'); v.currentTime = 0; return v.play(); });
+await page.waitForTimeout(4000);
+await page.goto('about:blank'); // pagehide flushes video B
+await page.waitForTimeout(1500);
+
+const stats = await ctx.newPage();
+await stats.goto(`chrome-extension://${extId}/stats.html?tab=history`);
+await stats.waitForSelector('#minMs');
+await stats.selectOption('#minMs', '0'); // the default (30 s or more) would hide these short test watches
+await stats.waitForSelector('.row');
+const rows = await stats.$$eval('.row', (els) => els.map((e) => e.textContent.replace(/\s+/g, ' ').trim()));
+console.log(rows);
+assert.equal(rows.length, 2, 'two watches recorded');
+const [b, a] = rows; // newest first
+assert.match(a, /First fake video/); assert.match(a, /Fake Channel/); assert.match(b, /Second fake video/);
+// A played ~6 s then was paused for 3 s: it must show about 6 s, not 9 s
+const secs = (t) => { const m = /(\d+) s/.exec(t); return m ? Number(m[1]) : NaN; };
+assert.ok(secs(a) >= 5 && secs(a) <= 8, `video A watched ~6 s, got: ${a}`);
+assert.ok(secs(b) >= 3 && secs(b) <= 6, `video B watched ~4 s, got: ${b}`);
+await stats.screenshot({ path: join(shots, '1-first-recording.png') });
+await stats.selectOption('#minMs', '30000');
+
+// 2. clear it and load rich synthetic history: exact watches by restoring a backup, older ones by importing a Takeout file
+const { exact, takeoutEntries } = synth();
+writeFileSync(join(work, 'backup.json'), JSON.stringify(makeBackup(exact)));
+writeFileSync(join(work, 'watch-history.json'), JSON.stringify(takeoutEntries));
+await stats.goto(`chrome-extension://${extId}/stats.html?tab=data`);
+stats.on('dialog', (d) => d.accept());
+await stats.click('#wipe');
+await stats.waitForFunction(() => /All history deleted/.test(document.querySelector('.notice')?.textContent ?? ''));
+await stats.setInputFiles('#restore', join(work, 'backup.json'));
+await stats.waitForFunction(() => /Restored: \d+ new/.test(document.querySelector('.notice')?.textContent ?? ''));
+const n1 = await stats.textContent('.notice');
+await stats.setInputFiles('#takeout', join(work, 'watch-history.json'));
+await stats.waitForFunction(() => /Read \d+ watches/.test(document.querySelector('.notice')?.textContent ?? ''));
+const n2 = await stats.textContent('.notice');
+console.log(n1, '|', n2);
+assert.match(n1, /Restored: \d{3,} new/); assert.match(n2, /skipped 2 /);
+await stats.setInputFiles('#takeout', join(work, 'watch-history.json'));
+await stats.waitForTimeout(800);
+assert.match(await stats.textContent('.notice'), /; 0 were new/, 'importing the same Takeout twice adds nothing');
+await stats.screenshot({ path: join(shots, '2-data.png'), fullPage: true });
+
+for (const tab of ['overview', 'top', 'activity', 'insights', 'history']) {
+  await stats.click(`[data-tab="${tab}"]`);
+  await stats.waitForTimeout(300);
+  const bad = await stats.$$eval('main', (m) => /NaN|undefined|Infinity/.test(m[0].textContent));
+  assert.equal(bad, false, `${tab} has NaN/undefined`);
+  await stats.screenshot({ path: join(shots, `3-${tab}.png`), fullPage: tab !== 'history' });
+}
+const insightCount = (await stats.click('[data-tab="insights"]'), await stats.$$eval('.insight', (e) => e.length));
+assert.ok(insightCount >= 6, `expected several insights, got ${insightCount}`);
+
+// phone width
+await stats.setViewportSize({ width: 390, height: 800 });
+await stats.click('[data-tab="overview"]');
+const overflow = await stats.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+assert.ok(overflow <= 1, `horizontal overflow at 390px: ${overflow}`);
+await stats.screenshot({ path: join(shots, '4-phone-overview.png'), fullPage: true });
+
+assert.deepEqual(errors, [], 'no page errors on the fake youtube page');
+await ctx.close();
+console.log('E2E OK. screenshots in', shots);

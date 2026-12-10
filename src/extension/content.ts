@@ -1,0 +1,88 @@
+import { PlayTracker, type VideoInfo } from '../core/tracker.ts';
+import type { Watch } from '../core/model.ts';
+
+/**
+ * Runs on youtube.com. Watches the page's <video> through its media events (they do not bubble, so they are caught in the capture phase
+ * on the document) and a once-a-second check for navigation, because YouTube changes video without reloading the page. It reads the title
+ * and channel from the page and hands finished watches to the background script. It never changes the page and sends nothing anywhere.
+ */
+type Api = { runtime: { sendMessage: (m: unknown) => Promise<unknown> | void } };
+const api = ((globalThis as unknown as { browser?: Api }).browser ?? (globalThis as unknown as { chrome: Api }).chrome);
+
+const ID = /^[\w-]{11}$/;
+
+export function videoFromUrl(href: string): { videoId: string; kind: Watch['kind'] } | null {
+  let u: URL; try { u = new URL(href); } catch { return null; }
+  const s = /^\/shorts\/([\w-]{11})/.exec(u.pathname); if (s) return { videoId: s[1], kind: 'short' };
+  const l = /^\/live\/([\w-]{11})/.exec(u.pathname); if (l) return { videoId: l[1], kind: 'live' };
+  const v = u.searchParams.get('v');
+  return u.pathname === '/watch' && v && ID.test(v) ? { videoId: v, kind: 'video' } : null;
+}
+
+const text = (el: Element | null | undefined) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim();
+
+/** Title, channel and channel id as the page shows them right now; empty strings when a part has not rendered yet. */
+export function readMeta(doc: Document): { title: string; channel: string; channelId: string | null } {
+  const ms = (doc.defaultView?.navigator as Navigator | undefined)?.mediaSession?.metadata;
+  const title = text(doc.querySelector('ytd-watch-metadata h1')) || ms?.title || '';
+  const owner = doc.querySelector('ytd-watch-metadata #owner ytd-channel-name a, #owner ytd-channel-name a, ytd-reel-video-renderer[is-active] #channel-name a');
+  const channel = text(owner) || ms?.artist || '';
+  const href = owner?.getAttribute('href') ?? '';
+  const channelId = /\/channel\/(UC[\w-]{22})/.exec(href)?.[1] ?? null;
+  return { title, channel, channelId };
+}
+
+export function start(doc: Document, send: (w: Watch) => void, device: string | null = null): { sync: () => void; stop: () => void; tracker: PlayTracker } {
+  const win = doc.defaultView!;
+  const tracker = new PlayTracker({ now: () => Date.now(), device, onWatch: send });
+  const video = (): HTMLVideoElement | null => doc.querySelector('video.html5-main-video, #movie_player video, video');
+  const isAd = () => !!doc.querySelector('.html5-video-player.ad-showing, #movie_player.ad-showing');
+
+  const sync = () => {
+    const v = video(), cur = videoFromUrl(win.location.href);
+    if (!cur) { tracker.leave(); return; }
+    const m = readMeta(doc), info: VideoInfo = { videoId: cur.videoId, kind: cur.kind, ...m, length: v && Number.isFinite(v.duration) && v.duration > 0 && v.duration < 86_400 ? v.duration : null };
+    tracker.load(info);
+    tracker.update(info);
+    tracker.setAd(isAd(), v?.currentTime ?? 0);
+    // Reconcile with what the element is really doing. The script can attach after playback started (install, reload, a slow page), and
+    // then the `playing` event was never seen; without this that whole watch would count as zero.
+    if (v) {
+      if (!v.paused && !v.ended && v.readyState >= 3) tracker.playing(v.currentTime);
+      else tracker.paused(v.currentTime);
+    }
+  };
+
+  const onEvent = (e: Event) => {
+    // not `instanceof HTMLVideoElement`: in a content script's isolated world that can be a different constructor than the page's
+    const v = e.target as HTMLVideoElement | null;
+    if (!v || v.tagName !== 'VIDEO') return;
+    sync();
+    switch (e.type) {
+      case 'playing': tracker.playing(v.currentTime); break;
+      case 'pause': case 'waiting': tracker.paused(v.currentTime); break;
+      case 'ended': tracker.ended(v.currentTime); break;
+      case 'timeupdate': case 'seeked': tracker.progress(v.currentTime); break;
+    }
+  };
+  const types = ['playing', 'pause', 'waiting', 'ended', 'timeupdate', 'seeked'];
+  for (const t of types) doc.addEventListener(t, onEvent, true);
+  const timer = win.setInterval(sync, 1000);
+  const bye = () => tracker.leave();
+  win.addEventListener('pagehide', bye);
+  win.addEventListener('beforeunload', bye);
+  doc.addEventListener('visibilitychange', () => { if (doc.visibilityState === 'hidden') { /* keep the watch: a hidden tab can still play */ } });
+  return { sync, tracker, stop: () => { for (const t of types) doc.removeEventListener(t, onEvent, true); win.clearInterval(timer); win.removeEventListener('pagehide', bye); win.removeEventListener('beforeunload', bye); tracker.leave(); } };
+}
+
+// the extension entry: only when running as a content script (not when imported by tests)
+if (typeof document !== 'undefined' && (globalThis as unknown as { __TV_TEST__?: boolean }).__TV_TEST__ !== true && api?.runtime?.sendMessage) {
+  const pending: Watch[] = [];
+  const flush = async () => {
+    while (pending.length) {
+      try { await api.runtime.sendMessage({ type: 'watch', watch: pending[0] }); pending.shift(); } catch { return; } // extension reloaded: keep it for the next try
+    }
+  };
+  const send = (w: Watch) => { pending.push(w); void flush(); };
+  Promise.resolve(api.runtime.sendMessage({ type: 'device' })).then((r) => start(document, send, (r as { device?: string } | undefined)?.device ?? null)).catch(() => start(document, send, null));
+}

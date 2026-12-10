@@ -1,0 +1,18 @@
+import { putWatches, getMeta } from './db.ts';
+import type { Watch } from '../core/model.ts';
+
+/** Writes the watches the content script sends, and opens the stats page from the toolbar button. Nothing leaves the browser. */
+type Api = { runtime: { onMessage: { addListener: (f: (m: unknown, s: unknown, send: (r: unknown) => void) => boolean | void) => void }; getURL: (p: string) => string }; tabs: { create: (o: { url: string }) => void }; action?: { onClicked: { addListener: (f: () => void) => void } } };
+const api = ((globalThis as unknown as { browser?: Api }).browser ?? (globalThis as unknown as { chrome: Api }).chrome);
+
+api.runtime.onMessage.addListener((m, _sender, send) => {
+  const msg = m as { type?: string; watch?: Watch };
+  if (msg?.type === 'watch' && msg.watch) {
+    putWatches([msg.watch]).then(() => send({ ok: true }), (e) => send({ ok: false, error: String(e) }));
+    return true; // answer asynchronously
+  }
+  if (msg?.type === 'device') { getMeta('device', 'This browser').then((d) => send({ device: d })); return true; }
+  return false;
+});
+
+api.action?.onClicked.addListener(() => api.tabs.create({ url: api.runtime.getURL('stats.html') }));

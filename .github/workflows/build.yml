@@ -1,0 +1,40 @@
+# Every push to main is checked, built and released (the engine's "main only" direct-push form: no pull requests, branches are not built).
+# Version vYYYY.M.N, lowercase asset names. The extension is one zip that loads in Chrome, Brave, Edge and Firefox.
+name: Build and release
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**']
+  workflow_dispatch:
+# One release at a time, never cancelled half way (two runs would pick the same next version).
+concurrency:
+  group: build-release
+  cancel-in-progress: false
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: pnpm/action-setup@v4
+        with: { version: 10 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm typecheck
+      - run: pnpm test
+      - id: pick
+        run: |
+          prefix="$(date -u +%Y.%-m)."
+          last=$(git tag -l "v${prefix}*" | sed "s/^v${prefix}//" | sort -n | tail -1)
+          echo "version=${prefix}$(( ${last:--1} + 1 ))" >> "$GITHUB_OUTPUT"
+      - name: Build and zip the extension
+        run: TV_VERSION="${{ steps.pick.outputs.version }}" node scripts/build.mjs --zip
+      - name: Publish the release
+        run: |
+          v="${{ steps.pick.outputs.version }}"
+          gh release create "v$v" "dist/turboviewer-$v-extension.zip" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "v$v" --notes "Commit ${GITHUB_SHA::7}. Unzip and load as an unpacked extension (see docs/guides/GETTING_STARTED.md)."

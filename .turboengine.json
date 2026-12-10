@@ -1,0 +1,9 @@
+{
+  "engine": { "repo": "TurboNZL/turboengine", "ref": "20a7dee" },
+  "modules": ["logos"],
+  "themes": "off",
+  "moved": {
+    "branding/logo.json": "branding/logo.json"
+  },
+  "notes": "A browser extension with no server, so most engine modules do not apply: no port (docs/PORTS.md), no self-hosted-server, no updaters (the browser stores update extensions; until it is in a store, releases are a zip), no cloudflare-access or device-pairing. `logos` is taken with the emblem `eye` (a lens with a play-button pupil, scripts/logo/emblems/eye.json) in magenta #ff4fb8; its outputs go to extension/icons/. `release-pipeline` is taken only in the engine's 'main only' direct-push form, written as one .github/workflows/build.yml (check, version vYYYY.M.N, zip, release): there is no auto-pr.yml and no prebuilt-release reuse. `guides-and-docs` is taken for the docs/guides vs docs/development split only; there is no in-app Guides tab. Themes are OFF: the stats page has its own small stylesheet (src/extension/stats.css) and follows the system's light/dark; if the engine's themes are wanted later, the page is plain DOM and can adopt `appearance`. Stats maths (src/core/stats.ts, filter.ts, insights.ts) is adapted from TurboMusic's lib/listenStats.ts and statsFilter.ts, written for videos and channels instead of tracks and artists; port improvements both ways."
+}

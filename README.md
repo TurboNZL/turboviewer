@@ -1,0 +1,49 @@
+# TurboViewer
+
+<img src="extension/icons/icon-128.png" alt="TurboViewer logo" align="right" width="96">
+
+Your YouTube history and stats, kept on your own device. A browser extension that records what you watch, shows you stats and
+insights about it, imports your old Google Takeout history, and backs it all up to a file you control.
+
+It does not replace YouTube or block ads (use uBlock Origin or Brave Shields for that). It does not need an account, a server, or a network:
+nothing it records ever leaves your browser. The point is that your watch history becomes yours, so Google's copy of it matters less,
+and if you ever leave, your history comes with you.
+
+## Features
+- **Records real watch time**, not just "opened": the time the video was really playing (not paused, not an ad), how far you got, whether it was a Short or live, and which device.
+- **Stats** in the style of TurboMusic's: top channels and videos, a year-calendar, hour and weekday heatmaps, streaks, sessions, "on this day", range and filter controls.
+- **Insights**: how much of a video you usually finish, which channels you always finish and which you drop, quick exits, rewatches, Shorts share, longest binge, discovery month, channels you drifted from, peak hour, and more. An insight only appears when there is enough history to say something honest.
+- **Takeout import** (`watch-history.json`): your past, with no durations (so it counts in watches, not in time), de-duplicated against what the extension recorded.
+- **Backup and restore**: one file, optionally encrypted (AES-GCM, key from a passphrase). Restoring merges and never duplicates, so the same file, or one from another device, can be imported any number of times.
+- **Private by construction**: no network access of its own, no analytics, thumbnails off by default (they would be fetched from YouTube).
+
+## Install
+Download `turboviewer-<version>-extension.zip` from the [latest release](https://github.com/turbonzl/turboviewer/releases/latest), unzip it, then:
+- **Chrome / Brave / Edge:** open `chrome://extensions` (or `brave://extensions`), turn on Developer mode, **Load unpacked**, pick the unzipped folder.
+- **Firefox:** open `about:debugging#/runtime/this-firefox`, **Load Temporary Add-on**, pick `manifest.json` in the folder (temporary until the extension is signed).
+
+Click the toolbar button to open the stats page. See [`docs/guides/GETTING_STARTED.md`](docs/guides/GETTING_STARTED.md).
+
+## Status
+Written and tested in a sandbox without access to real YouTube. The recording logic, the Takeout and backup code and the stats are unit
+tested, and the built extension is run end to end in a real Chromium against a faked YouTube page (a real video plays, the watch is
+recorded, the stats page shows it). **Not yet verified:** the page-reading selectors against the real YouTube site (title, channel,
+ad detection; `mediaSession` is the fallback), Firefox and Firefox for Android, Brave. Not built yet: device-to-device sync, an Android wrapper.
+
+## Build and test
+```
+pnpm install
+pnpm test          # unit tests (core: tracker, Takeout, stats, insights, backup)
+pnpm typecheck
+pnpm build         # dist/extension  (add --zip for the release zip)
+pnpm e2e           # needs Playwright's Chromium and ffmpeg; loads the built extension (see test/e2e.mjs)
+```
+
+## Releases
+Every push to `main` is checked and released as `vYYYY.M.N` (`.github/workflows/build.yml`).
+
+## Engine
+Built on [TurboNZL/turboengine](https://github.com/TurboNZL/turboengine) (`.turboengine.json` says which commit and modules, and why most do not apply).
+
+## License
+PolyForm Noncommercial 1.0.0, see `LICENSE`.
