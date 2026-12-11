@@ -135,7 +135,8 @@ public class MainActivity extends Activity {
         s.setDomStorageEnabled(true);
         s.setDatabaseEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
-        s.setSupportMultipleWindows(false);
+        s.setSupportMultipleWindows(true);
+        s.setJavaScriptCanOpenWindowsAutomatically(false);
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
@@ -150,13 +151,7 @@ public class MainActivity extends Activity {
         yt.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
-                Uri u = r.getUrl();
-                String scheme = u.getScheme() == null ? "" : u.getScheme();
-                if (scheme.equals("http") || scheme.equals("https")) {
-                    if (Policy.allowedHost(u.getHost())) return false;
-                    openExternal(u.toString());
-                }
-                return true; // other apps' schemes (intent:, vnd.youtube:) are dropped, the page stays
+                return routeYoutubeLink(r.getUrl().toString());
             }
 
             @Override
@@ -182,6 +177,32 @@ public class MainActivity extends Activity {
         });
 
         yt.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, android.os.Message resultMsg) {
+                // A popup (sign-in prompts use them): follow it in this view when it is ours, never open a second window.
+                WebView t = new WebView(MainActivity.this);
+                t.setWebViewClient(new WebViewClient() {
+                    @Override
+                    public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                        popupTo(r.getUrl().toString());
+                        v.destroy();
+                        return true;
+                    }
+
+                    @Override
+                    public void onPageStarted(WebView v, String url, Bitmap icon) {
+                        if (url != null && !url.equals("about:blank")) {
+                            popupTo(url);
+                            v.stopLoading();
+                            v.destroy();
+                        }
+                    }
+                });
+                ((WebView.WebViewTransport) resultMsg.obj).setWebView(t);
+                resultMsg.sendToTarget();
+                return true;
+            }
+
             @Override
             public void onShowCustomView(View view, CustomViewCallback callback) {
                 if (customView != null) {
@@ -481,6 +502,44 @@ public class MainActivity extends Activity {
         } catch (Exception e) {
             return "";
         }
+    }
+
+    /** Recent link decisions (host and masked path only), for the diagnostics report. */
+    static final java.util.ArrayDeque<String> navLog = new java.util.ArrayDeque<>();
+
+    static synchronized void logNav(String what, String url) {
+        if (navLog.size() >= 40) navLog.removeFirst();
+        navLog.addLast(what + " " + Policy.shape(url));
+    }
+
+    /** Decides what a link from the YouTube page does; returns true when the view must not load it itself. */
+    private boolean routeYoutubeLink(String url) {
+        String inApp = Policy.fromIntentUrl(url);
+        if (inApp != null) {
+            logNav("intent->", inApp);
+            url = inApp;
+            Uri iu = Uri.parse(url);
+            if (Policy.allowedHost(iu.getHost())) {
+                final String go = url;
+                runOnUiThread(() -> yt.loadUrl(go));
+                return true;
+            }
+        }
+        Uri u = Uri.parse(url);
+        String scheme = u.getScheme() == null ? "" : u.getScheme();
+        if (scheme.equals("http") || scheme.equals("https")) {
+            if (Policy.allowedHost(u.getHost())) return false;
+            logNav("external", url);
+            final String ext = url;
+            runOnUiThread(() -> openExternal(ext));
+        } else {
+            logNav("dropped", url);
+        }
+        return true; // other apps' schemes (vnd.youtube:) are dropped, the page stays
+    }
+
+    private void popupTo(String url) {
+        if (!routeYoutubeLink(url)) runOnUiThread(() -> yt.loadUrl(url));
     }
 
     private void openExternal(String url) {
