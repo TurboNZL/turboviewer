@@ -37,6 +37,7 @@ const fakeNative = () => {
     removeWatches: (j) => { const m = load(); for (const id of JSON.parse(j)) m.delete(id); save(m); },
     clearWatches: () => save(new Map()),
     getMeta: (k) => meta().get(k) ?? '', setMeta: (k, v) => { const m = meta(); m.set(k, v); localStorage.setItem('fake.meta', JSON.stringify([...m])); },
+    adsBlocked: () => localStorage.getItem('fake.ads') !== 'off', setAdsBlocked: (on) => localStorage.setItem('fake.ads', on ? 'on' : 'off'), pipAuto: () => true, setPipAuto: () => {},
     version: () => '2026.12.1', installUpdate: (u) => { window.__installing = u; }, openUrl: () => {}, saveText: (n, t) => window.__saved.push([n, t.length]),
   };
 };
@@ -64,7 +65,16 @@ await stats.click('[data-tab="data"]'); await stats.click('#export');
 const saved = await stats.evaluate(() => window.__saved);
 assert.equal(saved.length, 1); assert.match(saved[0][0], /^turboviewer-backup-.*\.json$/); assert.ok(saved[0][1] > 100_000);
 // the app updater: the page sees the app's version and offers the .apk through the app
-await stats.click('[data-tab="app"]'); await stats.click('#updCheck');
+await stats.click('[data-tab="app"]');
+// app-only settings: ad switch, captions, page theme (saved through the native store the page script reads at start)
+await stats.waitForSelector('#adsOn'); await stats.uncheck('#adsOn'); assert.equal(await stats.evaluate(() => localStorage.getItem('fake.ads')), 'off');
+const setSelA = (id, v) => stats.evaluate(([i, x]) => { const e = document.getElementById(i); e.value = x; e.dispatchEvent(new Event('change', { bubbles: true })); }, [id, v]);
+await setSelA('lk-size', '150'); await setSelA('lk-edge', 'outline'); await setSelA('lk-mode', 'black');
+const savedLook = JSON.parse(await stats.evaluate(() => JSON.parse(localStorage.getItem('fake.meta')).find(([k]) => k === 'look')[1]));
+assert.equal(savedLook.captions.size, 150); assert.equal(savedLook.captions.edge, 'outline'); assert.equal(savedLook.page.mode, 'black');
+assert.match(await stats.textContent('#capSample'), /captions look/);
+globalThis.__look = savedLook;
+await stats.click('#updCheck');
 await stats.waitForSelector('#updApk');
 await stats.click('#updApk');
 assert.match(await stats.evaluate(() => window.__installing), /turboviewer-2099\.1\.0-android\.apk$/);
@@ -113,6 +123,11 @@ await yt.waitForTimeout(6500);
 const shortPosts = await yt.evaluate(() => window.__posts.slice());
 assert.ok(shortPosts.length >= 1, 'the short was recorded');
 assert.equal(shortPosts.at(-1).kind, 'short'); assert.equal(shortPosts.at(-1).title, 'A short thing', 'a short has its title, not its id'); assert.equal(shortPosts.at(-1).channel, 'Phone channel');
+// looks: captions and the page theme from the saved settings
+await yt.evaluate(() => { document.body.insertAdjacentHTML('beforeend', '<span class="ytp-caption-segment" id="cap">hello</span>'); });
+await yt.evaluate((l) => window.__tvLook(l), globalThis.__look);
+assert.equal(await yt.$eval('#cap', (e) => getComputedStyle(e).fontSize), `${Math.round(parseFloat(await yt.$eval('#cap', (e) => getComputedStyle(e.parentElement).fontSize)) * 1.5 * 100) / 100}px`.replace(/\.0+px$/, 'px'), 'caption size follows the setting');
+assert.equal(await yt.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(0, 0, 0)', 'black page theme');
 // one dock: YouTube's own bar is hidden, the dock can drive the page, and the page says where it is
 await yt.waitForTimeout(1200);
 assert.ok((await yt.evaluate(() => window.__navs)).includes('/shorts/bbbbbbbbbbb'), 'the app is told which page shows');

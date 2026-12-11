@@ -61,4 +61,13 @@ final class Policy {
         String path = slash < 0 ? "" : rest.substring(slash).replaceAll("[A-Za-z0-9_-]{8,}", "*").replaceAll("\\d+", "#");
         return sch + "://" + host + path;
     }
+
+    /** Android refuses a picture-in-picture window outside 1:2.39 .. 2.39:1; a video of unknown size is 16:9. Returns {width, height}. */
+    static int[] pipRatio(int w, int h) {
+        if (w <= 0 || h <= 0) return new int[]{16, 9};
+        double r = (double) w / h;
+        if (r > 2.39) return new int[]{239, 100};
+        if (r < 1 / 2.39) return new int[]{100, 239};
+        return new int[]{w, h};
+    }
 }

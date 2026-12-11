@@ -3,7 +3,16 @@ package app.turboviewer;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
+import android.app.PendingIntent;
+import android.app.PictureInPictureParams;
+import android.app.RemoteAction;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.res.Configuration;
+import android.graphics.drawable.Icon;
+import android.os.Build;
 import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.Bundle;
@@ -60,7 +69,17 @@ public class MainActivity extends Activity {
     private FrameLayout content, fullscreen;
     private LinearLayout bar;
     private Button tabHome, tabShorts, tabSubs, tabYou, tabStats;
-    private boolean statsLoaded, showingStats;
+    private boolean statsLoaded, showingStats, inPip;
+    private volatile boolean playing;
+    private volatile int videoW, videoH;
+    private Button tabPip;
+    private static final String ACTION_PLAYPAUSE = "app.turboviewer.PLAYPAUSE";
+    private final BroadcastReceiver pipReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context c, Intent i) {
+            yt.evaluateJavascript("window.__tvPlayPause&&__tvPlayPause()", null);
+        }
+    };
     private View customView;
     private WebChromeClient.CustomViewCallback customCallback;
     private ValueCallback<Uri[]> fileCallback;
@@ -89,8 +108,10 @@ public class MainActivity extends Activity {
         tabShorts = tab("Shorts", v -> goYoutube("/shorts"));
         tabSubs = tab("Subs", v -> goYoutube("/feed/subscriptions"));
         tabYou = tab("You", v -> goYoutube("/feed/library"));
+        tabPip = tab("PiP", v -> enterPip());
+        tabPip.setVisibility(View.GONE);
         tabStats = tab("Stats", v -> show(true));
-        for (Button t : new Button[]{tabHome, tabShorts, tabSubs, tabYou, tabStats}) {
+        for (Button t : new Button[]{tabHome, tabShorts, tabSubs, tabYou, tabPip, tabStats}) {
             t.setTextSize(13);
             t.setPadding(0, 0, 0, 0);
             bar.addView(t, new LinearLayout.LayoutParams(0, dp(52), 1));
@@ -269,6 +290,17 @@ public class MainActivity extends Activity {
         return fallback;
     }
 
+    /** The look settings the stats page saved (captions, page theme), as a JSON object the page script can use; an object or nothing. */
+    private String lookJson() {
+        try {
+            String m = store.getMeta("look");
+            if (!m.isEmpty() && new JSONTokener(m).nextValue() instanceof JSONObject) return m;
+        } catch (Exception e) {
+            // none
+        }
+        return "null";
+    }
+
     private void installScripts() {
         String device = metaString("device", "This phone");
         String account = metaString("account", "");
@@ -276,14 +308,77 @@ public class MainActivity extends Activity {
             scriptHandler.remove();
             scriptHandler = null;
         }
-        pageScripts = "window.__TV_DEVICE=" + JSONObject.quote(device) + ";window.__TV_ACCOUNT=" + JSONObject.quote(account) + ";\n" + asset("web/adblock.js") + "\n" + asset("web/meta.js") + "\n" + asset("web/native.js") + "\n" + asset("web/content-android.js");
+        pageScripts = "window.__TV_DEVICE=" + JSONObject.quote(device) + ";window.__TV_ACCOUNT=" + JSONObject.quote(account) + ";window.__TV_LOOK=" + lookJson() + ";\n" + asset("web/adblock.js") + "\n" + asset("web/meta.js") + "\n" + asset("web/native.js") + "\n" + asset("web/content-android.js");
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             scriptHandler = WebViewCompat.addDocumentStartJavaScript(yt, pageScripts, Collections.singleton("https://*.youtube.com"));
         }
     }
 
     /** What YouTube's page may call: add one watch record. It cannot read the history. */
+    // ---------------------------------------------------------------- Picture in picture
+
+    private boolean pipAllowed() {
+        return Build.VERSION.SDK_INT >= 26 && getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE);
+    }
+
+    private PictureInPictureParams pipParams() {
+        int[] r = Policy.pipRatio(videoW, videoH);
+        PictureInPictureParams.Builder b = new PictureInPictureParams.Builder().setAspectRatio(new android.util.Rational(r[0], r[1]));
+        Intent i = new Intent(ACTION_PLAYPAUSE).setPackage(getPackageName());
+        PendingIntent pi = PendingIntent.getBroadcast(this, 1, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        b.setActions(Collections.singletonList(new RemoteAction(Icon.createWithResource(this, playing ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play), playing ? "Pause" : "Play", playing ? "Pause" : "Play", pi)));
+        if (Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(playing && !showingStats && Prefs.sp(this).getBoolean("pipAuto", true));
+        return b.build();
+    }
+
+    private void refreshPip() {
+        tabPip.setVisibility(pipAllowed() && playing && !showingStats ? View.VISIBLE : View.GONE);
+        if (pipAllowed()) setPictureInPictureParams(pipParams());
+    }
+
+    private void enterPip() {
+        if (!pipAllowed() || showingStats) return;
+        try {
+            enterPictureInPictureMode(pipParams());
+        } catch (RuntimeException e) {
+            logNav("pip-failed", "app:" + e.getClass().getSimpleName());
+        }
+    }
+
+    @Override
+    protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        // Android 12+ enters by itself (auto-enter); older versions are asked here.
+        if (Build.VERSION.SDK_INT < 31 && playing && !showingStats && Prefs.sp(this).getBoolean("pipAuto", true)) enterPip();
+    }
+
+    @Override
+    public void onPictureInPictureModeChanged(boolean isInPip, Configuration cfg) {
+        super.onPictureInPictureModeChanged(isInPip, cfg);
+        inPip = isInPip;
+        bar.setVisibility(isInPip ? View.GONE : View.VISIBLE);
+        yt.evaluateJavascript("window.__tvPip&&__tvPip(" + isInPip + ")", null);
+        if (isInPip) {
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(pipReceiver, new IntentFilter(ACTION_PLAYPAUSE), Context.RECEIVER_NOT_EXPORTED);
+            else registerReceiver(pipReceiver, new IntentFilter(ACTION_PLAYPAUSE));
+        } else {
+            try {
+                unregisterReceiver(pipReceiver);
+            } catch (IllegalArgumentException ignored) {
+                // not registered
+            }
+        }
+    }
+
     private final class RecorderBridge {
+        @JavascriptInterface
+        public void playback(boolean isPlaying, int w, int h) {
+            playing = isPlaying;
+            videoW = w;
+            videoH = h;
+            runOnUiThread(MainActivity.this::refreshPip);
+        }
+
         @JavascriptInterface
         public void nav(String path) {
             if (path == null || path.length() > 200) return;
@@ -404,13 +499,24 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void setMeta(String key, String json) {
             store.setMeta(key, json);
-            if (key.equals("account") || key.equals("device")) {
+            if (key.equals("account") || key.equals("device") || key.equals("look")) {
                 runOnUiThread(() -> {
                     installScripts();
                     String acct = metaString("account", "");
-                    yt.evaluateJavascript("window.__TV_ACCOUNT=" + JSONObject.quote(acct) + ";window.__TV_DEVICE=" + JSONObject.quote(metaString("device", "This phone")) + ";", null);
+                    yt.evaluateJavascript("window.__TV_LOOK=" + lookJson() + ";window.__tvLook&&__tvLook(window.__TV_LOOK);window.__TV_ACCOUNT=" + JSONObject.quote(acct) + ";window.__TV_DEVICE=" + JSONObject.quote(metaString("device", "This phone")) + ";", null);
                 });
             }
+        }
+
+        @JavascriptInterface
+        public boolean pipAuto() {
+            return Prefs.sp(MainActivity.this).getBoolean("pipAuto", true);
+        }
+
+        @JavascriptInterface
+        public void setPipAuto(boolean on) {
+            Prefs.sp(MainActivity.this).edit().putBoolean("pipAuto", on).apply();
+            runOnUiThread(MainActivity.this::refreshPip);
         }
 
         @JavascriptInterface
@@ -527,6 +633,7 @@ public class MainActivity extends Activity {
         yt.setVisibility(showStats ? View.GONE : View.VISIBLE);
         highlight(showStats ? null : Uri.parse(currentUrl).getPath());
         if (showStats) tellStats();
+        refreshPip();
     }
 
     /** Lights the dock item for the page that is showing (null: the stats page). */

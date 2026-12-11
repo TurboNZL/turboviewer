@@ -1,5 +1,6 @@
 package app.turboviewer;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
@@ -42,5 +43,13 @@ public class PolicyTest {
         assertEquals("https://m.youtube.com/watch", Policy.shape("https://m.youtube.com/watch?v=abcdefghijk&t=3"));
         assertEquals("https://m.youtube.com/shorts/*", Policy.shape("https://m.youtube.com/shorts/abcdefghijk"));
         assertEquals("vnd.youtube:", Policy.shape("vnd.youtube:abcdefghijk"));
+    }
+
+    @Test
+    public void pipRatioStaysInsideWhatAndroidAllows() {
+        assertArrayEquals(new int[]{16, 9}, Policy.pipRatio(0, 0));
+        assertArrayEquals(new int[]{1280, 720}, Policy.pipRatio(1280, 720));
+        assertArrayEquals(new int[]{239, 100}, Policy.pipRatio(3000, 1000));
+        assertArrayEquals(new int[]{100, 239}, Policy.pipRatio(300, 1000));
     }
 }

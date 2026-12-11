@@ -14,8 +14,10 @@ import { calendar, clockChart, esc, hourChart, series, split, weekdayChart } fro
 type Tab = 'overview' | 'top' | 'activity' | 'insights' | 'history' | 'data' | 'app';
 const TABS: [Tab, string][] = [['overview', 'Overview'], ['top', 'Top'], ['activity', 'Activity'], ['insights', 'Insights'], ['history', 'History'], ['data', 'Data'], ['app', 'This App']];
 
+interface Look { captions: { size: number; color: string; bg: string; bgOpacity: number; edge: string; font: string }; page: { mode: string; accent: string } }
+const DEFAULT_LOOK: Look = { captions: { size: 100, color: '#ffffff', bg: '#000000', bgOpacity: 75, edge: 'none', font: 'default' }, page: { mode: 'off', accent: '#ff4fb8' } };
 const state = {
-  tab: 'overview' as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], update: null as UpdateState | null, autoUpdate: true, folder: '', updateMsg: '', updateBusy: false, thumbs: false, device: 'This browser', account: '', importAccount: '',
+  tab: 'overview' as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], update: null as UpdateState | null, autoUpdate: true, folder: '', updateMsg: '', updateBusy: false, thumbs: false, look: DEFAULT_LOOK as Look, device: 'This browser', account: '', importAccount: '',
   top: { kind: 'channels' as 'channels' | 'videos', by: 'plays' as 'plays' | 'ms' }, metric: 'auto' as 'auto' | 'plays' | 'ms', historyLimit: 100, notice: null as { kind: 'ok' | 'bad'; text: string } | null,
 };
 
@@ -30,6 +32,7 @@ async function load(): Promise<void> {
   state.thumbs = await getMeta('thumbs', false);
   state.device = await getMeta('device', 'This browser');
   state.account = await getMeta('account', '');
+  { const l = await getMeta<Partial<Look>>('look', {}); state.look = { captions: { ...DEFAULT_LOOK.captions, ...l.captions }, page: { ...DEFAULT_LOOK.page, ...l.page } }; }
   state.importAccount = await getMeta('importAccount', '');
   state.filter = { ...DEFAULT_FILTER, ...(await getMeta<Partial<Filter>>('filter', {})) };
 }
@@ -158,14 +161,31 @@ function importedFiles(): string {
     ${groups.length ? '<p class="muted">Each file you import stays a group. <b>Hide</b> leaves its watches out of every stat without deleting them; <b>Remove</b> deletes the watches that came from that file. A watch that two files both contain belongs to the one imported first.</p>' : '<p class="muted">Nothing imported yet.</p>'}</div>`;
 }
 
-interface AppNative { adsBlocked?: () => boolean; setAdsBlocked?: (on: boolean) => void }
+interface AppNative { adsBlocked?: () => boolean; setAdsBlocked?: (on: boolean) => void; pipAuto?: () => boolean; setPipAuto?: (on: boolean) => void }
 const appNative = () => (globalThis as unknown as { TVNative?: AppNative }).TVNative;
 
 /** Settings that only exist in the Android app (the extension leaves them to the browser). */
 function appOnly(): string {
   const n = appNative();
   if (!n?.adsBlocked) return '';
-  return `<h2>Ad blocking</h2><div class="card"><label class="check"><input type="checkbox" id="adsOn" ${n.adsBlocked() ? 'checked' : ''}> Block ads and trackers on YouTube <span class="muted">(filter lists run inside the app; turning it off reloads the page)</span></label></div>`;
+  const lk = state.look, c = lk.captions, opt = (v: string, l: string, cur: string) => `<option value="${v}"${v === cur ? ' selected' : ''}>${l}</option>`;
+  const fam: Record<string, string> = { default: 'inherit', sans: 'Roboto,Arial,sans-serif', serif: 'Georgia,serif', mono: '"Courier New",monospace', casual: '"Comic Sans MS",cursive' };
+  const shadow: Record<string, string> = { none: 'none', shadow: '0 1px 3px #000,0 0 6px #000', outline: '-1px -1px 0 #000,1px -1px 0 #000,-1px 1px 0 #000,1px 1px 0 #000' };
+  const hex = (v: string, d: string) => (/^#[0-9a-f]{6}$/i.test(v) ? v : d);
+  const bgN = parseInt(hex(c.bg, '#000000').slice(1), 16);
+  const sample = `<div style="background:#334;padding:18px;border-radius:12px;text-align:center"><span id="capSample" style="color:${hex(c.color, '#ffffff')};background:rgba(${bgN >> 16},${(bgN >> 8) & 255},${bgN & 255},${c.bgOpacity / 100});text-shadow:${shadow[c.edge] ?? 'none'};font-family:${fam[c.font] ?? 'inherit'};font-size:${Math.round(16 * c.size / 100)}px;padding:2px 6px">This is how captions look</span></div>`;
+  const looks = `<h2>Captions</h2><div class="card">${sample}
+    <div class="form"><label for="lk-size">Size</label><select class="input" id="lk-size">${[[50, '50%'], [75, '75%'], [100, '100% (normal)'], [150, '150%'], [200, '200%'], [300, '300%']].map(([v, l]) => opt(String(v), String(l), String(c.size))).join('')}</select>
+    <label for="lk-font">Font</label><select class="input" id="lk-font">${opt('default', 'YouTube default', c.font)}${opt('sans', 'Sans-serif', c.font)}${opt('serif', 'Serif', c.font)}${opt('mono', 'Monospace', c.font)}${opt('casual', 'Casual', c.font)}</select>
+    <label for="lk-edge">Edge</label><select class="input" id="lk-edge">${opt('none', 'None', c.edge)}${opt('shadow', 'Shadow', c.edge)}${opt('outline', 'Outline', c.edge)}</select></div>
+    <div class="form"><label for="lk-color">Text</label><input type="color" id="lk-color" value="${hex(c.color, '#ffffff')}"><label for="lk-bg">Background</label><input type="color" id="lk-bg" value="${hex(c.bg, '#000000')}">
+    <label for="lk-bgOpacity">Background opacity</label><select class="input" id="lk-bgOpacity">${[0, 25, 50, 75, 100].map((v) => opt(String(v), v + '%', String(c.bgOpacity))).join('')}</select></div>
+    <p class="muted">Applies to YouTube's own captions (turn them on with CC in the player). <button class="btn" id="lk-reset-cap">Reset</button></p></div>
+  <h2>YouTube page theme</h2><div class="card"><div class="form"><label for="lk-mode">Theme</label><select class="input" id="lk-mode">${opt('off', 'YouTube\'s own', lk.page.mode)}${opt('dark', 'Dark', lk.page.mode)}${opt('black', 'Black (AMOLED)', lk.page.mode)}</select>
+    <label for="lk-accent">Accent</label><input type="color" id="lk-accent" value="${hex(lk.page.accent, '#ff4fb8')}"></div>
+    <p class="muted">Recolours YouTube's page by overriding the colours it names. It is best effort: YouTube changes its page often, so some parts may keep their own colours.</p></div>`;
+  return looks + `<h2>Ad blocking</h2><div class="card"><label class="check"><input type="checkbox" id="adsOn" ${n.adsBlocked() ? 'checked' : ''}> Block ads and trackers on YouTube <span class="muted">(filter lists run inside the app; turning it off reloads the page)</span></label></div>
+  <h2>Picture in picture</h2><div class="card"><label class="check"><input type="checkbox" id="pipOn" ${n.pipAuto?.() ?? true ? 'checked' : ''}> Keep a video playing in a small window when I leave the app <span class="muted">(there is also a PiP button in the dock while a video plays)</span></label></div>`;
 }
 
 function appTab(): string {
@@ -232,6 +252,7 @@ function render(): void {
   if (!hasData && state.tab !== 'data' && state.tab !== 'app') { view.innerHTML = empty(); return; }
   const s = state.tab === 'overview' || state.tab === 'top' || state.tab === 'activity' ? computeStats(applyKind(), filterRange(f, now), { minMs: f.minMs, now }) : null;
   view.innerHTML = updateBanner() + (state.tab === 'overview' ? overview(s!, now) : state.tab === 'top' ? top(s!) : state.tab === 'activity' ? activity(s!, now) : state.tab === 'insights' ? insightsTab(now) : state.tab === 'history' ? history(now) : state.tab === 'app' ? appTab() : data());
+  if (state.tab === 'app') themeSelects();
 }
 const applyKind = () => filterWatches(visible(), { ...state.filter, range: 'all', minMs: 0 }); // the range and length are applied inside computeStats
 
@@ -307,7 +328,7 @@ const restore = (file: File) => serial(async () => {
 
 function wire(): void {
   document.addEventListener('click', async (e) => {
-    const t = (e.target as HTMLElement).closest<HTMLElement>('#updCheck,#updApk,#updPick,#updInstall,[data-tab],[data-go],[data-kind],[data-by],[data-metric],[data-del],[data-imp-hide],[data-imp-del],[data-acctdel],#more,#export,#exportEnc,#wipe,#clear');
+    const t = (e.target as HTMLElement).closest<HTMLElement>('#updCheck,#updApk,#updPick,#updInstall,[data-tab],[data-go],[data-kind],[data-by],[data-metric],[data-del],[data-imp-hide],[data-imp-del],[data-acctdel],#lk-reset-cap,#more,#export,#exportEnc,#wipe,#clear');
     if (!t) return;
     const d = t.dataset;
     if (d.tab || d.go) { state.tab = (d.tab ?? d.go) as Tab; state.notice = null; render(); $('view').focus({ preventScroll: true }); }
@@ -321,6 +342,7 @@ function wire(): void {
         notice('ok', `Deleted the account "${d.acctdel}" and its ${n} watches.`);
       }
     }
+    else if (t.id === 'lk-reset-cap') { state.look.captions = { ...DEFAULT_LOOK.captions }; await setMeta('look', state.look); render(); }
     else if (d.impDel) {
       const g = groupImports(state.all, state.imports).find((x) => x.id === d.impDel);
       if (g && confirm(`Remove ${g.count} watches that came from "${g.name}"? Watches the extension recorded are not touched.`)) {
@@ -359,6 +381,14 @@ function wire(): void {
     if (id === 'autoUpdate') { state.autoUpdate = el.checked; await setMeta('autoUpdate', el.checked); return; }
     if (id === 'thumbs') { state.thumbs = el.checked; await setMeta('thumbs', el.checked); return; }
     if (id === 'account' && el.closest('#filters')) { f.account = el.value; await saveFilter(); refreshFilters(); render(); return; }
+    if (id.startsWith('lk-')) {
+      const k = id.slice(3), l = state.look;
+      if (k === 'mode') l.page.mode = el.value; else if (k === 'accent') l.page.accent = el.value;
+      else if (k === 'size' || k === 'bgOpacity') (l.captions as Record<string, string | number>)[k] = Number(el.value);
+      else (l.captions as Record<string, string | number>)[k] = el.value;
+      await setMeta('look', l); render(); return;
+    }
+    if (id === 'pipOn') { appNative()?.setPipAuto?.(el.checked); return; }
     if (id === 'adsOn') { appNative()?.setAdsBlocked?.(el.checked); return; }
     if (id === 'acctLabel') { state.account = cleanAccount(el.value); await setMeta('account', state.account); return; }
     if (id === 'importAccount') { state.importAccount = cleanAccount(el.value); await setMeta('importAccount', state.importAccount); return; }
