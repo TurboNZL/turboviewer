@@ -17,6 +17,9 @@ jobs:
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
+      # optional: Mozilla's add-on signing keys (addons.mozilla.org > Developer Hub > Manage API Keys). Without them only the unsigned zips are released.
+      AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+      AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
@@ -32,9 +35,21 @@ jobs:
           prefix="$(date -u +%Y.%-m)."
           last=$(git tag -l "v${prefix}*" | sed "s/^v${prefix}//" | sort -n | tail -1)
           echo "version=${prefix}$(( ${last:--1} + 1 ))" >> "$GITHUB_OUTPUT"
-      - name: Build and zip the extension
+      - name: Build and zip the extension (Chromium, Firefox, Firefox self-hosted)
         run: TV_VERSION="${{ steps.pick.outputs.version }}" node scripts/build.mjs --zip
+      - name: Sign the Firefox build for self-distribution (the .xpi a phone installs from a file, and the feed Firefox updates itself from)
+        if: env.AMO_JWT_ISSUER != ''
+        run: |
+          v="${{ steps.pick.outputs.version }}"
+          npx --yes web-ext@8 sign --source-dir dist/firefox-selfhosted --artifacts-dir dist/signed --channel unlisted --api-key "$AMO_JWT_ISSUER" --api-secret "$AMO_JWT_SECRET"
+          cp dist/signed/*.xpi "dist/turboviewer-$v-firefox.xpi"
+          sha=$(sha256sum "dist/turboviewer-$v-firefox.xpi" | cut -d' ' -f1)
+          cat > dist/updates.json <<JSON
+          {"addons":{"turboviewer@turbonzl":{"updates":[{"version":"$v","update_link":"https://github.com/${GITHUB_REPOSITORY}/releases/download/v$v/turboviewer-$v-firefox.xpi","update_hash":"sha256:$sha"}]}}}
+          JSON
       - name: Publish the release
         run: |
           v="${{ steps.pick.outputs.version }}"
-          gh release create "v$v" "dist/turboviewer-$v-extension.zip" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "v$v" --notes "Commit ${GITHUB_SHA::7}. Unzip and load as an unpacked extension (see docs/guides/GETTING_STARTED.md)."
+          files=("dist/turboviewer-$v-extension.zip" "dist/turboviewer-$v-firefox.zip")
+          [ -f "dist/turboviewer-$v-firefox.xpi" ] && files+=("dist/turboviewer-$v-firefox.xpi" dist/updates.json)
+          gh release create "v$v" "${files[@]}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "v$v" --notes "Commit ${GITHUB_SHA::7}. Chrome, Brave and Edge: the -extension.zip. Firefox and Firefox for Android: the signed -firefox.xpi when present. See docs/guides/GETTING_STARTED.md and docs/guides/PHONE.md."

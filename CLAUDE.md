@@ -23,7 +23,11 @@ This repository is public. Never commit anything about the person who uses the a
 | Shape | A WebExtension (Manifest V3) that records on youtube.com and shows stats on an extension page. No server in v1. |
 | Why not DNS / "magic DNS" | DNS sees hostnames only; YouTube serves ads from the same hosts as video and DNS cannot read playback, so it can neither block ads nor feed stats. |
 | Ads | Not our job: uBlock Origin / Brave Shields. The tracker only refuses to count ad time as watch time. |
-| Phone | Firefox for Android supports extensions (to be verified); otherwise a TurboBox-style Android WebView wrapper reusing the content script and TurboBox's ad-block engine. |
+| Phone | Firefox for Android (extensions supported; MV3 from 128; install a signed .xpi from file, [Extension Workshop](https://extensionworkshop.com/documentation/publish/install-self-distributed/)). Needs AMO unlisted signing: secrets `AMO_JWT_ISSUER`/`AMO_JWT_SECRET`, then the release job signs `dist/firefox-selfhosted` and publishes the .xpi + `updates.json`. A TurboBox-style Android WebView wrapper only if this is not good enough. See docs/guides/PHONE.md. |
+| Updates | Built in (`src/extension/updater.ts`, `src/core/update.ts`): one anonymous GET of the latest GitHub release every 12 h and when the stats page opens (switchable off); badge arrow on the toolbar button; Chromium installs in place (download, verify name/version/files/paths, write into the folder the user picked, reload); Firefox updates itself from the signed feed. |
+| turboviewer.com | `extension/rules.json` (declarativeNetRequest) redirects turboviewer.com and /top /activity /insights /history /data to the stats page. The domain is not ours; with the extension installed the browser never asks it. |
+| Themes | Engine themes (`turbothemes`) bundled, no online updates (see `.turboengine.json` notes). Own TurboViewer palettes would go in the engine (`themes/turboviewer/`), not done: needs a push to the engine repo. |
+| Imports | Grouped by file (`importId`, `src/core/imports.ts`): list, hide from stats, remove; same file = same id; overlapping files: the first import owns a duplicate watch. Backup format 2 carries them. |
 | Sync | Planned: WebRTC data channel paired by code/QR (no signalling server), union merge. Encrypted backup file is the fallback. Not built. |
 | Storage | The extension's IndexedDB (`src/extension/db.ts`). |
 | Stats source | Adapted from TurboMusic `lib/listenStats.ts`/`statsFilter.ts` (pure, tested), for videos/channels. |
@@ -33,7 +37,7 @@ This repository is public. Never commit anything about the person who uses the a
 See `docs/development/ARCHITECTURE.md`.
 
 ## What exists and is tested
-- **core** (18 tests): tracker (pauses, ads, switching videos, replay after the end, late titles, never-played), Takeout parser (videos/shorts/live, ads and removed videos dropped, twin de-dup, idempotent), stats (exact vs estimated, streaks, series), insights (guarded, no NaN), filters, backup (round trip, newer-format refusal, idempotent merge, AES-GCM seal/unseal).
+- **core + update** (28+ tests, `test/core.test.ts`, `test/update.test.ts`): tracker (pauses, ads, switching videos, replay after the end, late titles, never-played), Takeout parser (videos/shorts/live, ads and removed videos dropped, twin de-dup, idempotent), stats (exact vs estimated, streaks, series), insights (guarded, no NaN), filters, backup (round trip, newer-format refusal, idempotent merge, AES-GCM seal/unseal).
 - **e2e** (`pnpm e2e`, `test/e2e.mjs`): the BUILT extension in real Chromium (persistent context, `--load-extension`), a faked youtube.com page with a real playing video (routed with `ctx.route`), SPA navigation by `history.pushState`, a pause that must not count, flush on `pagehide`; then the stats page: History shows both watches with plausible times, Takeout + backup import of the synthetic history, importing twice adds nothing, every tab renders without NaN, no horizontal overflow at 390 px. Screenshots go to `$SHOTS`.
 - Run in the cloud sandbox: `pnpm install`, `pnpm build`, `node --experimental-strip-types --disable-warning=ExperimentalWarning test/e2e.mjs` (Playwright is at `/opt/node-tools/node_modules/playwright`, found by `createRequire`).
 
@@ -47,7 +51,19 @@ See `docs/development/ARCHITECTURE.md`.
 - Chromium for Playwright here is `chromium-1243`; `channel: 'chromium'` with `headless: true` is the new headless, which can load extensions. `gen-icons.mjs --png` needs `CHROMIUM=/opt/pw-browsers/chromium-1243/chrome-linux64/chrome`.
 - The sandbox blocks youtube.com (proxy 403); do not try to reach it, fake the page.
 
+## Hard-won gotchas, round 2 (2026-12-11)
+- **Watches used to appear only when they ended** (the page was closed or the video changed): the watch id now comes from the START, the content script sends a snapshot every 3 s, the background broadcasts on a BroadcastChannel, the stats page refreshes (and shows "Watching now").
+- **The stock picker's selects are blank when the saved look is `auto`** (no such option): use explicit `system` + `liquid`.
+- **enhanceSelects hides the real `<select>`**: tests must set `.value` and dispatch `change`, Playwright's selectOption waits for it to be visible.
+- **OPFS stands in for the folder picker in tests** (`showDirectoryPicker` overridden with `navigator.storage.getDirectory()`); the real picker and a real unpacked-folder update are not tested.
+- **pnpm records a GitHub dependency as an SSH address that CI cannot clone**: the lockfile entry was rewritten by hand to the codeload tarball form. CI is the first real install.
+- **Chrome cannot update an unpacked extension by itself**; the in-place updater writes the new files and calls `runtime.reload()`. Firefox needs a signed build (`update_url` is only allowed in the self-hosted variant; AMO's validator rejects it in the normal one).
+- web-ext lint on `dist/firefox`: 0 errors, 5 innerHTML warnings (all values escaped through `esc()`).
+
 ## Session log
 ### 2026-12-10, first build
 Scaffolded from the engine templates (LICENSE PolyForm Noncommercial, README, CLAUDE, PROJECT_BRIEF, pin, logo `eye` in `#ff4fb8`). Wrote core, extension, stats page, workflow, docs, tests. Everything in "What exists and is tested" was run in the sandbox. **Not verified:** real YouTube DOM (title/channel selectors, `.ad-showing`), Firefox, Firefox for Android, Brave, the release workflow on GitHub, the store-ready manifest (the gecko id is a placeholder).
 Next: see the roadmap in `PROJECT_BRIEF.md`. The first thing worth doing with the owner is loading the built extension on real YouTube and reading History.
+
+### 2026-12-11, round 2
+Owner asked for: updater, turboviewer.com, slow detection, imports grouped by file, engine theming, and the phone ASAP. All built and run in the sandbox (e2e covers live detection, redirect, grouped imports, delete confirmation, updater against a fake release); the release workflow was seen to succeed on GitHub for the first push (a release v2026.12.0 exists). **Not verified:** real YouTube, a real unpacked-folder update, Firefox/Android (lint only), AMO signing, the lockfile in CI.

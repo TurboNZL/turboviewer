@@ -13,6 +13,8 @@ const require = createRequire('/opt/node-tools/node_modules/');
 const { chromium } = require('playwright');
 const ext = resolve('dist/extension'), shots = process.env.SHOTS ?? join(tmpdir(), 'turboviewer-shots');
 mkdirSync(shots, { recursive: true });
+// the drop-downs are drawn by the look (the real <select> is hidden behind them), so tests set the value the way the page listens for it
+const setSel = (page, sel, value) => page.evaluate(([sel, value]) => { const el = document.querySelector(sel); el.value = value; el.dispatchEvent(new Event('change', { bubbles: true })); }, [sel, value]);
 const work = mkdtempSync(join(tmpdir(), 'tv-e2e-'));
 const clip = join(work, 'clip.webm');
 execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=15', '-f', 'lavfi', '-i', 'sine=frequency=440', '-t', '40', '-c:v', 'libvpx', '-b:v', '200k', '-c:a', 'libvorbis', clip]);
@@ -56,7 +58,7 @@ await page.waitForTimeout(6000);
 // LIVE: the watch must already be in the stats while the video is still open and playing (it used to appear only after leaving the page)
 const live = await ctx.newPage();
 await live.goto(`chrome-extension://${extId}/stats.html?tab=history`);
-await live.waitForSelector('#minMs'); await live.selectOption('#minMs', '0');
+await live.waitForSelector('#minMs'); await setSel(live, '#minMs', '0');
 await live.waitForSelector('.row', { timeout: 8000 });
 assert.match(await live.textContent('main'), /First fake video/, 'watch visible while still playing');
 assert.match(await live.textContent('.live'), /Watching now/, 'live banner shown');
@@ -73,7 +75,7 @@ await page.waitForTimeout(1500);
 const stats = await ctx.newPage();
 await stats.goto(`chrome-extension://${extId}/stats.html?tab=history`);
 await stats.waitForSelector('#minMs');
-await stats.selectOption('#minMs', '0'); // the default (30 s or more) would hide these short test watches
+await setSel(stats, '#minMs', '0'); // the default (30 s or more) would hide these short test watches
 await stats.waitForSelector('.row');
 const rows = await stats.$$eval('.row', (els) => els.map((e) => e.textContent.replace(/\s+/g, ' ').trim()));
 console.log(rows);
@@ -85,7 +87,16 @@ const secs = (t) => { const m = /(\d+) s/.exec(t); return m ? Number(m[1]) : NaN
 assert.ok(secs(a) >= 5 && secs(a) <= 8, `video A watched ~6 s, got: ${a}`);
 assert.ok(secs(b) >= 3 && secs(b) <= 6, `video B watched ~4 s, got: ${b}`);
 await stats.screenshot({ path: join(shots, '1-first-recording.png') });
-await stats.selectOption('#minMs', '30000');
+// deleting one watch asks first: dismissing the question keeps it, accepting removes it
+{
+  let asked = '';
+  const once = (accept) => new Promise((res) => stats.once('dialog', async (d) => { asked = d.message(); await (accept ? d.accept() : d.dismiss()); res(); }));
+  let p = once(false); await stats.click('[data-del]'); await p;
+  assert.match(asked, /Delete this watch\?/); assert.equal((await stats.$$('.row')).length, 2, 'dismissed: both watches are still there');
+  p = once(true); await stats.click('[data-del]'); await p;
+  await stats.waitForFunction(() => document.querySelectorAll('.row').length === 1);
+}
+await setSel(stats, '#minMs', '30000');
 
 // 2. clear it and load rich synthetic history: exact watches by restoring a backup, older ones by importing a Takeout file
 const { exact, takeoutEntries } = synth();

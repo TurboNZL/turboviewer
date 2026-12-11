@@ -7,6 +7,10 @@ settings:
 importers:
 
   .:
+    dependencies:
+      turbothemes:
+        specifier: github:TurboNZL/turboengine#path:/themes
+        version: https://codeload.github.com/TurboNZL/turboengine/tar.gz/ef126f3b149849f54167361261ddc55498b1a06b#path:/themes
     devDependencies:
       '@types/node':
         specifier: ^22.20.8
@@ -650,6 +654,12 @@ packages:
     resolution: {integrity: sha512-u8KszXvGfU68hVcZpRHKG28T0krMuv2G5nDhiHaMLen/gIuFEgIJhaJuO69qjnXg5paSrbPMFfx3brNuN8eVSg==}
     engines: {node: '>=14.0.0'}
 
+  turbothemes@https://codeload.github.com/TurboNZL/turboengine/tar.gz/ef126f3b149849f54167361261ddc55498b1a06b#path:/themes:
+    resolution: {path: /themes, tarball: https://codeload.github.com/TurboNZL/turboengine/tar.gz/ef126f3b149849f54167361261ddc55498b1a06b}
+    version: 1.0.0
+    engines: {node: '>=22.6'}
+    hasBin: true
+
   typescript@5.9.3:
     resolution: {integrity: sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw==}
     engines: {node: '>=14.17'}
@@ -1206,6 +1216,8 @@ snapshots:
   tinyrainbow@2.0.0: {}
 
   tinyspy@4.0.6: {}
+
+  turbothemes@https://codeload.github.com/TurboNZL/turboengine/tar.gz/ef126f3b149849f54167361261ddc55498b1a06b#path:/themes: {}
 
   typescript@5.9.3: {}
 

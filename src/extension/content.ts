@@ -24,8 +24,9 @@ const text = (el: Element | null | undefined) => (el?.textContent ?? '').replace
 /** Title, channel and channel id as the page shows them right now; empty strings when a part has not rendered yet. */
 export function readMeta(doc: Document): { title: string; channel: string; channelId: string | null } {
   const ms = (doc.defaultView?.navigator as Navigator | undefined)?.mediaSession?.metadata;
-  const title = text(doc.querySelector('ytd-watch-metadata h1')) || ms?.title || '';
-  const owner = doc.querySelector('ytd-watch-metadata #owner ytd-channel-name a, #owner ytd-channel-name a, ytd-reel-video-renderer[is-active] #channel-name a');
+  // desktop first, then the mobile site (m.youtube.com, what a phone browser gets): the mobile selectors are best guesses, mediaSession is the fallback that both sites fill in
+  const title = text(doc.querySelector('ytd-watch-metadata h1, ytm-slim-video-metadata-section-renderer h2, .slim-video-information-title')) || ms?.title || '';
+  const owner = doc.querySelector('ytd-watch-metadata #owner ytd-channel-name a, #owner ytd-channel-name a, ytd-reel-video-renderer[is-active] #channel-name a, ytm-slim-owner-renderer a[href*="/channel/"], ytm-slim-owner-renderer a[href^="/@"]');
   const channel = text(owner) || ms?.artist || '';
   const href = owner?.getAttribute('href') ?? '';
   const channelId = /\/channel\/(UC[\w-]{22})/.exec(href)?.[1] ?? null;

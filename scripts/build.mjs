@@ -1,24 +1,40 @@
-// Bundles the extension into dist/extension (load that folder as an unpacked extension) and zips it for releases.
+// Bundles the extension for each browser: dist/extension (Chrome, Brave, Edge) and dist/firefox (desktop and Android), and zips them for releases.
 import { build } from 'esbuild';
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 
-const out = 'dist/extension';
-rmSync('dist', { recursive: true, force: true });
-mkdirSync(out, { recursive: true });
-const common = { bundle: true, minify: false, target: 'es2022', sourcemap: false, legalComments: 'none', logLevel: 'info' };
-await build({ ...common, entryPoints: { background: 'src/extension/background.ts', stats: 'src/extension/stats.ts' }, outdir: out, format: 'iife' });
-await build({ ...common, entryPoints: { content: 'src/extension/content.ts' }, outdir: out, format: 'iife' });
-cpSync('src/extension/stats.html', `${out}/stats.html`);
-cpSync('src/extension/stats.css', `${out}/stats.css`);
-cpSync('extension/rules.json', `${out}/rules.json`);
-cpSync('extension/icons', `${out}/icons`, { recursive: true });
-const manifest = JSON.parse(readFileSync('extension/manifest.json', 'utf8'));
 const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
-manifest.version = process.env.TV_VERSION ?? pkg.version;
-writeFileSync(`${out}/manifest.json`, JSON.stringify(manifest, null, 2));
-if (process.argv.includes('--zip')) {
-  const name = `turboviewer-${manifest.version}-extension.zip`;
-  execFileSync('zip', ['-qr', `../${name}`, '.'], { cwd: out });
-  console.log(`dist/${name}`);
+const version = process.env.TV_VERSION ?? pkg.version;
+const common = { bundle: true, minify: false, target: 'es2022', sourcemap: false, legalComments: 'none', logLevel: 'warning' };
+rmSync('dist', { recursive: true, force: true });
+
+/** The two browsers differ only in the manifest: Chrome wants a service worker and ignores Firefox's keys; Firefox wants background scripts (no service workers), its own id, and says it collects no data. */
+function manifestFor(target) {
+  const selfHosted = target === 'firefox-selfhosted';
+  const m = JSON.parse(readFileSync('extension/manifest.json', 'utf8'));
+  m.version = version;
+  const gecko = m.browser_specific_settings; delete m.browser_specific_settings;
+  if (target.startsWith('firefox')) {
+    m.background = { scripts: ['background.js'] };
+    m.browser_specific_settings = { gecko: { ...gecko.gecko, strict_min_version: '128.0', data_collection_permissions: { required: ['none'] }, ...(selfHosted ? { update_url: 'https://github.com/TurboNZL/turboviewer/releases/latest/download/updates.json' } : {}) }, gecko_android: { strict_min_version: '128.0' } };
+  } else m.background = { service_worker: 'background.js' };
+  return m;
+}
+
+// firefox: what AMO validates (no update_url is allowed there). firefox-selfhosted: the same plus the update feed, for the signed .xpi a phone installs from a file and then updates itself.
+for (const [target, out] of [['chrome', 'dist/extension'], ['firefox', 'dist/firefox'], ['firefox-selfhosted', 'dist/firefox-selfhosted']]) {
+  mkdirSync(out, { recursive: true });
+  await build({ ...common, entryPoints: { background: 'src/extension/background.ts', stats: 'src/extension/stats.ts' }, outdir: out, format: 'iife' });
+  await build({ ...common, entryPoints: { content: 'src/extension/content.ts' }, outdir: out, format: 'iife' });
+  cpSync('src/extension/stats.html', `${out}/stats.html`);
+  // the engine's base.css goes in FRONT of ours so our layout wins ties and the themes' component rules stay weaker
+  writeFileSync(`${out}/stats.css`, `${readFileSync('node_modules/turbothemes/dist/base.css', 'utf8')}\n${readFileSync('src/extension/stats.css', 'utf8')}`);
+  cpSync('extension/rules.json', `${out}/rules.json`);
+  cpSync('extension/icons', `${out}/icons`, { recursive: true });
+  writeFileSync(`${out}/manifest.json`, JSON.stringify(manifestFor(target), null, 2));
+  if (process.argv.includes('--zip')) {
+    const name = `turboviewer-${version}-${{ chrome: 'extension', firefox: 'firefox', 'firefox-selfhosted': 'firefox-selfhosted' }[target]}.zip`;
+    execFileSync('zip', ['-qr', `../${name}`, '.'], { cwd: out });
+    console.log(`dist/${name}`);
+  }
 }

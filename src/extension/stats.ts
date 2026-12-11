@@ -1,3 +1,4 @@
+import { themeSelects } from './appearance.ts';
 import { DAY, channelUrl, completion, formatDuration, thumbUrl, watchUrl, type Watch } from '../core/model.ts';
 import { RANGES, computeStats, timeSeries, type Stats, type TopRow } from '../core/stats.ts';
 import { computeInsights } from '../core/insights.ts';
@@ -37,7 +38,7 @@ const visible = () => visibleWatches(state.all, state.imports);
 
 // ---------- pieces ----------
 function tiles(s: Stats): string {
-  const t = (v: string, l: string) => `<div class="tile"><b>${v}</b><span>${l}</span></div>`;
+  const t = (v: string, l: string) => `<div class="tile card"><b>${v}</b><span>${l}</span></div>`;
   return `<div class="tiles">${t(String(s.plays), 'watches')}${t(s.ms ? formatDuration(s.ms) : '—', 'time watched' + (s.estimatedPlays ? ' (measured)' : ''))}${t(String(s.distinctVideos), 'different videos')}${t(String(s.distinctChannels), 'channels')}${t(`${s.currentStreak} day${s.currentStreak === 1 ? '' : 's'}`, `current streak · best ${s.longestStreak.days}`)}${t(s.avgMsPerDay ? formatDuration(s.avgMsPerDay) : '—', 'per day on average')}</div>`;
 }
 
@@ -52,7 +53,7 @@ function topRows(rows: TopRow[], kind: 'channels' | 'videos', by: 'plays' | 'ms'
 }
 
 function empty(): string {
-  return `<div class="empty"><h2>No history yet</h2><p class="muted">Watch something on YouTube with this extension on, and it appears here. To bring in your past,<br>import your Google Takeout watch history.</p><p><button class="btn primary" data-go="data">Import history</button></p></div>`;
+  return `<div class="empty"><h2>No history yet</h2><p class="muted">Watch something on YouTube with this extension on, and it appears here. To bring in your past,<br>import your Google Takeout watch history.</p><p><button class="btn btn-accent" data-go="data">Import history</button></p></div>`;
 }
 
 /** A small notice on every tab when a newer release is out; the Data tab has the controls. */
@@ -60,12 +61,15 @@ function updateBanner(): string {
   return isUpdate(state.update) && state.tab !== 'data' ? `<div class="notice" role="status">TurboViewer ${esc(state.update.latest.version)} is available (you have ${esc(currentVersion())}). <button class="btn" data-go="data">Update</button></div>` : '';
 }
 
+const isFirefox = () => /Firefox\//.test(navigator.userAgent);
+
 function updatesCard(): string {
   const u = state.update, newer = isUpdate(u), inPlace = canUpdateInPlace();
   const head = newer ? `<p><b>Version ${esc(u.latest.version)}</b> is available. You have ${esc(currentVersion())}.</p>${u.latest.notes ? `<p class="muted">${esc(u.latest.notes.slice(0, 400))}</p>` : ''}` : `<p>You have the latest version (${esc(currentVersion())}).${u?.checkedAt ? ` <span class="muted">Checked ${new Date(u.checkedAt).toLocaleString()}.</span>` : ''}</p>${u?.error ? `<p class="muted">The last check failed: ${esc(u.error)}</p>` : ''}`;
   const how = !newer ? '' : inPlace
-    ? `<div class="form"><button class="btn" id="updPick">${state.folder ? `Folder: ${esc(state.folder)} (change)` : 'Choose the extension folder'}</button><button class="btn primary" id="updInstall"${state.folder && !state.updateBusy ? '' : ' disabled'}>Install ${esc(u.latest.version)}</button></div><p class="muted">Pick the folder you loaded as the unpacked extension once; the update is downloaded from GitHub, checked, written into that folder, and the extension reloads itself.</p>`
-    : `<div class="form"><a class="btn primary" style="text-decoration:none" href="${esc(u.latest.zipUrl ?? u.latest.page)}" target="_blank" rel="noreferrer noopener">Download ${esc(u.latest.version)}</a></div><p class="muted">This browser cannot write to the extension folder. A signed Firefox install updates itself; otherwise download the zip and replace the files.</p>`;
+    ? `<div class="form"><button class="btn" id="updPick">${state.folder ? `Folder: ${esc(state.folder)} (change)` : 'Choose the extension folder'}</button><button class="btn btn-accent" id="updInstall"${state.folder && !state.updateBusy ? '' : ' disabled'}>Install ${esc(u.latest.version)}</button></div><p class="muted">Pick the folder you loaded as the unpacked extension once; the update is downloaded from GitHub, checked, written into that folder, and the extension reloads itself.</p>`
+    : isFirefox() ? `<p class="muted">Firefox updates this extension by itself when it was installed from the signed .xpi from the releases page (it checks about once a day). To update right now: Firefox menu → Add-ons → TurboViewer → ⋯ → Check for updates.</p><div class="form"><a class="btn" style="text-decoration:none" href="${esc(u.latest.page)}" target="_blank" rel="noreferrer noopener">Open the release page</a></div>`
+    : `<div class="form"><a class="btn btn-accent" style="text-decoration:none" href="${esc(u.latest.zipUrl ?? u.latest.page)}" target="_blank" rel="noreferrer noopener">Download ${esc(u.latest.version)}</a></div><p class="muted">This browser cannot write to the extension folder. A signed Firefox install updates itself; otherwise download the zip and replace the files.</p>`;
   return `<h2>Updates</h2><div class="card">${head}${how}${state.updateMsg ? `<div class="notice" role="status">${esc(state.updateMsg)}</div>` : ''}
     <div class="form"><button class="btn" id="updCheck"${state.updateBusy ? ' disabled' : ''}>Check now</button><label class="check"><input type="checkbox" id="autoUpdate" ${state.autoUpdate ? 'checked' : ''}> Check for updates every 12 hours</label></div>
     <p class="muted">A check is one anonymous request to this project's GitHub releases page, with nothing about you in it. Turn it off and nothing is ever sent.</p></div>`;
@@ -81,7 +85,7 @@ function nowWatching(now: number): string {
 // ---------- tabs ----------
 /** Charts show time when every watch is measured, and watches when some came from Takeout (it has no durations, so those years would look empty). */
 const metricFor = (s: Stats): 'ms' | 'plays' => (state.metric !== 'auto' ? (state.metric === 'ms' && s.ms === 0 ? 'plays' : state.metric) : s.ms > 0 && s.estimatedPlays === 0 ? 'ms' : 'plays');
-const metricToggle = (cur: 'ms' | 'plays', s: Stats) => (s.ms > 0 && s.estimatedPlays > 0 ? `<div class="form"><span class="muted">Show</span><button class="btn${cur === 'plays' ? ' primary' : ''}" data-metric="plays">Watches</button><button class="btn${cur === 'ms' ? ' primary' : ''}" data-metric="ms">Time (measured only)</button></div>` : '');
+const metricToggle = (cur: 'ms' | 'plays', s: Stats) => (s.ms > 0 && s.estimatedPlays > 0 ? `<div class="form"><span class="muted">Show</span><button class="btn${cur === 'plays' ? ' btn-accent' : ''}" data-metric="plays">Watches</button><button class="btn${cur === 'ms' ? ' btn-accent' : ''}" data-metric="ms">Time (measured only)</button></div>` : '');
 
 function overview(s: Stats, now: number): string {
   const range = filterRange(state.filter, now);
@@ -93,13 +97,13 @@ function overview(s: Stats, now: number): string {
     <div><h2>Top channels</h2><div class="card">${topRows(s.topChannels, 'channels', 'plays', 5)}</div></div>
     <div><h2>Top videos</h2><div class="card">${topRows(s.topVideos, 'videos', 'plays', 5)}</div></div>
   </div>
-  ${total ? `<h2>What you open</h2><div class="card">${split([{ label: 'Videos', value: k.video.plays, color: 'var(--accent)' }, { label: 'Shorts', value: k.short.plays, color: 'var(--warn)' }, { label: 'Live', value: k.live.plays, color: 'var(--good)' }])}</div>` : ''}
+  ${total ? `<h2>What you open</h2><div class="card">${split([{ label: 'Videos', value: k.video.plays, color: 'hsl(var(--accent))' }, { label: 'Shorts', value: k.short.plays, color: 'hsl(var(--warn))' }, { label: 'Live', value: k.live.plays, color: 'hsl(var(--good))' }])}</div>` : ''}
   ${s.onThisDay.length ? `<h2>On this day</h2><div class="card">${s.onThisDay.slice(0, 5).map((d) => `<div class="row"><span class="rank year">${d.year}</span><div class="grow"><div class="t">${d.plays} watches</div><div class="s">${esc(d.top ?? '')}</div></div></div>`).join('')}</div>` : ''}`;
 }
 
 function top(s: Stats): string {
   const { kind, by } = state.top, rows = kind === 'channels' ? s.topChannels : s.topVideos;
-  const sel = (v: string, l: string, cur: string, attr: string) => `<button class="btn${v === cur ? ' primary' : ''}" data-${attr}="${v}">${l}</button>`;
+  const sel = (v: string, l: string, cur: string, attr: string) => `<button class="btn${v === cur ? ' btn-accent' : ''}" data-${attr}="${v}">${l}</button>`;
   return `<div class="form">${sel('channels', 'Channels', kind, 'kind')}${sel('videos', 'Videos', kind, 'kind')}<span class="muted">sorted by</span>${sel('plays', 'Watches', by, 'by')}${sel('ms', 'Time', by, 'by')}</div>
   ${by === 'ms' && s.ms === 0 ? '<div class="notice">Time needs measured watches (from the extension). Imported Takeout history only has when a video was opened, so this sorts by watches until the extension has recorded some.</div>' : ''}
   <div class="card">${topRows(rows, kind, by, 50)}</div>`;
@@ -116,7 +120,7 @@ function activity(s: Stats, now: number): string {
   <h2>Weekday × hour</h2><div class="card">${clockChart(s.clock)}</div>
   <div class="two"><div><h2>Streaks</h2><div class="card">${s.streaks.length ? s.streaks.map((r) => `<div class="row"><span class="rank">${r.days}d</span><div class="grow"><div class="t">${r.from} → ${r.to}</div></div>${r.running ? '<span class="badge">running</span>' : ''}</div>`).join('') : '<p class="muted">No streaks yet.</p>'}</div></div>
   <div><h2>Sessions</h2><div class="card">${s.sessions.count ? `<div class="row"><div class="grow">Sessions</div><div class="num"><b>${s.sessions.count}</b></div></div><div class="row"><div class="grow">Longest</div><div class="num"><b>${formatDuration(s.sessions.longestMs)}</b></div></div><div class="row"><div class="grow">Average</div><div class="num"><b>${formatDuration(s.sessions.avgMs)}</b></div></div><p class="muted">A new session starts after 30 minutes with nothing playing.</p>` : '<p class="muted">Sessions need measured watches from the extension.</p>'}</div></div></div>
-  ${s.devices.length > 1 || (s.devices[0] && s.devices[0].name !== 'Unknown') ? `<h2>Where you watch</h2><div class="card">${split(s.devices.map((d, i) => ({ label: d.name, value: d.plays, color: ['var(--accent)', 'var(--warn)', 'var(--good)', '#6aa9ff', '#b48cff'][i % 5] })))}</div>` : ''}`;
+  ${s.devices.length > 1 || (s.devices[0] && s.devices[0].name !== 'Unknown') ? `<h2>Where you watch</h2><div class="card">${split(s.devices.map((d, i) => ({ label: d.name, value: d.plays, color: ['hsl(var(--accent))', 'hsl(var(--warn))', 'hsl(var(--good))', '#6aa9ff', '#b48cff'][i % 5] })))}</div>` : ''}`;
 }
 
 function insightsTab(now: number): string {
@@ -158,11 +162,12 @@ function data(): string {
   <div class="form"><input type="file" id="takeout" accept=".json,application/json" multiple></div></div>
   ${importedFiles()}
   <h2>Backup and restore</h2><div class="card">
-    <div class="form"><button class="btn" id="export">Export backup</button><span class="muted">or encrypted with a passphrase:</span><input type="password" id="pass" placeholder="Passphrase" autocomplete="new-password"><button class="btn" id="exportEnc">Export encrypted</button></div>
+    <div class="form"><button class="btn" id="export">Export backup</button><span class="muted">or encrypted with a passphrase:</span><input class="input" type="password" id="pass" placeholder="Passphrase" autocomplete="new-password"><button class="btn" id="exportEnc">Export encrypted</button></div>
     <div class="form"><span>Restore from a backup file:</span><input type="file" id="restore" accept=".json,application/json"></div>
     <p class="muted">A backup is one file with every watch. Restoring merges it in and never duplicates, so it is safe to import the same file twice, or a backup from another device.</p></div>
+  <h2>Appearance</h2><div class="card"><turbo-themes-picker></turbo-themes-picker><p class="muted">Looks are built into the extension. Nothing is downloaded and nothing is sent.</p></div>
   <h2>Settings</h2><div class="card">
-    <div class="form"><label for="device">This device is called</label><input type="text" id="device" value="${esc(state.device)}" maxlength="40"></div>
+    <div class="form"><label for="device">This device is called</label><input class="input" type="text" id="device" value="${esc(state.device)}" maxlength="40"></div>
     <label class="check"><input type="checkbox" id="thumbs" ${state.thumbs ? 'checked' : ''}> Show video thumbnails <span class="muted">(loads each picture from YouTube's image server, which tells Google which videos you are looking at; off by default)</span></label></div>
   <h2>Danger zone</h2><div class="card"><button class="btn danger" id="wipe">Delete all stored history</button></div>`;
 }
@@ -170,21 +175,21 @@ function data(): string {
 // ---------- rendering ----------
 const filtersHtml = () => {
   const f = state.filter, opt = (v: string, l: string, cur: string) => `<option value="${v}"${v === cur ? ' selected' : ''}>${l}</option>`;
-  return `<select id="range" aria-label="Time range">${RANGES.map((r) => opt(r.id, r.label, f.range)).join('')}${opt('custom', 'Custom…', f.range)}</select>
-  ${f.range === 'custom' ? `<input type="date" id="from" value="${f.from}" aria-label="From"><input type="date" id="to" value="${f.to}" aria-label="To">` : ''}
-  <select id="minMs" aria-label="Shortest watch that counts">${[[0, 'Any length'], [10_000, '10 s or more'], [30_000, '30 s or more'], [60_000, '1 min or more'], [120_000, '2 min or more']].map(([v, l]) => opt(String(v), String(l), String(f.minMs))).join('')}</select>
-  <select id="kind" aria-label="Kind">${opt('all', 'All kinds', f.kind)}${opt('video', 'Videos', f.kind)}${opt('short', 'Shorts', f.kind)}${opt('live', 'Live', f.kind)}</select>
-  <select id="dayPart" aria-label="Time of day">${opt('any', 'Any time of day', f.dayPart)}${opt('morning', 'Morning (5–12)', f.dayPart)}${opt('afternoon', 'Afternoon (12–17)', f.dayPart)}${opt('evening', 'Evening (17–22)', f.dayPart)}${opt('night', 'Night (22–5)', f.dayPart)}</select>
-  <select id="days" aria-label="Days">${opt('all', 'Every day', f.days)}${opt('weekdays', 'Weekdays', f.days)}${opt('weekends', 'Weekends', f.days)}</select>
-  <input type="text" id="text" placeholder="Search title or channel" value="${esc(f.text)}" aria-label="Search">
+  return `<select class="input" id="range" aria-label="Time range">${RANGES.map((r) => opt(r.id, r.label, f.range)).join('')}${opt('custom', 'Custom…', f.range)}</select>
+  ${f.range === 'custom' ? `<input class="input" type="date" id="from" value="${f.from}" aria-label="From"><input class="input" type="date" id="to" value="${f.to}" aria-label="To">` : ''}
+  <select class="input" id="minMs" aria-label="Shortest watch that counts">${[[0, 'Any length'], [10_000, '10 s or more'], [30_000, '30 s or more'], [60_000, '1 min or more'], [120_000, '2 min or more']].map(([v, l]) => opt(String(v), String(l), String(f.minMs))).join('')}</select>
+  <select class="input" id="kind" aria-label="Kind">${opt('all', 'All kinds', f.kind)}${opt('video', 'Videos', f.kind)}${opt('short', 'Shorts', f.kind)}${opt('live', 'Live', f.kind)}</select>
+  <select class="input" id="dayPart" aria-label="Time of day">${opt('any', 'Any time of day', f.dayPart)}${opt('morning', 'Morning (5–12)', f.dayPart)}${opt('afternoon', 'Afternoon (12–17)', f.dayPart)}${opt('evening', 'Evening (17–22)', f.dayPart)}${opt('night', 'Night (22–5)', f.dayPart)}</select>
+  <select class="input" id="days" aria-label="Days">${opt('all', 'Every day', f.days)}${opt('weekdays', 'Weekdays', f.days)}${opt('weekends', 'Weekends', f.days)}</select>
+  <input class="input" type="text" id="text" placeholder="Search title or channel" value="${esc(f.text)}" aria-label="Search">
   ${activeCount(f) ? '<button class="btn" id="clear">Clear filters</button>' : ''}`;
 };
 
 function render(): void {
-  $('tabs').innerHTML = TABS.map(([id, l]) => `<button role="tab" data-tab="${id}" aria-selected="${state.tab === id}">${l}</button>`).join('');
+  $('tabs').innerHTML = TABS.map(([id, l]) => `<button role="tab" class="tab" data-tab="${id}" aria-selected="${state.tab === id}">${l}</button>`).join('');
   const hasData = state.all.length > 0;
   $('filters').hidden = !hasData || state.tab === 'data';
-  if (!$('filters').hidden && !$('filters').contains(document.activeElement)) $('filters').innerHTML = filtersHtml();
+  if (!$('filters').hidden && !$('filters').contains(document.activeElement)) { $('filters').innerHTML = filtersHtml(); themeSelects(); }
   const now = Date.now(), f = state.filter;
   const view = $('view');
   if (!hasData && state.tab !== 'data') { view.innerHTML = empty(); return; }
@@ -193,7 +198,7 @@ function render(): void {
 }
 const applyKind = () => filterWatches(visible(), { ...state.filter, range: 'all', minMs: 0 }); // the range and length are applied inside computeStats
 
-function refreshFilters(): void { $('filters').innerHTML = filtersHtml(); }
+function refreshFilters(): void { $('filters').innerHTML = filtersHtml(); themeSelects(); }
 
 // ---------- actions ----------
 /** Imports, restores and deletes change the whole stored history, so they run one at a time (two at once would overwrite each other). */
@@ -260,7 +265,11 @@ function wire(): void {
       try { await installUpdate(state.update.latest, (m) => { state.updateMsg = m; render(); }); } catch (err) { state.updateMsg = (err as Error).message; state.updateBusy = false; render(); }
     }
     else if (d.metric) { state.metric = d.metric as 'plays' | 'ms'; render(); }
-    else if (d.del) { await serial(async () => { await removeWatches([d.del!]); state.all = state.all.filter((w) => w.id !== d.del); }); render(); }
+    else if (d.del) {
+      const w = state.all.find((x) => x.id === d.del);
+      if (!confirm(`Delete this watch?\n\n${w ? `${w.title} · ${w.channel}\n${new Date(w.ts).toLocaleString()}` : ''}\n\nIt is removed from your history on this device. A backup you made earlier still has it.`)) return;
+      await serial(async () => { await removeWatches([d.del!]); state.all = state.all.filter((w) => w.id !== d.del); }); render();
+    }
     else if (t.id === 'more') { state.historyLimit += 200; render(); }
     else if (t.id === 'clear') { state.filter = { ...DEFAULT_FILTER, range: state.filter.range, minMs: state.filter.minMs }; await saveFilter(); refreshFilters(); render(); }
     else if (t.id === 'export') download(`turboviewer-backup-${new Date().toISOString().slice(0, 10)}.json`, makeBackup(state.all, Date.now(), state.imports));

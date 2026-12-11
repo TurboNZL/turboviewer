@@ -11,7 +11,7 @@ export function bars(points: { label: string; full: string; value: number }[], o
   const max = Math.max(...points.map((p) => p.value), 1), bw = (W - 8) / n, every = o.every ?? Math.max(1, Math.ceil(n / 8));
   const rects = points.map((p, i) => {
     const h = Math.max(p.value > 0 ? 1.5 : 0, (p.value / max) * (H - pad - 4));
-    return `<rect x="${(4 + i * bw + bw * 0.12).toFixed(1)}" y="${(H - pad - h).toFixed(1)}" width="${Math.max(1, bw * 0.76).toFixed(1)}" height="${h.toFixed(1)}" rx="1.5" fill="${o.color ?? 'var(--accent)'}"><title>${esc(p.full)}: ${esc(o.fmt(p.value))}</title></rect>`;
+    return `<rect x="${(4 + i * bw + bw * 0.12).toFixed(1)}" y="${(H - pad - h).toFixed(1)}" width="${Math.max(1, bw * 0.76).toFixed(1)}" height="${h.toFixed(1)}" rx="1.5" fill="${o.color ?? 'hsl(var(--accent))'}"><title>${esc(p.full)}: ${esc(o.fmt(p.value))}</title></rect>`;
   }).join('');
   const labels = points.map((p, i) => (i % every === 0 ? `<text x="${(i === 0 ? 4 : 4 + i * bw + bw / 2).toFixed(1)}" y="${H - 6}" text-anchor="${i === 0 ? 'start' : 'middle'}">${esc(p.label)}</text>` : '')).join('');
   return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Bar chart">${rects}${labels}</svg>`;
@@ -26,7 +26,7 @@ export const weekdayChart = (by: number[]) => bars(by.map((v, i) => ({ label: DA
 export function clockChart(clock: number[][]): string {
   const max = Math.max(1, ...clock.flat()), cw = 22, ch = 18, left = 34, top = 4;
   let cells = '';
-  clock.forEach((row, d) => row.forEach((v, h) => { cells += `<rect x="${left + h * cw}" y="${top + d * ch}" width="${cw - 2}" height="${ch - 2}" rx="3" fill="var(--accent)" fill-opacity="${v ? (0.12 + 0.88 * v / max).toFixed(2) : 0.05}"><title>${DAYS[d]} ${hourLabel(h)}: ${v} watches</title></rect>`; }));
+  clock.forEach((row, d) => row.forEach((v, h) => { cells += `<rect x="${left + h * cw}" y="${top + d * ch}" width="${cw - 2}" height="${ch - 2}" rx="3" fill="hsl(var(--accent))" fill-opacity="${v ? (0.12 + 0.88 * v / max).toFixed(2) : 0.05}"><title>${DAYS[d]} ${hourLabel(h)}: ${v} watches</title></rect>`; }));
   const rows = DAYS.map((n, d) => `<text font-size="8" x="0" y="${top + d * ch + 13}">${n}</text>`).join('');
   const cols = [0, 3, 6, 9, 12, 15, 18, 21].map((h) => `<text font-size="8" x="${left + h * cw}" y="${top + 7 * ch + 14}">${hourLabel(h)}</text>`).join('');
   return `<svg class="chart" viewBox="0 0 ${left + 24 * cw} ${top + 7 * ch + 22}" role="img" aria-label="Weekday by hour heatmap">${cells}${rows}${cols}</svg>`;
@@ -45,7 +45,7 @@ export function calendar(playsByDay: Map<string, number>, end: number): string {
       const day = new Date(start.getFullYear(), start.getMonth(), start.getDate() + w * 7 + d);
       if (day > last) continue;
       const k = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`, v = playsByDay.get(k) ?? 0;
-      cells += `<rect x="${left + w * (cell + gap)}" y="${top + d * (cell + gap)}" width="${cell}" height="${cell}" rx="2" fill="var(--accent)" fill-opacity="${v ? (0.2 + 0.8 * v / max).toFixed(2) : 0.06}"><title>${day.toDateString()}: ${v} watches</title></rect>`;
+      cells += `<rect x="${left + w * (cell + gap)}" y="${top + d * (cell + gap)}" width="${cell}" height="${cell}" rx="2" fill="hsl(var(--accent))" fill-opacity="${v ? (0.2 + 0.8 * v / max).toFixed(2) : 0.06}"><title>${day.toDateString()}: ${v} watches</title></rect>`;
     }
     const first = new Date(start.getFullYear(), start.getMonth(), start.getDate() + w * 7);
     if (first.getMonth() !== lastMonth && first.getDate() <= 7) { months += `<text font-size="8" x="${left + w * (cell + gap)}" y="10">${first.toLocaleString('en', { month: 'short' })}</text>`; lastMonth = first.getMonth(); }

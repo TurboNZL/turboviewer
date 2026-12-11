@@ -17,10 +17,7 @@
     }
   },
   "background": {
-    "service_worker": "background.js",
-    "scripts": [
-      "background.js"
-    ]
+    "service_worker": "background.js"
   },
   "content_scripts": [
     {
@@ -40,8 +37,7 @@
   },
   "browser_specific_settings": {
     "gecko": {
-      "id": "turboviewer@turbonzl",
-      "strict_min_version": "121.0"
+      "id": "turboviewer@turbonzl"
     }
   },
   "permissions": [

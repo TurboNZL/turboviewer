@@ -15,12 +15,15 @@ and if you ever leave, your history comes with you.
 - **Insights**: how much of a video you usually finish, which channels you always finish and which you drop, quick exits, rewatches, Shorts share, longest binge, discovery month, channels you drifted from, peak hour, and more. An insight only appears when there is enough history to say something honest.
 - **Takeout import** (`watch-history.json`): your past, with no durations (so it counts in watches, not in time), de-duplicated against what the extension recorded.
 - **Backup and restore**: one file, optionally encrypted (AES-GCM, key from a passphrase). Restoring merges and never duplicates, so the same file, or one from another device, can be imported any number of times.
-- **Private by construction**: no network access of its own, no analytics, thumbnails off by default (they would be fetched from YouTube).
+- **Updates itself**: checks this project's GitHub releases (one anonymous request every 12 hours, switchable off) and, in Chrome-family browsers, installs the update into the folder you loaded it from; Firefox updates a signed install on its own.
+- **`turboviewer.com`** typed in the address bar opens the stats page (the browser redirects it; the site is never contacted).
+- **Themes** from the TurboNZL engine (Liquid Glass and friends), built in; nothing downloaded.
+- **Private by construction**: it only contacts GitHub for update checks (off switch), has no analytics, and thumbnails are off by default (they would be fetched from YouTube).
 
 ## Install
 Download `turboviewer-<version>-extension.zip` from the [latest release](https://github.com/turbonzl/turboviewer/releases/latest), unzip it, then:
 - **Chrome / Brave / Edge:** open `chrome://extensions` (or `brave://extensions`), turn on Developer mode, **Load unpacked**, pick the unzipped folder.
-- **Firefox:** open `about:debugging#/runtime/this-firefox`, **Load Temporary Add-on**, pick `manifest.json` in the folder (temporary until the extension is signed).
+- **Firefox desktop and Android:** install the signed `turboviewer-<version>-firefox.xpi` from the release (see [`docs/guides/PHONE.md`](docs/guides/PHONE.md)); for testing, `about:debugging#/runtime/this-firefox` → Load Temporary Add-on.
 
 Click the toolbar button to open the stats page. See [`docs/guides/GETTING_STARTED.md`](docs/guides/GETTING_STARTED.md).
 
@@ -28,7 +31,7 @@ Click the toolbar button to open the stats page. See [`docs/guides/GETTING_START
 Written and tested in a sandbox without access to real YouTube. The recording logic, the Takeout and backup code and the stats are unit
 tested, and the built extension is run end to end in a real Chromium against a faked YouTube page (a real video plays, the watch is
 recorded, the stats page shows it). **Not yet verified:** the page-reading selectors against the real YouTube site (title, channel,
-ad detection; `mediaSession` is the fallback), Firefox and Firefox for Android, Brave. Not built yet: device-to-device sync, an Android wrapper.
+ad detection; `mediaSession` is the fallback), Firefox and Firefox for Android, Brave. The phone route (Firefox for Android) is prepared but untested on a device and needs one-time signing keys. Not built yet: device-to-device sync, an Android wrapper.
 
 ## Build and test
 ```
