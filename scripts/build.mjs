@@ -18,6 +18,7 @@ rmSync('dist', { recursive: true, force: true });
   writeFileSync(`${out}/stats.css`, `${readFileSync('node_modules/turbothemes/dist/base.css', 'utf8')}\n${readFileSync('src/extension/stats.css', 'utf8')}`);
   cpSync('extension/icons', `${out}/icons`, { recursive: true });
   cpSync('android/app/src/main/assets/adblock.js', `${out}/adblock.js`);
+  cpSync('extension/meta.js', `${out}/meta.js`);
 }
 
 /** The two browsers differ only in the manifest: Chrome wants a service worker and ignores Firefox's keys; Firefox wants background scripts (no service workers), its own id, and says it collects no data. */
@@ -42,6 +43,7 @@ for (const [target, out] of [['chrome', 'dist/extension'], ['firefox', 'dist/fir
   // the engine's base.css goes in FRONT of ours so our layout wins ties and the themes' component rules stay weaker
   writeFileSync(`${out}/stats.css`, `${readFileSync('node_modules/turbothemes/dist/base.css', 'utf8')}\n${readFileSync('src/extension/stats.css', 'utf8')}`);
   cpSync('extension/rules.json', `${out}/rules.json`);
+  cpSync('extension/meta.js', `${out}/meta.js`);
   cpSync('extension/icons', `${out}/icons`, { recursive: true });
   writeFileSync(`${out}/manifest.json`, JSON.stringify(manifestFor(target), null, 2));
   if (process.argv.includes('--zip')) {

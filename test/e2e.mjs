@@ -36,6 +36,7 @@ await ctx.route('https://www.youtube.com/**', (route) => {
   const u = new URL(route.request().url());
   if (u.pathname === '/clip.webm') return route.fulfill({ status: 200, contentType: 'video/webm', body: clipBytes });
   const v = u.searchParams.get('v') ?? 'x';
+  if (v === 'ccccccccccc') return route.fulfill({ status: 200, contentType: 'text/html', body: `<!doctype html><title>x</title><div id="movie_player" class="html5-video-player"><video class="html5-main-video" src="/clip.webm" muted loop></video></div><script>window.ytInitialPlayerResponse = { videoDetails: { videoId: 'ccccccccccc', title: 'From player data', author: 'Data channel', channelId: 'UC${'d'.repeat(22)}', lengthSeconds: '30' } };</script>` });
   return route.fulfill({ status: 200, contentType: 'text/html', body: page_html(v, v === 'aaaaaaaaaaa' ? 'First fake video' : 'Second fake video') });
 });
 
@@ -97,6 +98,18 @@ await stats.screenshot({ path: join(shots, '1-first-recording.png') });
   await stats.waitForFunction(() => document.querySelectorAll('.row').length === 1);
 }
 await setSel(stats, '#minMs', '30000');
+
+// 1b. a page with NO title or channel in its markup: they come from YouTube's player data, published by the MAIN-world script
+{
+  const p = await ctx.newPage();
+  await p.goto('https://www.youtube.com/watch?v=ccccccccccc');
+  await p.evaluate(() => document.querySelector('video').play());
+  await p.waitForTimeout(5500);
+  await p.goto('about:blank'); await p.waitForTimeout(1200);
+  await stats.reload(); await stats.waitForSelector('#tabs .tab'); await stats.waitForTimeout(800); await setSel(stats, '#minMs', '0'); await stats.waitForTimeout(400);
+  const text = await stats.textContent('main');
+  assert.match(text, /From player data/, 'title from the player data'); assert.match(text, /Data channel/, 'channel from the player data');
+}
 
 // 2. clear it and load rich synthetic history: exact watches by restoring a backup, older ones by importing a Takeout file
 const { exact, takeoutEntries } = synth();

@@ -1,0 +1,50 @@
+/*
+ * Runs in the PAGE's own context on youtube.com (a content script with world MAIN in the extension; injected by the app on Android).
+ * YouTube hands the player a "player response" for every video it plays, with videoDetails: the video id, title, channel name, channel id,
+ * length and whether it is live. That is the same data on desktop, on the mobile site and for Shorts, and it does not depend on how the
+ * page is laid out, which is what breaks DOM scraping. This notes every such object it sees (in JSON.parse, in fetch()'s response.json(),
+ * and in the page's initial data) and publishes the last few on <html data-tv-videos>, a DOM attribute the recorder (which may live in an
+ * isolated world) can read. It changes nothing on the page and sends nothing anywhere.
+ */
+(function () {
+  'use strict';
+  if (window.__tvMeta) return;
+  window.__tvMeta = true;
+  var cache = {}, order = [], dirty = false;
+
+  function details(o) {
+    if (!o || typeof o !== 'object') return null;
+    var d = o.videoDetails || (o.playerResponse && typeof o.playerResponse === 'object' ? o.playerResponse.videoDetails : null);
+    return d && typeof d === 'object' && typeof d.videoId === 'string' && d.videoId ? d : null;
+  }
+  function note(o) {
+    var d = details(o);
+    if (!d) return;
+    var id = d.videoId;
+    var next = {
+      title: String(d.title || ''), channel: String(d.author || ''), channelId: typeof d.channelId === 'string' ? d.channelId : '',
+      length: parseInt(d.lengthSeconds, 10) || 0, live: !!d.isLive
+    };
+    var old = cache[id];
+    if (old && old.title === next.title && old.channel === next.channel && old.channelId === next.channelId && old.length === next.length && old.live === next.live) return;
+    if (!old) { order.push(id); if (order.length > 24) delete cache[order.shift()]; }
+    cache[id] = next;
+    dirty = true;
+    publish();
+  }
+  function publish() {
+    var root = document.documentElement;
+    if (!root) return; // very early: the interval below publishes later
+    try { root.setAttribute('data-tv-videos', JSON.stringify(cache)); dirty = false; } catch (e) { /* ignore */ }
+  }
+
+  var parse = JSON.parse;
+  JSON.parse = function () { var r = parse.apply(this, arguments); try { note(r); } catch (e) { /* never break the page */ } return r; };
+  var rjson = window.Response && Response.prototype.json;
+  if (rjson) Response.prototype.json = function () { return rjson.apply(this, arguments).then(function (o) { try { note(o); } catch (e) { /* ignore */ } return o; }); };
+
+  function initial() { try { note(window.ytInitialPlayerResponse); } catch (e) { /* ignore */ } if (dirty) publish(); }
+  document.addEventListener('yt-navigate-finish', initial, true);
+  window.addEventListener('popstate', initial);
+  setInterval(initial, 1000);
+})();

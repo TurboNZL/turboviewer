@@ -27,6 +27,18 @@
         "https://music.youtube.com/*"
       ],
       "js": [
+        "meta.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://www.youtube.com/*",
+        "https://m.youtube.com/*",
+        "https://music.youtube.com/*"
+      ],
+      "js": [
         "content.js"
       ],
       "run_at": "document_idle"

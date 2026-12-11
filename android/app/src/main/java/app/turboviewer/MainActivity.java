@@ -223,7 +223,7 @@ public class MainActivity extends Activity {
         } catch (Exception e) {
             // keep the default
         }
-        pageScripts = "window.__TV_DEVICE=" + JSONObject.quote(device) + ";\n" + asset("web/adblock.js") + "\n" + asset("web/content-android.js");
+        pageScripts = "window.__TV_DEVICE=" + JSONObject.quote(device) + ";\n" + asset("web/adblock.js") + "\n" + asset("web/meta.js") + "\n" + asset("web/content-android.js");
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             WebViewCompat.addDocumentStartJavaScript(yt, pageScripts, Collections.singleton("https://*.youtube.com"));
         }

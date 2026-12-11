@@ -74,15 +74,20 @@ assert.ok(overflow <= 1, `no sideways scroll on a phone: ${overflow}`);
 assert.deepEqual(errors, [], 'no page errors on the stats page');
 
 // ---------- 2. YouTube's page with the app's injected scripts ----------
-const adblock = readFileSync(join(web, 'adblock.js'), 'utf8'), recorder = readFileSync(join(web, 'content-android.js'), 'utf8');
+const adblock = readFileSync(join(web, 'adblock.js'), 'utf8'), meta = readFileSync(join(web, 'meta.js'), 'utf8'), recorder = readFileSync(join(web, 'content-android.js'), 'utf8');
 const yt = await ctx.newPage();
 const errs2 = []; yt.on('pageerror', (e) => errs2.push(e.message));
 await yt.addInitScript(() => { window.__posts = []; window.__TV_DEVICE = 'Test phone'; setTimeout(() => { window.TVBridge = { post: (j) => window.__posts.push(JSON.parse(j)) }; }, 300); }); // the interface can appear late
-await yt.addInitScript(adblock); await yt.addInitScript(recorder);
+await yt.addInitScript(adblock); await yt.addInitScript(meta); await yt.addInitScript(recorder);
+const details = (id, title) => ({ videoDetails: { videoId: id, title, author: 'Phone channel', channelId: 'UC' + 'q'.repeat(22), lengthSeconds: '30', isLive: false }, streamingData: {}, adPlacements: [1] });
 await ctx.route('https://m.youtube.com/**', (r) => {
   const u = new URL(r.request().url());
   if (u.pathname === '/clip.webm') return r.fulfill({ status: 200, contentType: 'video/webm', body: clipBytes });
-  return r.fulfill({ status: 200, contentType: 'text/html', body: `<!doctype html><title>x</title><ytm-slim-video-metadata-section-renderer><h2>Phone video</h2></ytm-slim-video-metadata-section-renderer><ytm-slim-owner-renderer><a href="/channel/UC${'q'.repeat(22)}">Phone channel</a></ytm-slim-owner-renderer><div class="ad-banner">AD</div><div id="movie_player" class="html5-video-player"><video class="html5-main-video" src="/clip.webm" muted loop></video></div><script>window.ytInitialPlayerResponse = { streamingData: {}, adPlacements: [1], playerAds: [2], videoDetails: { videoId: 'aaaaaaaaaaa' } };</script>` });
+  // like the real player: the data for a Short arrives through fetch() after navigation
+  if (u.pathname === '/youtubei/v1/player') return r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(details('bbbbbbbbbbb', 'A short thing')) });
+  const first = u.pathname === '/watch';
+  // NO title or channel anywhere in the page: only the player data can supply them (the real mobile layout is unknown to us)
+  return r.fulfill({ status: 200, contentType: 'text/html', body: `<!doctype html><title>x</title><div class="ad-banner">AD</div><div id="movie_player" class="html5-video-player"><video class="html5-main-video" src="/clip.webm" muted loop></video></div><script>${first ? `window.ytInitialPlayerResponse = ${JSON.stringify(details('aaaaaaaaaaa', 'Phone video'))};` : `fetch('/youtubei/v1/player', { method: 'POST' }).then((r) => r.json());`}</script>` });
 });
 await yt.goto('https://m.youtube.com/watch?v=aaaaaaaaaaa');
 // ads: the ad data is gone from the player data, JSON.parse prunes too, and hide() hides what the lists name
@@ -100,7 +105,14 @@ assert.ok(mid.at(-1).ms > mid[0].ms, 'time grows');
 await yt.goto('about:blank'); // pagehide: the final record
 const posts = (await yt.evaluate(() => window.__posts)) ?? [];
 void posts;
-assert.equal(mid[0].device, 'Test phone'); assert.equal(mid[0].title, 'Phone video'); assert.equal(mid[0].channel, 'Phone channel'); assert.equal(mid[0].channelId, 'UC' + 'q'.repeat(22));
+assert.equal(mid[0].device, 'Test phone'); assert.equal(mid[0].title, 'Phone video', 'title from the player data'); assert.equal(mid[0].channel, 'Phone channel', 'channel from the player data'); assert.equal(mid[0].channelId, 'UC' + 'q'.repeat(22));
+// a Short: new page, data arrives through fetch
+await yt.goto('https://m.youtube.com/shorts/bbbbbbbbbbb');
+await yt.evaluate(() => document.querySelector('video').play());
+await yt.waitForTimeout(6500);
+const shortPosts = await yt.evaluate(() => window.__posts.slice());
+assert.ok(shortPosts.length >= 1, 'the short was recorded');
+assert.equal(shortPosts.at(-1).kind, 'short'); assert.equal(shortPosts.at(-1).title, 'A short thing', 'a short has its title, not its id'); assert.equal(shortPosts.at(-1).channel, 'Phone channel');
 assert.deepEqual(errs2, [], 'no page errors on the youtube page');
 
 await browser.close(); server.close();

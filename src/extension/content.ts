@@ -21,16 +21,28 @@ export function videoFromUrl(href: string): { videoId: string; kind: Watch['kind
 
 const text = (el: Element | null | undefined) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim();
 
-/** Title, channel and channel id as the page shows them right now; empty strings when a part has not rendered yet. */
-export function readMeta(doc: Document): { title: string; channel: string; channelId: string | null } {
+/** What extension/meta.js published for a video: YouTube's own player data (videoDetails), the same on every layout. */
+export function pageDetails(doc: Document, videoId: string): { title: string; channel: string; channelId: string; length: number; live: boolean } | null {
+  try {
+    const all = JSON.parse(doc.documentElement.getAttribute('data-tv-videos') || '{}') as Record<string, { title: string; channel: string; channelId: string; length: number; live: boolean }>;
+    return all[videoId] ?? null;
+  } catch { return null; }
+}
+
+/**
+ * Title, channel and channel id for a video, from the best source that has them: the player data (meta.js), then what the page shows,
+ * then the player's media session; empty strings when a part is not known yet (the tracker fills it in when it arrives).
+ */
+export function readMeta(doc: Document, videoId = ''): { title: string; channel: string; channelId: string | null; length: number | null; live: boolean } {
+  const page = videoId ? pageDetails(doc, videoId) : null;
   const ms = (doc.defaultView?.navigator as Navigator | undefined)?.mediaSession?.metadata;
-  // desktop first, then the mobile site (m.youtube.com, what a phone browser gets): the mobile selectors are best guesses, mediaSession is the fallback that both sites fill in
-  const title = text(doc.querySelector('ytd-watch-metadata h1, ytm-slim-video-metadata-section-renderer h2, .slim-video-information-title')) || ms?.title || '';
+  // the DOM, desktop first and then the mobile site; best guesses, which is why the player data comes first
+  const title = page?.title || text(doc.querySelector('ytd-watch-metadata h1, ytm-slim-video-metadata-section-renderer h2, .slim-video-information-title')) || ms?.title || '';
   const owner = doc.querySelector('ytd-watch-metadata #owner ytd-channel-name a, #owner ytd-channel-name a, ytd-reel-video-renderer[is-active] #channel-name a, ytm-slim-owner-renderer a[href*="/channel/"], ytm-slim-owner-renderer a[href^="/@"]');
-  const channel = text(owner) || ms?.artist || '';
+  const channel = page?.channel || text(owner) || ms?.artist || '';
   const href = owner?.getAttribute('href') ?? '';
-  const channelId = /\/channel\/(UC[\w-]{22})/.exec(href)?.[1] ?? null;
-  return { title, channel, channelId };
+  const channelId = page?.channelId || /\/channel\/(UC[\w-]{22})/.exec(href)?.[1] || null;
+  return { title, channel, channelId, length: page?.length || null, live: !!page?.live };
 }
 
 export function start(doc: Document, send: (w: Watch) => void, device: string | null = null): { sync: () => void; stop: () => void; tracker: PlayTracker } {
@@ -42,7 +54,8 @@ export function start(doc: Document, send: (w: Watch) => void, device: string | 
   const sync = () => {
     const v = video(), cur = videoFromUrl(win.location.href);
     if (!cur) { tracker.leave(); return; }
-    const m = readMeta(doc), info: VideoInfo = { videoId: cur.videoId, kind: cur.kind, ...m, length: v && Number.isFinite(v.duration) && v.duration > 0 && v.duration < 86_400 ? v.duration : null };
+    const m = readMeta(doc, cur.videoId), playerLen = v && Number.isFinite(v.duration) && v.duration > 0 && v.duration < 86_400 ? v.duration : null;
+    const info: VideoInfo = { videoId: cur.videoId, kind: m.live && cur.kind === 'video' ? 'live' : cur.kind, title: m.title, channel: m.channel, channelId: m.channelId, length: playerLen ?? m.length };
     tracker.load(info);
     tracker.update(info);
     tracker.setAd(isAd(), v?.currentTime ?? 0);
