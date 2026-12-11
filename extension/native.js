@@ -52,54 +52,46 @@
   ['playing', 'pause', 'ended', 'emptied', 'loadedmetadata', 'resize'].forEach(function (t) { document.addEventListener(t, playback, true); });
   setInterval(playback, 1000);
 
-  // Looks: caption styling and an optional page theme, from the app's settings (`__tvLook(look)`). The page's own variables are overridden, so this is best effort.
-  var HEX = /^#[0-9a-fA-F]{6}$/;
-  function rgba(hex, a) { var n = parseInt(hex.slice(1), 16); return 'rgba(' + (n >> 16) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')'; }
-  window.__tvLookCss = function (look) {
-    var css = '', c = look && look.captions, t = look && look.page;
-    if (c) {
-      var edge = { none: 'none', shadow: '0 1px 3px #000,0 0 6px #000', outline: '-1px -1px 0 #000,1px -1px 0 #000,-1px 1px 0 #000,1px 1px 0 #000' }[c.edge] || 'none';
-      var fam = { default: 'inherit', sans: 'Roboto,Arial,sans-serif', serif: 'Georgia,serif', mono: '"Courier New",monospace', casual: '"Comic Sans MS",cursive' }[c.font] || 'inherit';
-      var fg = HEX.test(c.color) ? c.color : '#ffffff', bg = HEX.test(c.bg) ? c.bg : '#000000';
-      var op = Math.max(0, Math.min(1, (c.bgOpacity == null ? 75 : c.bgOpacity) / 100));
-      var size = Math.max(50, Math.min(300, c.size || 100));
-      css += '.ytp-caption-segment,.caption-visual-line .ytp-caption-segment{color:' + fg + '!important;background-color:' + rgba(bg, op) + '!important;text-shadow:' + edge + '!important;font-family:' + fam + '!important;font-size:' + size + '%!important}';
-    }
-    if (t && t.mode && t.mode !== 'off') {
-      var black = t.mode === 'black', acc = HEX.test(t.accent) ? t.accent : '#ff4fb8';
-      var base = black ? '#000000' : '#15151a', raised = black ? '#0a0a0c' : '#1f1f26', text = '#f2f2f5', sub = '#a8a8b4';
-      css += 'html,html[dark],:root{--yt-spec-base-background:' + base + '!important;--yt-spec-raised-background:' + raised + '!important;--yt-spec-menu-background:' + raised + '!important;--yt-spec-general-background-a:' + base + '!important;--yt-spec-general-background-b:' + raised + '!important;--yt-spec-general-background-c:' + raised + '!important;--yt-spec-text-primary:' + text + '!important;--yt-spec-text-secondary:' + sub + '!important;--yt-spec-call-to-action:' + acc + '!important;--yt-spec-themed-blue:' + acc + '!important;--yt-spec-static-brand-red:' + acc + '!important;--yt-spec-brand-icon-active:' + acc + '!important;--yt-spec-brand-link-text:' + acc + '!important}body{background:' + base + '!important}';
-    }
-    return css;
-  };
-  window.__tvLook = function (look) {
-    window.__tvLookData = look;
-    var host = document.head || document.documentElement; if (!host) return;
-    var st = document.getElementById('tv-look-css');
-    if (!st) { st = document.createElement('style'); st.id = 'tv-look-css'; host.appendChild(st); }
-    st.textContent = window.__tvLookCss(look);
-  };
-  if (window.__TV_LOOK) {
-    window.__tvLook(window.__TV_LOOK);
-    document.addEventListener('DOMContentLoaded', function () { window.__tvLook(window.__TV_LOOK); });
-  }
-
   // What the page's DOM looks like, as counts and tag names only (no text), for the opt-in diagnostics report.
-  var PROBE = ['ytm-pivot-bar-renderer', 'video', 'ytm-reel-player-renderer', '.ytp-caption-segment', 'ytm-slim-video-metadata-section-renderer', 'ytm-slim-owner-renderer', 'ytm-video-with-context-renderer', 'ytm-rich-item-renderer', '.ytp-fullscreen-button', 'ytm-compact-video-renderer', '.ad-showing', 'ytm-promoted-sparkles-web-renderer'];
-  var lastProbe = '';
+  var PROBE = ['ytm-pivot-bar-renderer', 'video', 'ytm-reel-player-renderer', '.ytp-caption-segment', 'ytm-slim-video-metadata-section-renderer', 'ytm-slim-owner-renderer', 'ytm-video-with-context-renderer', 'ytm-rich-item-renderer', '.ytp-fullscreen-button', 'ytm-compact-video-renderer', '.ad-showing', 'ytm-promoted-sparkles-web-renderer', 'ytm-mobile-topbar-renderer', 'ytm-chip-cloud-renderer', 'ytm-reel-shelf-renderer', 'ytm-shorts-lockup-view-model', '.yt-spec-button-shape-next', '.ytp-large-play-button', 'ytm-comments-entry-point-header-renderer', 'ytm-item-section-renderer', 'ytm-search', '.caption-window'];
+  // Which of YouTube's colour variables exist (names only), and which kinds of element still paint a colour that is not the app's theme.
+  function specVars() {
+    var out = [], cs = getComputedStyle(document.documentElement);
+    for (var i = 0; i < cs.length && out.length < 150; i++) if (cs[i].indexOf('--yt-spec-') === 0) out.push(cs[i].slice(10));
+    return out;
+  }
+  function unthemed() {
+    var l = window.__tvLookData, t = l && l.page === 'app' && l.theme, res = {};
+    if (!t || !document.body) return res;
+    var ok = {}, keys = ['bg', 'surface', 'raised', 'fg', 'accent', 'line'];
+    for (var k = 0; k < keys.length; k++) { var n = parseInt(t[keys[k]].slice(1), 16); ok['rgb(' + (n >> 16) + ', ' + ((n >> 8) & 255) + ', ' + (n & 255) + ')'] = 1; }
+    var els = document.body.getElementsByTagName('*'), seen = 0;
+    for (var i = 0; i < els.length && i < 2500 && seen < 600; i++) {
+      var bg = getComputedStyle(els[i]).backgroundColor;
+      if (!bg || bg === 'transparent' || bg.indexOf('rgba') === 0 || ok[bg]) continue;
+      seen++;
+      var tag = els[i].tagName.toLowerCase(); if (tag.indexOf('-') < 0) tag = (els[i].parentElement ? els[i].parentElement.tagName.toLowerCase() + '>' : '') + tag;
+      res[tag] = (res[tag] || 0) + 1;
+    }
+    return res;
+  }
+  var lastProbe = '', probes = {};
+  function pageKind() { var p = location.pathname; return p === '/' ? 'home' : p.indexOf('/shorts') === 0 ? 'shorts' : p.indexOf('/watch') === 0 ? 'watch' : p.indexOf('/results') === 0 ? 'search' : p.indexOf('/feed/subscriptions') === 0 ? 'subscriptions' : p.indexOf('/feed') === 0 ? 'library' : (p.indexOf('/@') === 0 || p.indexOf('/channel') === 0) ? 'channel' : 'other'; }
   function probe() {
     try {
       var counts = {}, i;
       for (i = 0; i < PROBE.length; i++) counts[PROBE[i]] = document.querySelectorAll(PROBE[i]).length;
       var tags = {}, all = document.body ? document.body.getElementsByTagName('*') : [], n = 0;
-      for (i = 0; i < all.length && n < 60; i++) { var t = all[i].tagName.toLowerCase(); if ((t.indexOf('ytm-') === 0 || t.indexOf('ytd-') === 0) && !tags[t]) { tags[t] = 1; n++; } }
+      for (i = 0; i < all.length && n < 150; i++) { var t = all[i].tagName.toLowerCase(); if (t.indexOf('-') > 0) { if (!tags[t]) n++; tags[t] = (tags[t] || 0) + 1; } }
       var path = location.pathname.replace(/[A-Za-z0-9_-]{8,}/g, '*');
-      var out = JSON.stringify({ path: path, counts: counts, tags: Object.keys(tags), flags: { ytInitialPlayerResponse: !!window.ytInitialPlayerResponse, tvVideos: !!(document.documentElement && document.documentElement.getAttribute('data-tv-videos')), tvNative: true } });
-      if (out === lastProbe) return;
-      if (window.TVBridge && window.TVBridge.probe) { window.TVBridge.probe(out); lastProbe = out; }
+      var out = JSON.stringify({ path: path, counts: counts, tags: tags, look: window.__tvLookInfo ? window.__tvLookInfo() : null, specVars: specVars(), unthemed: unthemed(), flags: { ytInitialPlayerResponse: !!window.ytInitialPlayerResponse, tvVideos: !!(document.documentElement && document.documentElement.getAttribute('data-tv-videos')), tvNative: true } });
+      probes[pageKind()] = JSON.parse(out);
+      var allJson = JSON.stringify(probes);
+      if (allJson === lastProbe) return;
+      if (window.TVBridge && window.TVBridge.probe) { window.TVBridge.probe(allJson); lastProbe = allJson; }
     } catch (e) { /* diagnostics must never break the page */ }
   }
-  setInterval(probe, 8000);
+  setInterval(probe, 15000);
   window.addEventListener('load', function () { setTimeout(probe, 2500); });
 
   var last = '';

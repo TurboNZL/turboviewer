@@ -1,4 +1,5 @@
-import { themeSelects } from './appearance.ts';
+import { themeSelects, watchThemeTokens } from './appearance.ts';
+import { CAPTION_BG_COLOURS, CAPTION_FONTS, CAPTION_SIZES, CAPTION_TEXT_COLOURS, DEFAULT_CAPTIONS, captionFamily, captionShadow, normalizeLook, rgba, type Look, type ThemeTokens } from '../core/look.ts';
 import { DAY, channelUrl, completion, formatDuration, thumbUrl, watchUrl, type Watch } from '../core/model.ts';
 import { RANGES, computeStats, timeSeries, type Stats, type TopRow } from '../core/stats.ts';
 import { computeInsights } from '../core/insights.ts';
@@ -15,12 +16,10 @@ import { calendar, clockChart, esc, hourChart, series, split, weekdayChart } fro
 type Tab = 'overview' | 'top' | 'activity' | 'insights' | 'history' | 'data' | 'app';
 const TABS: [Tab, string][] = [['overview', 'Overview'], ['top', 'Top'], ['activity', 'Activity'], ['insights', 'Insights'], ['history', 'History'], ['data', 'Data'], ['app', 'This App']];
 
-interface Look { captions: { size: number; color: string; bg: string; bgOpacity: number; edge: string; font: string }; page: { mode: string; accent: string } }
-const DEFAULT_LOOK: Look = { captions: { size: 100, color: '#ffffff', bg: '#000000', bgOpacity: 75, edge: 'none', font: 'default' }, page: { mode: 'off', accent: '#ff4fb8' } };
 interface DiagSettings { on: boolean; repo: string; token: string }
 const DEFAULT_DIAG: DiagSettings = { on: false, repo: 'TurboNZL/turbofeedback', token: '' };
 const state = {
-  tab: 'overview' as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], update: null as UpdateState | null, autoUpdate: true, autoInstall: false, updateProblem: '', folder: '', updateMsg: '', updateBusy: false, thumbs: false, diag: DEFAULT_DIAG as DiagSettings, diagShow: false, diagMsg: '', look: DEFAULT_LOOK as Look, device: 'This browser', account: '', importAccount: '',
+  tab: 'overview' as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], update: null as UpdateState | null, autoUpdate: true, autoInstall: false, updateProblem: '', folder: '', updateMsg: '', updateBusy: false, thumbs: false, diag: DEFAULT_DIAG as DiagSettings, diagShow: false, diagMsg: '', look: normalizeLook(null) as Look, device: 'This browser', account: '', importAccount: '',
   top: { kind: 'channels' as 'channels' | 'videos', by: 'plays' as 'plays' | 'ms' }, metric: 'auto' as 'auto' | 'plays' | 'ms', historyLimit: 100, notice: null as { kind: 'ok' | 'bad'; text: string } | null,
 };
 
@@ -37,7 +36,7 @@ async function load(): Promise<void> {
   state.device = await getMeta('device', 'This browser');
   state.account = await getMeta('account', '');
   state.diag = { ...DEFAULT_DIAG, ...(await getMeta<Partial<DiagSettings>>('diag', {})) };
-  { const l = await getMeta<Partial<Look>>('look', {}); state.look = { captions: { ...DEFAULT_LOOK.captions, ...l.captions }, page: { ...DEFAULT_LOOK.page, ...l.page } }; }
+  state.look = normalizeLook(await getMeta<unknown>('look', null));
   state.importAccount = await getMeta('importAccount', '');
   state.filter = { ...DEFAULT_FILTER, ...(await getMeta<Partial<Filter>>('filter', {})) };
 }
@@ -87,8 +86,8 @@ function updatesCard(): string {
     : isFirefox() ? `<p class="muted">Firefox updates this extension by itself when it was installed from the signed .xpi from the releases page (it checks about once a day). To update right now: Firefox menu → Add-ons → TurboViewer → ⋯ → Check for updates.</p><div class="form"><a class="btn" style="text-decoration:none" href="${esc(u.latest.page)}" target="_blank" rel="noreferrer noopener">Open the release page</a></div>`
     : `<div class="form"><a class="btn btn-accent" style="text-decoration:none" href="${esc(u.latest.zipUrl ?? u.latest.page)}" target="_blank" rel="noreferrer noopener">Download ${esc(u.latest.version)}</a></div><p class="muted">This browser cannot write to the extension folder. A signed Firefox install updates itself; otherwise download the zip and replace the files.</p>`;
   return `<h2>Updates</h2><div class="card">${head}${how}${state.updateMsg ? `<div class="notice" role="status">${esc(state.updateMsg)}</div>` : ''}
-    ${canUpdateViaDownloads() && !inPlace && !nativeApp() && !isFirefox() ? `<label class="check"><input type="checkbox" id="autoInstall" ${state.autoInstall ? 'checked' : ''}> Install updates automatically <span class="muted">(when a check finds one, the files are replaced and the extension reloads)</span></label>${state.updateProblem ? `<div class="notice bad" role="status">${esc(state.updateProblem)}</div>` : ''}` : ''}
-    <div class="form"><button class="btn" id="updCheck"${state.updateBusy ? ' disabled' : ''}>Check now</button><label class="check"><input type="checkbox" id="autoUpdate" ${state.autoUpdate ? 'checked' : ''}> Check for updates every 12 hours</label></div>
+    ${canUpdateViaDownloads() && !inPlace && !nativeApp() && !isFirefox() ? `${sw('autoInstall', state.autoInstall, 'Install updates automatically', 'When a check finds one, the files are replaced and the extension reloads.')}${state.updateProblem ? `<div class="notice bad" role="status">${esc(state.updateProblem)}</div>` : ''}` : ''}
+    ${sw('autoUpdate', state.autoUpdate, 'Check for updates every 12 hours')}<div class="form"><button class="btn" id="updCheck"${state.updateBusy ? ' disabled' : ''}>Check now</button></div>
     <p class="muted">A check is one anonymous request to this project's GitHub releases page, with nothing about you in it. Turn it off and nothing is ever sent.</p></div>`;
 }
 
@@ -169,6 +168,28 @@ function importedFiles(): string {
     ${groups.length ? '<p class="muted">Each file you import stays a group. <b>Hide</b> leaves its watches out of every stat without deleting them; <b>Remove</b> deletes the watches that came from that file. A watch that two files both contain belongs to the one imported first.</p>' : '<p class="muted">Nothing imported yet.</p>'}</div>`;
 }
 
+
+/** An on/off control drawn by the theme (a native checkbox is the OS's control). Clicking it goes through `toggled()`. */
+const sw = (id: string, on: boolean, label: string, note = '') => `<div class="row sw-row"><div class="grow"><div class="t" id="${id}-l">${label}</div>${note ? `<div class="s">${note}</div>` : ''}</div><button type="button" class="switch" role="switch" id="${id}" aria-checked="${on}" aria-labelledby="${id}-l"><span></span></button></div>`;
+/** A row of choices as theme buttons, the chosen one in the accent colour (instead of a drop-down). */
+const choices = (name: string, label: string, list: [string, string][], cur: string) => `<div class="form" role="radiogroup" aria-label="${label}"><span class="muted lbl">${label}</span>${list.map(([v, l]) => `<button type="button" class="btn${v === cur ? ' btn-accent' : ''}" role="radio" aria-checked="${v === cur}" data-choice="${name}" data-v="${v}">${l}</button>`).join('')}</div>`;
+const swatches = (name: string, label: string, list: string[], cur: string) => `<div class="form" role="radiogroup" aria-label="${label}"><span class="muted lbl">${label}</span>${list.map((c, i) => `<button type="button" class="tv-swatch" role="radio" aria-checked="${c === cur}" aria-label="${label} ${i + 1}" data-choice="${name}" data-v="${c}" style="--sw:${c}"></button>`).join('')}</div>`;
+
+/** YouTube's own page: the app's theme on it, and the caption style. Both the app and the extension put these on YouTube. */
+function youtubeLook(): string {
+  const lk = state.look, c = lk.captions, pct = Math.round(((c.size - CAPTION_SIZES.min) / (CAPTION_SIZES.max - CAPTION_SIZES.min)) * 100);
+  const sample = `<div class="cap-stage"><span id="capSample" style="color:${c.color};background:${rgba(c.bg, c.bgOpacity / 100)};text-shadow:${captionShadow(c.edge)};font-family:${captionFamily(c.font)};font-size:${Math.round(16 * c.size / 100)}px">This is how captions look</span></div>`;
+  return `<h2>YouTube</h2><div class="card">${sw('lk-page', lk.page === 'app', 'Use this app’s look on YouTube', 'Recolours YouTube’s page, buttons and chips with the theme chosen under Appearance. Best effort: parts YouTube paints itself keep their colours.')}</div>
+  <h2>Captions</h2><div class="card">${sample}
+    <div class="form"><label class="lbl" for="lk-size">Size</label><input class="bt-range grow" type="range" id="lk-size" min="${CAPTION_SIZES.min}" max="${CAPTION_SIZES.max}" step="${CAPTION_SIZES.step}" value="${c.size}" style="--p:${pct}%" aria-valuetext="${c.size}%"><b id="lk-size-v">${c.size}%</b></div>
+    ${choices('font', 'Font', CAPTION_FONTS, c.font)}
+    ${choices('edge', 'Edge', [['none', 'None'], ['shadow', 'Shadow'], ['outline', 'Outline']], c.edge)}
+    ${swatches('color', 'Text', CAPTION_TEXT_COLOURS, c.color)}
+    ${swatches('bg', 'Background', CAPTION_BG_COLOURS, c.bg)}
+    ${choices('bgOpacity', 'Background opacity', [0, 25, 50, 75, 100].map((v) => [String(v), `${v}%`] as [string, string]), String(c.bgOpacity))}
+    <p class="muted">Applies to YouTube’s own captions (turn them on with CC in the player). <button class="btn" id="lk-reset-cap">Reset</button></p></div>`;
+}
+
 interface AppNative { adsBlocked?: () => boolean; setAdsBlocked?: (on: boolean) => void; pipAuto?: () => boolean; setPipAuto?: (on: boolean) => void }
 const appNative = () => (globalThis as unknown as { TVNative?: AppNative }).TVNative;
 
@@ -176,24 +197,8 @@ const appNative = () => (globalThis as unknown as { TVNative?: AppNative }).TVNa
 function appOnly(): string {
   const n = appNative();
   if (!n?.adsBlocked) return '';
-  const lk = state.look, c = lk.captions, opt = (v: string, l: string, cur: string) => `<option value="${v}"${v === cur ? ' selected' : ''}>${l}</option>`;
-  const fam: Record<string, string> = { default: 'inherit', sans: 'Roboto,Arial,sans-serif', serif: 'Georgia,serif', mono: '"Courier New",monospace', casual: '"Comic Sans MS",cursive' };
-  const shadow: Record<string, string> = { none: 'none', shadow: '0 1px 3px #000,0 0 6px #000', outline: '-1px -1px 0 #000,1px -1px 0 #000,-1px 1px 0 #000,1px 1px 0 #000' };
-  const hex = (v: string, d: string) => (/^#[0-9a-f]{6}$/i.test(v) ? v : d);
-  const bgN = parseInt(hex(c.bg, '#000000').slice(1), 16);
-  const sample = `<div style="background:#334;padding:18px;border-radius:12px;text-align:center"><span id="capSample" style="color:${hex(c.color, '#ffffff')};background:rgba(${bgN >> 16},${(bgN >> 8) & 255},${bgN & 255},${c.bgOpacity / 100});text-shadow:${shadow[c.edge] ?? 'none'};font-family:${fam[c.font] ?? 'inherit'};font-size:${Math.round(16 * c.size / 100)}px;padding:2px 6px">This is how captions look</span></div>`;
-  const looks = `<h2>Captions</h2><div class="card">${sample}
-    <div class="form"><label for="lk-size">Size</label><select class="input" id="lk-size">${[[50, '50%'], [75, '75%'], [100, '100% (normal)'], [150, '150%'], [200, '200%'], [300, '300%']].map(([v, l]) => opt(String(v), String(l), String(c.size))).join('')}</select>
-    <label for="lk-font">Font</label><select class="input" id="lk-font">${opt('default', 'YouTube default', c.font)}${opt('sans', 'Sans-serif', c.font)}${opt('serif', 'Serif', c.font)}${opt('mono', 'Monospace', c.font)}${opt('casual', 'Casual', c.font)}</select>
-    <label for="lk-edge">Edge</label><select class="input" id="lk-edge">${opt('none', 'None', c.edge)}${opt('shadow', 'Shadow', c.edge)}${opt('outline', 'Outline', c.edge)}</select></div>
-    <div class="form"><label for="lk-color">Text</label><input type="color" id="lk-color" value="${hex(c.color, '#ffffff')}"><label for="lk-bg">Background</label><input type="color" id="lk-bg" value="${hex(c.bg, '#000000')}">
-    <label for="lk-bgOpacity">Background opacity</label><select class="input" id="lk-bgOpacity">${[0, 25, 50, 75, 100].map((v) => opt(String(v), v + '%', String(c.bgOpacity))).join('')}</select></div>
-    <p class="muted">Applies to YouTube's own captions (turn them on with CC in the player). <button class="btn" id="lk-reset-cap">Reset</button></p></div>
-  <h2>YouTube page theme</h2><div class="card"><div class="form"><label for="lk-mode">Theme</label><select class="input" id="lk-mode">${opt('off', 'YouTube\'s own', lk.page.mode)}${opt('dark', 'Dark', lk.page.mode)}${opt('black', 'Black (AMOLED)', lk.page.mode)}</select>
-    <label for="lk-accent">Accent</label><input type="color" id="lk-accent" value="${hex(lk.page.accent, '#ff4fb8')}"></div>
-    <p class="muted">Recolours YouTube's page by overriding the colours it names. It is best effort: YouTube changes its page often, so some parts may keep their own colours.</p></div>`;
-  return looks + `<h2>Ad blocking</h2><div class="card"><label class="check"><input type="checkbox" id="adsOn" ${n.adsBlocked() ? 'checked' : ''}> Block ads and trackers on YouTube <span class="muted">(filter lists run inside the app; turning it off reloads the page)</span></label></div>
-  <h2>Picture in picture</h2><div class="card"><label class="check"><input type="checkbox" id="pipOn" ${n.pipAuto?.() ?? true ? 'checked' : ''}> Keep a video playing in a small window when I leave the app <span class="muted">(there is also a PiP button in the dock while a video plays)</span></label></div>`;
+  return `<h2>Ad blocking</h2><div class="card">${sw('adsOn', n.adsBlocked(), 'Block ads and trackers on YouTube', 'Filter lists run inside the app; switching it off reloads the page.')}</div>
+  <h2>Picture in picture</h2><div class="card">${sw('pipOn', n.pipAuto?.() ?? true, 'Keep a video playing in a small window when I leave the app')}</div>`;
 }
 
 /** What this device can tell about itself: the app's facts (in the Android app) plus counts from the stored history, never any of its text. */
@@ -207,26 +212,26 @@ function diagInput() {
     untitled: w.filter((x) => !x.title.trim() || x.title === x.videoId || x.title === 'Untitled').length,
     unknownChannel: w.filter((x) => x.channel === 'Unknown channel' || !x.channel.trim()).length,
     accounts: listAccounts(w).filter((a) => a.name).length, imports: state.imports.length,
-    settings: { thumbnails: state.thumbs, captionStyle: l.captions.size !== 100 || l.captions.edge !== 'none' || l.captions.font !== 'default', pageTheme: l.page.mode, autoUpdate: state.autoUpdate },
+    settings: { thumbnails: state.thumbs, captionSize: l.captions.size, captionStyle: l.captions.edge !== 'none' || l.captions.font !== 'default' || l.captions.color !== DEFAULT_CAPTIONS.color, pageTheme: l.page, themeKnown: !!l.theme, themeDark: l.theme?.dark ?? true, autoUpdate: state.autoUpdate },
   };
 }
 
 function diagCard(): string {
   const d = state.diag;
-  return `<h2>Diagnostics</h2><div class="card"><label class="check"><input type="checkbox" id="diagOn" ${d.on ? 'checked' : ''}> Let me send a diagnostics report <span class="muted">(off by default; nothing is ever sent by itself)</span></label>
+  return `<h2>Diagnostics</h2><div class="card">${sw('diagOn', d.on, 'Let me send a diagnostics report', 'Off by default; nothing is ever sent by itself.')}
     ${d.on ? `<div class="form"><label for="diagRepo">Send to</label><input class="input" type="text" id="diagRepo" value="${esc(d.repo)}"><label for="diagToken">Token</label><input class="input" type="password" id="diagToken" value="${esc(d.token)}" placeholder="fine-grained token, Contents: read and write" autocomplete="off"></div>
     <div class="form"><button class="btn" id="diagShow">${state.diagShow ? 'Hide the report' : 'Show exactly what would be sent'}</button><button class="btn btn-accent" id="diagSend"${d.token.trim() ? '' : ' disabled'}>Send now</button></div>
     ${state.diagMsg ? `<div class="notice" role="status">${esc(state.diagMsg)}</div>` : ''}
     ${state.diagShow ? `<pre class="muted" style="white-space:pre-wrap;overflow:auto">${esc(buildReport(diagInput()))}</pre>` : ''}
-    <p class="muted">The report has counts, versions, startup timings, the shape of recent links and which parts of YouTube's page exist. It never has a video, channel, search or account name. The token stays on this device.</p>` : ''}</div>`;
+    <p class="muted">The report has counts, versions, startup timings, the shape of recent links, which parts of YouTube's page exist on each kind of page (and which still paint their own colours), and what happened when Shorts started (muted, refused, nudged). It never has a video, channel, search or account name. The token stays on this device.</p>` : ''}</div>`;
 }
 
 function appTab(): string {
-  const settings = `  <h2>Appearance</h2><div class="card"><turbo-themes-picker></turbo-themes-picker><p class="muted">Looks are built in. Nothing is downloaded and nothing is sent.</p></div>
+  const settings = `  <h2>Appearance</h2><div class="card"><turbo-themes-picker sections="ui,theme"></turbo-themes-picker><p class="muted">Looks are built in. Nothing is downloaded and nothing is sent.</p></div>
   <h2>Settings</h2><div class="card">
     <div class="form"><label for="device">This device is called</label><input class="input" type="text" id="device" value="${esc(state.device)}" maxlength="40"></div>
-    <label class="check"><input type="checkbox" id="thumbs" ${state.thumbs ? 'checked' : ''}> Show video thumbnails <span class="muted">(loads each picture from YouTube's image server, which tells Google which videos you are looking at; off by default)</span></label></div>`;
-  return `${state.notice ? `<div class="notice ${state.notice.kind}" role="status">${esc(state.notice.text)}</div>` : ''}${updatesCard()}${appOnly()}${diagCard()}${settings}`;
+    ${sw('thumbs', state.thumbs, 'Show video thumbnails', 'Loads each picture from YouTube’s image server, which tells Google which videos you are looking at; off by default.')}</div>`;
+  return `${state.notice ? `<div class="notice ${state.notice.kind}" role="status">${esc(state.notice.text)}</div>` : ''}${settings}${youtubeLook()}${appOnly()}${updatesCard()}${diagCard()}`;
 }
 
 /** Who the history belongs to: labels the user chose (never read from Google), counted from the watches that carry them. */
@@ -245,11 +250,11 @@ function data(): string {
   return `${state.notice ? `<div class="notice ${state.notice.kind}" role="status">${esc(state.notice.text)}</div>` : ''}
   <h2>Your data</h2><div class="card"><p><b>${state.all.length}</b> watches stored on this device: ${exact} measured by the extension, ${est} imported.${first ? ` From ${new Date(first).toDateString()} to ${new Date(last!).toDateString()}.` : ''}</p></div>
   <h2>Import Google Takeout</h2><div class="card"><p class="muted">In <a href="https://takeout.google.com" target="_blank" rel="noreferrer noopener"><u>takeout.google.com</u></a> choose only YouTube → History, with History in <b>JSON</b> format, then pick <code>watch-history.json</code> here (you can pick several). It is read on this device and never uploaded.</p>
-  <div class="form"><input type="file" id="takeout" accept=".json,application/json" multiple></div></div>
+  <div class="form"><label class="btn btn-accent file-btn">Choose watch-history.json<input type="file" id="takeout" accept=".json,application/json" multiple hidden></label></div></div>
   ${importedFiles()}
   <h2>Backup and restore</h2><div class="card">
     <div class="form"><button class="btn" id="export">Export backup</button><span class="muted">or encrypted with a passphrase:</span><input class="input" type="password" id="pass" placeholder="Passphrase" autocomplete="new-password"><button class="btn" id="exportEnc">Export encrypted</button></div>
-    <div class="form"><span>Restore from a backup file:</span><input type="file" id="restore" accept=".json,application/json"></div>
+    <div class="form"><label class="btn file-btn">Restore from a backup file<input type="file" id="restore" accept=".json,application/json" hidden></label></div>
     <p class="muted">A backup is one file with every watch. Restoring merges it in and never duplicates, so it is safe to import the same file twice, or a backup from another device.</p></div>
   ${accountsCard()}
   <h2>Danger zone</h2><div class="card"><button class="btn danger" id="wipe">Delete all stored history</button></div>`;
@@ -359,8 +364,42 @@ const restore = (file: File) => serial(async () => {
   } catch (e) { notice('bad', (e as Error).message); }
 });
 
+const saveLook = () => setMeta('look', state.look);
+
+/** A switch was flipped. */
+async function toggled(id: string, on: boolean): Promise<void> {
+  if (id === 'autoInstall') { state.autoInstall = on; await setMeta('autoInstall', on); if (on) { state.autoUpdate = true; await setMeta('autoUpdate', true); } render(); }
+  else if (id === 'autoUpdate') { state.autoUpdate = on; await setMeta('autoUpdate', on); }
+  else if (id === 'thumbs') { state.thumbs = on; await setMeta('thumbs', on); }
+  else if (id === 'diagOn') { state.diag.on = on; await setMeta('diag', state.diag); render(); }
+  else if (id === 'pipOn') appNative()?.setPipAuto?.(on);
+  else if (id === 'adsOn') appNative()?.setAdsBlocked?.(on);
+  else if (id === 'lk-page') { state.look.page = on ? 'app' : 'off'; await saveLook(); }
+}
+
+/** A caption choice (font, edge, colours, opacity, size). */
+async function setCaption(k: string, v: string): Promise<void> {
+  const c = state.look.captions;
+  if (k === 'size' || k === 'bgOpacity') (c as unknown as Record<string, number>)[k] = Number(v);
+  else if (k === 'font' || k === 'edge' || k === 'color' || k === 'bg') (c as unknown as Record<string, string>)[k] = v;
+  else return;
+  state.look = normalizeLook(state.look);
+  await saveLook(); render();
+}
+
+/** The engine theme on this page, as colours YouTube's page and the app's dock can use: stored in the look whenever it changes. */
+async function themeChanged(t: ThemeTokens): Promise<void> {
+  if (JSON.stringify(t) === JSON.stringify(state.look.theme)) return;
+  state.look.theme = t;
+  await saveLook();
+}
+
 function wire(): void {
   document.addEventListener('click', async (e) => {
+    const sw = (e.target as HTMLElement).closest<HTMLElement>('[role=switch]');
+    if (sw?.id) { const on = sw.getAttribute('aria-checked') !== 'true'; sw.setAttribute('aria-checked', String(on)); await toggled(sw.id, on); return; }
+    const ch = (e.target as HTMLElement).closest<HTMLElement>('[data-choice]');
+    if (ch) { await setCaption(ch.dataset.choice!, ch.dataset.v!); return; }
     const t = (e.target as HTMLElement).closest<HTMLElement>('#updCheck,#updDl,#updApk,#updPick,#updInstall,[data-tab],[data-go],[data-kind],[data-by],[data-metric],[data-del],[data-imp-hide],[data-imp-del],[data-acctdel],#lk-reset-cap,#diagShow,#diagSend,#more,#export,#exportEnc,#wipe,#clear');
     if (!t) return;
     const d = t.dataset;
@@ -381,7 +420,7 @@ function wire(): void {
       try { const path = await sendReport(state.diag.repo, state.diag.token, buildReport(diagInput())); state.diagMsg = `Sent: ${path}`; } catch (err) { state.diagMsg = `Not sent: ${(err as Error).message}`; }
       render();
     }
-    else if (t.id === 'lk-reset-cap') { state.look.captions = { ...DEFAULT_LOOK.captions }; await setMeta('look', state.look); render(); }
+    else if (t.id === 'lk-reset-cap') { state.look.captions = { ...DEFAULT_CAPTIONS }; await saveLook(); render(); }
     else if (d.impDel) {
       const g = groupImports(state.all, state.imports).find((x) => x.id === d.impDel);
       if (g && confirm(`Remove ${g.count} watches that came from "${g.name}"? Watches the extension recorded are not touched.`)) {
@@ -418,22 +457,10 @@ function wire(): void {
     const el = e.target as HTMLInputElement & HTMLSelectElement, id = el.id, f = state.filter;
     if (id === 'takeout' && el.files?.length) { await importTakeout(el.files); el.value = ''; return; }
     if (id === 'restore' && el.files?.[0]) { await restore(el.files[0]); el.value = ''; return; }
-    if (id === 'autoInstall') { state.autoInstall = el.checked; await setMeta('autoInstall', el.checked); if (el.checked) await setMeta('autoUpdate', true); render(); return; }
-    if (id === 'autoUpdate') { state.autoUpdate = el.checked; await setMeta('autoUpdate', el.checked); return; }
-    if (id === 'thumbs') { state.thumbs = el.checked; await setMeta('thumbs', el.checked); return; }
     if (id === 'account' && el.closest('#filters')) { f.account = el.value; await saveFilter(); refreshFilters(); render(); return; }
-    if (id.startsWith('lk-')) {
-      const k = id.slice(3), l = state.look;
-      if (k === 'mode') l.page.mode = el.value; else if (k === 'accent') l.page.accent = el.value;
-      else if (k === 'size' || k === 'bgOpacity') (l.captions as Record<string, string | number>)[k] = Number(el.value);
-      else (l.captions as Record<string, string | number>)[k] = el.value;
-      await setMeta('look', l); render(); return;
-    }
-    if (id === 'diagOn') { state.diag.on = el.checked; await setMeta('diag', state.diag); render(); return; }
+    if (id === 'lk-size') { await setCaption('size', el.value); return; }
     if (id === 'diagRepo') { state.diag.repo = el.value.trim(); await setMeta('diag', state.diag); return; }
     if (id === 'diagToken') { state.diag.token = el.value.trim(); await setMeta('diag', state.diag); render(); return; }
-    if (id === 'pipOn') { appNative()?.setPipAuto?.(el.checked); return; }
-    if (id === 'adsOn') { appNative()?.setAdsBlocked?.(el.checked); return; }
     if (id === 'acctLabel') { state.account = cleanAccount(el.value); await setMeta('account', state.account); return; }
     if (id === 'importAccount') { state.importAccount = cleanAccount(el.value); await setMeta('importAccount', state.importAccount); return; }
     if (el.dataset?.acct !== undefined) { await renameAccount(el.dataset.acct, el.value); return; }
@@ -451,6 +478,13 @@ function wire(): void {
   let timer = 0;
   document.addEventListener('input', (e) => {
     const el = e.target as HTMLInputElement;
+    if (el.id === 'lk-size') { // live while dragging: the sample and the label follow, the setting is saved on change
+      const v = Number(el.value), s = $('capSample'), l = $('lk-size-v');
+      el.style.setProperty('--p', `${Math.round(((v - CAPTION_SIZES.min) / (CAPTION_SIZES.max - CAPTION_SIZES.min)) * 100)}%`);
+      if (s) s.style.fontSize = `${Math.round(16 * v / 100)}px`;
+      if (l) l.textContent = `${v}%`;
+      return;
+    }
     if (el.id !== 'text') return;
     state.filter.text = el.value; clearTimeout(timer);
     timer = window.setTimeout(async () => { await saveFilter(); render(); }, 200);
@@ -459,6 +493,7 @@ function wire(): void {
 
 (async () => {
   await load(); wire();
+  watchThemeTokens((t) => { void themeChanged(t); });
   const q = new URLSearchParams(location.search).get('tab') as Tab | null;
   if (q && TABS.some(([id]) => id === q)) state.tab = q;
   render();

@@ -56,3 +56,16 @@ label.check { display: flex; gap: 8px; align-items: center; }
 .btn.danger { color: hsl(var(--bad)); border-color: hsl(var(--bad) / .6); }
 .foot { text-align: center; color: hsl(var(--muted)); font-size: 12px; padding: 20px; }
 @media (max-width: 640px) { main, .filters, .top { padding-left: 12px; padding-right: 12px; } .tile b { font-size: 20px; } .tab { padding: .5rem .55rem; } }
+/* Theme-drawn controls in place of the OS's: switches, colour swatches, the caption sample, file buttons */
+.lbl { min-width: 7.5rem; }
+.sw-row { align-items: center; gap: 12px; }
+.switch { flex: none; position: relative; width: 46px; height: 28px; border-radius: 9999px; border: 1px solid hsl(var(--line)); background: hsl(var(--raised)); padding: 0; cursor: pointer; transition: background-color .15s; }
+.switch span { position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 9999px; background: hsl(var(--muted)); transition: transform .15s, background-color .15s; }
+.switch[aria-checked='true'] { background: hsl(var(--accent)); border-color: hsl(var(--accent)); }
+.switch[aria-checked='true'] span { transform: translateX(18px); background: hsl(var(--accent-fg)); }
+.switch:focus-visible, .tv-swatch:focus-visible { outline: 2px solid hsl(var(--accent)); outline-offset: 2px; }
+.tv-swatch { width: 30px; height: 30px; border-radius: 9999px; padding: 0; cursor: pointer; background: var(--sw); border: 2px solid hsl(var(--line)); }
+.tv-swatch[aria-checked='true'] { border-color: hsl(var(--accent)); box-shadow: 0 0 0 3px hsl(var(--accent) / .35); }
+.cap-stage { background: #334; padding: 18px; border-radius: var(--card-r, 12px); text-align: center; margin-bottom: 8px; }
+.cap-stage span { padding: 2px 6px; }
+.file-btn { cursor: pointer; }

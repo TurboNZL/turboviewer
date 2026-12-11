@@ -6,8 +6,16 @@
 
 export interface AppFacts {
   app?: string; version?: string; sdk?: number; webview?: string; screen?: string; timings?: Record<string, number>; nav?: string[];
-  /** latest probe of the YouTube page: what exists in its DOM, by selector/tag name only */
-  probe?: { path?: string; counts?: Record<string, number>; tags?: string[]; flags?: Record<string, boolean> } | null;
+  /** latest probe of the YouTube page: what exists in its DOM, by selector/tag name only (round 4: one page) */
+  probe?: Probe | null;
+  /** round 5: the latest probe of each kind of page (home, watch, shorts, search, …) */
+  probes?: Record<string, Probe> | null;
+  /** what the page scripts did and saw (Shorts autoplay, unmuting, refused play() calls), names and numbers only */
+  events?: Record<string, unknown>[];
+}
+export interface Probe {
+  path?: string; counts?: Record<string, number>; tags?: string[] | Record<string, number>; flags?: Record<string, boolean>;
+  look?: Record<string, number | boolean> | null; specVars?: string[]; unthemed?: Record<string, number>;
 }
 export interface DiagInput { facts: AppFacts; watches: number; exact: number; untitled: number; unknownChannel: number; accounts: number; imports: number; settings: Record<string, string | number | boolean> }
 
@@ -32,15 +40,24 @@ export function buildReport(i: DiagInput, now = new Date()): string {
   const t = Object.entries(f.timings ?? {}).filter(([k, v]) => safeWord(k) && Number.isFinite(v));
   if (t.length) L.push('## Startup (ms since the app started)', ...t.map(([k, v]) => `- ${k}: ${Math.round(v)}`), '');
   if (f.nav?.length) L.push('## Recent link decisions (host and masked path)', ...f.nav.slice(-40).map((n) => `- ${n.replace(/[`\r\n]/g, ' ').slice(0, 160)}`), '');
-  if (f.probe) {
-    const c = Object.entries(f.probe.counts ?? {}).filter(([k, v]) => k.length < 80 && Number.isFinite(v));
-    L.push('## YouTube page probe', `- page: ${(f.probe.path ?? '').replace(/[^\w/*#.-]/g, '?').slice(0, 80)}`);
+  const probes: [string, Probe][] = f.probes ? Object.entries(f.probes) : f.probe ? [['page', f.probe]] : [];
+  for (const [kind, p] of probes) {
+    if (!safeWord(kind) || !p) continue;
+    const c = Object.entries(p.counts ?? {}).filter(([k, v]) => k.length < 80 && Number.isFinite(v));
+    L.push(`## YouTube page probe: ${kind}`, `- page: ${(p.path ?? '').replace(/[^\w/*#.-]/g, '?').slice(0, 80)}`);
     for (const [k, v] of c) L.push(`- \`${k.replace(/`/g, '')}\`: ${v}`);
-    for (const [k, v] of Object.entries(f.probe.flags ?? {})) if (safeWord(k)) L.push(`- ${k}: ${v ? 'yes' : 'no'}`);
-    const tags = (f.probe.tags ?? []).filter(safeWord).slice(0, 60);
+    for (const [k, v] of Object.entries(p.flags ?? {})) if (safeWord(k)) L.push(`- ${k}: ${v ? 'yes' : 'no'}`);
+    for (const [k, v] of Object.entries(p.look ?? {})) if (safeWord(k) && (typeof v === 'boolean' || Number.isFinite(v))) L.push(`- look ${k}: ${typeof v === 'boolean' ? (v ? 'yes' : 'no') : v}`);
+    const tags = Array.isArray(p.tags) ? p.tags.filter(safeWord).slice(0, 60) : Object.entries(p.tags ?? {}).filter(([k, v]) => safeWord(k) && Number.isFinite(v)).sort((a, b) => b[1] - a[1]).slice(0, 150).map(([k, v]) => `${k} ×${v}`);
     if (tags.length) L.push(`- custom elements seen: ${tags.join(', ')}`);
+    const un = Object.entries(p.unthemed ?? {}).filter(([k, v]) => /^[a-z][a-z0-9>-]{0,60}$/i.test(k) && Number.isFinite(v)).sort((a, b) => b[1] - a[1]).slice(0, 40);
+    if (un.length) L.push(`- painting a colour outside the theme: ${un.map(([k, v]) => `${k} ×${v}`).join(', ')}`);
+    const vars = (p.specVars ?? []).filter(safeWord).slice(0, 150);
+    if (vars.length) L.push(`- YouTube colour variables present (--yt-spec-…): ${vars.join(', ')}`);
     L.push('');
   }
+  const evs = (f.events ?? []).slice(-60).map((e) => Object.entries(e ?? {}).filter(([k, v]) => safeWord(k) && (typeof v === 'boolean' || Number.isFinite(v) || (typeof v === 'string' && /^[\w .>-]{0,60}$/.test(v)))).map(([k, v]) => `${k}=${v}`).join(' ')).filter(Boolean);
+  if (evs.length) L.push('## Page events (Shorts, autoplay, captions)', ...evs.map((e) => `- ${e}`), '');
   L.push('_Nothing in this report names a video, channel, search, account or person._', '');
   return L.join('\n');
 }

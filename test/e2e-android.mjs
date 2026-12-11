@@ -50,7 +50,7 @@ await stats.goto(`${base}/stats.html?tab=data`);
 const { exact, takeoutEntries } = synth();
 writeFileSync(join(work, 'backup.json'), JSON.stringify(makeBackup(exact)));
 writeFileSync(join(work, 'watch-history.json'), JSON.stringify(takeoutEntries));
-await stats.waitForSelector('#restore');
+await stats.waitForSelector('#restore', { state: 'attached' });
 await stats.setInputFiles('#restore', join(work, 'backup.json'));
 await stats.waitForFunction(() => /Restored: \d{3,} new/.test(document.querySelector('.notice')?.textContent ?? ''));
 await stats.setInputFiles('#takeout', join(work, 'watch-history.json'));
@@ -67,11 +67,12 @@ assert.equal(saved.length, 1); assert.match(saved[0][0], /^turboviewer-backup-.*
 // the app updater: the page sees the app's version and offers the .apk through the app
 await stats.click('[data-tab="app"]');
 // app-only settings: ad switch, captions, page theme (saved through the native store the page script reads at start)
-await stats.waitForSelector('#adsOn'); await stats.uncheck('#adsOn'); assert.equal(await stats.evaluate(() => localStorage.getItem('fake.ads')), 'off');
+await stats.waitForSelector('#adsOn'); await stats.click('#adsOn'); assert.equal(await stats.getAttribute('#adsOn', 'aria-checked'), 'false'); assert.equal(await stats.evaluate(() => localStorage.getItem('fake.ads')), 'off');
 const setSelA = (id, v) => stats.evaluate(([i, x]) => { const e = document.getElementById(i); e.value = x; e.dispatchEvent(new Event('change', { bubbles: true })); }, [id, v]);
-await setSelA('lk-size', '150'); await setSelA('lk-edge', 'outline'); await setSelA('lk-mode', 'black');
+await setSelA('lk-size', '150'); await stats.click('[data-choice="edge"][data-v="outline"]'); await stats.click('#lk-page');
+assert.equal(await stats.$$eval('#view select, #view input[type=checkbox], #view input[type=color]', (l) => l.length), 0, 'no OS controls in settings');
 const savedLook = JSON.parse(await stats.evaluate(() => JSON.parse(localStorage.getItem('fake.meta')).find(([k]) => k === 'look')[1]));
-assert.equal(savedLook.captions.size, 150); assert.equal(savedLook.captions.edge, 'outline'); assert.equal(savedLook.page.mode, 'black');
+assert.equal(savedLook.captions.size, 150); assert.equal(savedLook.captions.edge, 'outline'); assert.equal(savedLook.page, 'off'); assert.match(savedLook.theme?.bg ?? '', /^#[0-9a-f]{6}$/, 'the engine theme is passed to the app');
 assert.match(await stats.textContent('#capSample'), /captions look/);
 globalThis.__look = savedLook;
 await stats.click('#updCheck');
@@ -86,7 +87,7 @@ assert.deepEqual(errors, [], 'no page errors on the stats page');
 // diagnostics: off until switched on, shows exactly what would go, sends one PUT to the repo contents API
 await stats.click('[data-tab="app"]');
 assert.equal(await stats.$('#diagSend'), null, 'nothing to send while the switch is off');
-await stats.check('#diagOn'); await stats.fill('#diagToken', 'ghp_faketoken'); await stats.dispatchEvent('#diagToken', 'change'); await stats.waitForSelector('#diagSend:not([disabled])');
+await stats.click('#diagOn'); await stats.fill('#diagToken', 'ghp_faketoken'); await stats.dispatchEvent('#diagToken', 'change'); await stats.waitForSelector('#diagSend:not([disabled])');
 await stats.click('#diagShow');
 const report = await stats.textContent('pre');
 assert.match(report, /firstPageFinished: 900/); assert.match(report, /watches: \d+/); assert.doesNotMatch(report, /Phone video|Fake Channel|Phone channel/, 'no titles or channels in the report');

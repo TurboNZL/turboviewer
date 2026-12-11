@@ -62,7 +62,8 @@ public class MainActivity extends Activity {
     private static final String HOME = "https://m.youtube.com/";
     private static final String STATS_URL = "https://appassets.androidplatform.net/assets/web/stats.html";
     private static final int REQ_FILE = 1, REQ_SAVE = 2;
-    private static final int ACCENT = 0xFFFF4FB8, DIM = 0xFF9A9AA8, BAR = 0xFF15151A;
+    /** Dock colours: the engine theme chosen in Settings (look.theme), or these until the settings page has told the app. */
+    private int accent = 0xFFFF4FB8, dim = 0xFF9A9AA8, barBg = 0xFF15151A, pageBg = 0xFF0B0B0E;
 
     private NativeStore store;
     private WebView yt, stats;
@@ -72,7 +73,6 @@ public class MainActivity extends Activity {
     private boolean statsLoaded, showingStats, inPip;
     private volatile boolean playing;
     private volatile int videoW, videoH;
-    private Button tabPip;
     private static final String ACTION_PLAYPAUSE = "app.turboviewer.PLAYPAUSE";
     private final BroadcastReceiver pipReceiver = new BroadcastReceiver() {
         @Override
@@ -103,15 +103,16 @@ public class MainActivity extends Activity {
 
         bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setBackgroundColor(BAR);
         tabHome = tab("Home", v -> goYoutube("/"));
-        tabShorts = tab("Shorts", v -> goYoutube("/shorts"));
+        tabShorts = tab("Shorts", v -> {
+            shortsTapAt = android.os.SystemClock.elapsedRealtime();
+            goYoutube("/shorts");
+        });
         tabSubs = tab("Subs", v -> goYoutube("/feed/subscriptions"));
         tabYou = tab("You", v -> goYoutube("/feed/library"));
-        tabPip = tab("PiP", v -> enterPip());
-        tabPip.setVisibility(View.GONE);
-        tabStats = tab("Stats", v -> show(true));
-        for (Button t : new Button[]{tabHome, tabShorts, tabSubs, tabYou, tabPip, tabStats}) {
+        // The app's own page: settings (appearance, captions, ad blocking, updates) and the stats, so the dock calls it Settings.
+        tabStats = tab("Settings", v -> show(true));
+        for (Button t : new Button[]{tabHome, tabShorts, tabSubs, tabYou, tabStats}) {
             t.setTextSize(13);
             t.setPadding(0, 0, 0, 0);
             bar.addView(t, new LinearLayout.LayoutParams(0, dp(52), 1));
@@ -128,6 +129,7 @@ public class MainActivity extends Activity {
         frame.addView(root, new FrameLayout.LayoutParams(-1, -1));
         frame.addView(fullscreen, new FrameLayout.LayoutParams(-1, -1));
         setContentView(frame);
+        applyDockTheme();
 
         mark("onCreate");
         setupYoutube();
@@ -155,6 +157,11 @@ public class MainActivity extends Activity {
     private void goYoutube(String path) {
         show(false);
         String cur = Uri.parse(currentUrl).getPath();
+        // Shorts again while a Short is showing: stay on it (going to /shorts again would load a different first Short)
+        if (path.equals("/shorts") && cur != null && cur.startsWith("/shorts")) {
+            shortsTapAt = 0;
+            return;
+        }
         if (path.equals(cur == null ? "" : cur) && yt.getScrollY() > 0) {
             yt.scrollTo(0, 0);
             return;
@@ -272,6 +279,7 @@ public class MainActivity extends Activity {
                 if (customCallback != null) customCallback.onCustomViewHidden();
                 customCallback = null;
                 getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+                applyDockTheme();
             }
         });
     }
@@ -336,7 +344,6 @@ public class MainActivity extends Activity {
     }
 
     private void refreshPip() {
-        tabPip.setVisibility(pipAllowed() && playing && !showingStats ? View.VISIBLE : View.GONE);
         if (pipAllowed()) setPictureInPictureParams(pipParams());
     }
 
@@ -380,6 +387,16 @@ public class MainActivity extends Activity {
     private final java.util.LinkedHashMap<String, Long> timings = new java.util.LinkedHashMap<>();
     private volatile String lastProbe = "";
 
+    private volatile long shortsTapAt;
+    private final java.util.ArrayDeque<String> events = new java.util.ArrayDeque<>();
+
+    private void addEvent(String json) {
+        synchronized (events) {
+            if (events.size() >= 60) events.removeFirst();
+            events.addLast(json);
+        }
+    }
+
     private synchronized void mark(String what) {
         if (!timings.containsKey(what)) timings.put(what, android.os.SystemClock.elapsedRealtime() - startedAt);
     }
@@ -406,7 +423,18 @@ public class MainActivity extends Activity {
                 for (String n : navLog) nav.put(n);
             }
             o.put("nav", nav);
-            if (!lastProbe.isEmpty()) o.put("probe", new JSONObject(lastProbe));
+            if (!lastProbe.isEmpty()) o.put("probes", new JSONObject(lastProbe));
+            org.json.JSONArray ev = new org.json.JSONArray();
+            synchronized (events) {
+                for (String e : events) {
+                    try {
+                        ev.put(new JSONObject(e));
+                    } catch (Exception ignored) {
+                        // not an object: leave it out
+                    }
+                }
+            }
+            o.put("events", ev);
             return o.toString();
         } catch (Exception e) {
             return "{}";
@@ -416,12 +444,23 @@ public class MainActivity extends Activity {
     private final class RecorderBridge {
         @JavascriptInterface
         public void probe(String json) {
-            if (json != null && json.length() < 8000) lastProbe = json;
+            if (json != null && json.length() < 60000) lastProbe = json;
+        }
+
+        /** Something the page scripts did or saw (a Short that started muted, a refused play()), as a small JSON object. */
+        @JavascriptInterface
+        public void event(String json) {
+            if (json != null && json.length() < 600) addEvent(json);
         }
 
         @JavascriptInterface
         public void playback(boolean isPlaying, int w, int h) {
             playing = isPlaying;
+            if (isPlaying && shortsTapAt > 0 && currentUrl.contains("/shorts")) {
+                long ms = android.os.SystemClock.elapsedRealtime() - shortsTapAt;
+                shortsTapAt = 0;
+                addEvent("{\"e\":\"shorts-tap-to-playing\",\"ms\":" + ms + "}");
+            }
             videoW = w;
             videoH = h;
             runOnUiThread(MainActivity.this::refreshPip);
@@ -453,7 +492,7 @@ public class MainActivity extends Activity {
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        stats.setBackgroundColor(0xFF0B0B0E);
+        stats.setBackgroundColor(pageBg);
         stats.addJavascriptInterface(new StatsBridge(), "TVNative");
 
         stats.setWebViewClient(new WebViewClient() {
@@ -550,6 +589,7 @@ public class MainActivity extends Activity {
             store.setMeta(key, json);
             if (key.equals("account") || key.equals("device") || key.equals("look")) {
                 runOnUiThread(() -> {
+                    if (key.equals("look")) applyDockTheme();
                     installScripts();
                     String acct = metaString("account", "");
                     yt.evaluateJavascript("window.__TV_LOOK=" + lookJson() + ";window.__tvLook&&__tvLook(window.__TV_LOOK);window.__TV_ACCOUNT=" + JSONObject.quote(acct) + ";window.__TV_DEVICE=" + JSONObject.quote(metaString("device", "This phone")) + ";", null);
@@ -664,6 +704,7 @@ public class MainActivity extends Activity {
             customView = null;
             customCallback = null;
             getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+            applyDockTheme();
         } else if (stats.getVisibility() == View.VISIBLE) {
             show(false);
         } else if (yt.canGoBack()) {
@@ -694,11 +735,45 @@ public class MainActivity extends Activity {
     private void highlight(String path) {
         if (showingStats && path != null) return;
         String p = path == null ? "" : path;
-        tabHome.setTextColor(!showingStats && (p.equals("/") || p.equals("") || p.equals("/results") || p.startsWith("/watch")) ? ACCENT : DIM);
-        tabShorts.setTextColor(!showingStats && p.startsWith("/shorts") ? ACCENT : DIM);
-        tabSubs.setTextColor(!showingStats && p.startsWith("/feed/subscriptions") ? ACCENT : DIM);
-        tabYou.setTextColor(!showingStats && (p.startsWith("/feed/library") || p.startsWith("/feed/history") || p.startsWith("/playlist") || p.startsWith("/channel") || p.startsWith("/@")) ? ACCENT : DIM);
-        tabStats.setTextColor(showingStats ? ACCENT : DIM);
+        lastHighlight = path;
+        tabHome.setTextColor(!showingStats && (p.equals("/") || p.equals("") || p.equals("/results") || p.startsWith("/watch")) ? accent : dim);
+        tabShorts.setTextColor(!showingStats && p.startsWith("/shorts") ? accent : dim);
+        tabSubs.setTextColor(!showingStats && p.startsWith("/feed/subscriptions") ? accent : dim);
+        tabYou.setTextColor(!showingStats && (p.startsWith("/feed/library") || p.startsWith("/feed/history") || p.startsWith("/playlist") || p.startsWith("/channel") || p.startsWith("/@")) ? accent : dim);
+        tabStats.setTextColor(showingStats ? accent : dim);
+    }
+
+    private String lastHighlight;
+
+    /** Colours the dock, the system bars and the page backgrounds from the engine theme the settings page stored (look.theme, #rrggbb values). */
+    private void applyDockTheme() {
+        try {
+            String m = store.getMeta("look");
+            JSONObject t = m.isEmpty() ? null : new JSONObject(m).optJSONObject("theme");
+            if (t != null) {
+                barBg = color(t.optString("surface"), barBg);
+                pageBg = color(t.optString("bg"), pageBg);
+                accent = color(t.optString("accent"), accent);
+                dim = color(t.optString("muted"), dim);
+                boolean dark = t.optBoolean("dark", true);
+                getWindow().setStatusBarColor(pageBg);
+                getWindow().setNavigationBarColor(barBg);
+                int flags = getWindow().getDecorView().getSystemUiVisibility();
+                if (Build.VERSION.SDK_INT >= 26) flags = dark ? flags & ~(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR) : flags | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                getWindow().getDecorView().setSystemUiVisibility(flags);
+            }
+        } catch (Exception e) {
+            // keep the colours as they are
+        }
+        bar.setBackgroundColor(barBg);
+        stats.setBackgroundColor(pageBg);
+        content.setBackgroundColor(pageBg);
+        highlight(showingStats ? null : lastHighlight);
+    }
+
+    private static int color(String hex, int fallback) {
+        if (hex == null || !hex.matches("#[0-9a-fA-F]{6}")) return fallback;
+        return 0xFF000000 | Integer.parseInt(hex.substring(1), 16);
     }
 
     private void tellStats() {

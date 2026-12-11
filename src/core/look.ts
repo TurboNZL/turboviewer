@@ -1,0 +1,113 @@
+/**
+ * How YouTube's own page looks inside TurboViewer: the app's theme (the engine look chosen in Settings) laid over YouTube's colours,
+ * and the caption style. Pure: the stats page turns its theme into `ThemeTokens`, the page scripts turn a `Look` into CSS.
+ */
+
+export type Edge = 'none' | 'shadow' | 'outline';
+export interface Captions { size: number; color: string; bg: string; bgOpacity: number; edge: Edge; font: string }
+/** The engine theme's colours as #rrggbb, plus the corner radius of controls and cards in px. */
+export interface ThemeTokens { bg: string; surface: string; raised: string; fg: string; muted: string; accent: string; accentFg: string; line: string; ctlR: number; cardR: number; chipR: number; dark: boolean }
+/** `page: 'app'` recolours YouTube with the app's theme; `'off'` leaves YouTube's own colours. */
+export interface Look { captions: Captions; page: 'app' | 'off'; theme: ThemeTokens | null }
+
+export const CAPTION_SIZES = { min: 50, max: 300, step: 10 } as const;
+export const DEFAULT_CAPTIONS: Captions = { size: 100, color: '#ffffff', bg: '#000000', bgOpacity: 75, edge: 'none', font: 'default' };
+export const DEFAULT_LOOK: Look = { captions: { ...DEFAULT_CAPTIONS }, page: 'app', theme: null };
+/** Caption colours offered as swatches (no colour wheel: a native colour input is the OS's control, not the theme's). */
+export const CAPTION_TEXT_COLOURS = ['#ffffff', '#ffff00', '#00ffff', '#00ff00', '#ff79c6', '#000000'];
+export const CAPTION_BG_COLOURS = ['#000000', '#1f1f26', '#ffffff', '#003366', '#4a0033'];
+export const CAPTION_FONTS: [string, string][] = [['default', 'YouTube'], ['sans', 'Sans'], ['serif', 'Serif'], ['mono', 'Mono'], ['casual', 'Casual']];
+
+const HEX = /^#[0-9a-f]{6}$/i;
+export const hexOr = (v: unknown, d: string): string => (typeof v === 'string' && HEX.test(v) ? v.toLowerCase() : d);
+const clamp = (n: number, a: number, b: number) => Math.max(a, Math.min(b, n));
+
+/** Reads a saved look, including the round-4 shape (`page: { mode, accent }`), into the current one. A page theme is on unless switched off. */
+export function normalizeLook(raw: unknown): Look {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as { captions?: Partial<Captions>; page?: unknown; theme?: unknown };
+  const c = r.captions ?? {};
+  const size = Number(c.size);
+  const captions: Captions = {
+    size: Number.isFinite(size) ? clamp(Math.round(size), CAPTION_SIZES.min, CAPTION_SIZES.max) : 100,
+    color: hexOr(c.color, DEFAULT_CAPTIONS.color), bg: hexOr(c.bg, DEFAULT_CAPTIONS.bg),
+    bgOpacity: Number.isFinite(Number(c.bgOpacity)) ? clamp(Number(c.bgOpacity), 0, 100) : 75,
+    edge: c.edge === 'shadow' || c.edge === 'outline' ? c.edge : 'none',
+    font: CAPTION_FONTS.some(([v]) => v === c.font) ? c.font! : 'default',
+  };
+  return { captions, page: r.page === 'off' ? 'off' : 'app', theme: normalizeTokens(r.theme) };
+}
+
+export function normalizeTokens(raw: unknown): ThemeTokens | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const t = raw as Record<string, unknown>;
+  const keys = ['bg', 'surface', 'raised', 'fg', 'muted', 'accent', 'accentFg', 'line'] as const;
+  if (!keys.every((k) => typeof t[k] === 'string' && HEX.test(t[k] as string))) return null;
+  const px = (v: unknown, d: number) => (Number.isFinite(Number(v)) ? clamp(Number(v), 0, 9999) : d);
+  const out = Object.fromEntries(keys.map((k) => [k, (t[k] as string).toLowerCase()])) as Pick<ThemeTokens, (typeof keys)[number]>;
+  return { ...out, ctlR: px(t.ctlR, 8), cardR: px(t.cardR, 12), chipR: px(t.chipR, 9999), dark: t.dark !== false };
+}
+
+/** "262 83% 66%" (the engine's HSL token form, also with commas or deg) to #rrggbb; null when it is not that. */
+export function hslToHex(v: string): string | null {
+  const m = /^\s*(-?[\d.]+)(?:deg)?[\s,]+([\d.]+)%[\s,]+([\d.]+)%\s*$/.exec(v);
+  if (!m) return null;
+  const h = ((Number(m[1]) % 360) + 360) % 360, s = clamp(Number(m[2]), 0, 100) / 100, l = clamp(Number(m[3]), 0, 100) / 100;
+  const k = (n: number) => (n + h / 30) % 12, a = s * Math.min(l, 1 - l);
+  const f = (n: number) => l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1));
+  return '#' + [f(0), f(8), f(4)].map((x) => Math.round(x * 255).toString(16).padStart(2, '0')).join('');
+}
+
+/** Relative luminance (0 black, 1 white). */
+export function luminance(hex: string): number {
+  const n = parseInt(hexOr(hex, '#000000').slice(1), 16);
+  const ch = [n >> 16, (n >> 8) & 255, n & 255].map((c) => { const x = c / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; });
+  return 0.2126 * ch[0]! + 0.7152 * ch[1]! + 0.0722 * ch[2]!;
+}
+
+export const rgba = (hex: string, a: number) => { const n = parseInt(hexOr(hex, '#000000').slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${clamp(a, 0, 1)})`; };
+
+const EDGES: Record<Edge, string> = { none: 'none', shadow: '0 1px 3px #000,0 0 6px #000', outline: '-1px -1px 0 #000,1px -1px 0 #000,-1px 1px 0 #000,1px 1px 0 #000' };
+const FAMILIES: Record<string, string> = { default: 'inherit', sans: 'Roboto,Arial,sans-serif', serif: 'Georgia,serif', mono: '"Courier New",monospace', casual: '"Comic Sans MS",cursive' };
+export const captionShadow = (e: Edge) => EDGES[e];
+export const captionFamily = (f: string) => FAMILIES[f] ?? 'inherit';
+
+/** Caption CSS. The size is not here: YouTube writes each caption's size inline in px, so the page script scales that number (see page-look.ts). */
+export function captionCss(c: Captions): string {
+  const base = c.color === DEFAULT_CAPTIONS.color && c.bg === DEFAULT_CAPTIONS.bg && c.bgOpacity === DEFAULT_CAPTIONS.bgOpacity && c.edge === 'none' && c.font === 'default';
+  if (base) return '';
+  return `.ytp-caption-segment,.caption-visual-line .ytp-caption-segment,.captions-text .ytp-caption-segment{color:${c.color}!important;background-color:${rgba(c.bg, c.bgOpacity / 100)}!important;text-shadow:${EDGES[c.edge]}!important;font-family:${captionFamily(c.font)}!important}`;
+}
+
+/**
+ * YouTube names its colours as `--yt-spec-*` variables on the root element on both sites (www and m.), light and dark. Overriding them
+ * recolours most of the page; buttons and chips also get the theme's corner radius. Best effort: parts that use their own colours stay.
+ */
+export function pageCss(t: ThemeTokens): string {
+  const v: Record<string, string> = {
+    'base-background': t.bg, 'raised-background': t.surface, 'menu-background': t.raised, 'brand-background-solid': t.bg,
+    'brand-background-primary': rgba(t.bg, 0.98), 'brand-background-secondary': rgba(t.surface, 0.95), 'general-background-a': t.bg,
+    'general-background-b': t.surface, 'general-background-c': t.raised, 'additive-background': rgba(t.fg, 0.08), 'badge-chip-background': rgba(t.fg, 0.1),
+    'button-chip-background-hover': rgba(t.fg, 0.16), 'touch-response': rgba(t.fg, 0.2), 'outline': t.line, '10-percent-layer': t.line, '5-percent-layer': rgba(t.fg, 0.05),
+    'text-primary': t.fg, 'text-secondary': t.muted, 'text-disabled': rgba(t.muted, 0.6), 'text-primary-inverse': t.bg, 'inverted-background': t.fg,
+    'icon-active-other': t.fg, 'icon-inactive': t.muted, 'icon-disabled': rgba(t.muted, 0.6), 'call-to-action': t.accent, 'call-to-action-inverse': t.accent,
+    'themed-blue': t.accent, 'suggested-action': rgba(t.accent, 0.18), 'static-brand-red': t.accent, 'brand-icon-active': t.accent, 'brand-link-text': t.accent,
+    'static-overlay-background-brand': t.accent, 'filled-button-text': t.accentFg, 'error-indicator': t.accent, 'wordmark-text': t.fg, 'mono-filled': t.fg, 'mono-tonal': rgba(t.fg, 0.1),
+  };
+  const vars = Object.entries(v).map(([k, x]) => `--yt-spec-${k}:${x}!important`).join(';');
+  const r = (n: number) => `${Math.round(n)}px`;
+  return `html,html[dark],html[darker-dark-theme],:root{${vars};color-scheme:${t.dark ? 'dark' : 'light'}}`
+    + `body,ytm-app,ytd-app,#page-manager,ytm-mobile-topbar-renderer,#masthead-container,ytd-masthead{background-color:${t.bg}!important}`
+    + `.yt-spec-button-shape-next,ytm-button-renderer button,.yt-spec-button-shape-next--size-m{border-radius:${r(t.ctlR)}!important}`
+    + `.yt-spec-button-shape-next--filled.yt-spec-button-shape-next--call-to-action,.yt-spec-button-shape-next--filled.yt-spec-button-shape-next--overlay-dark{background-color:${t.accent}!important;color:${t.accentFg}!important}`
+    + `ytm-chip-cloud-chip-renderer .chip-container,yt-chip-cloud-chip-renderer #chip-container,yt-chip-cloud-chip-renderer .ytChipShapeChip,.ytChipShapeChip{border-radius:${r(t.chipR)}!important}`
+    + `ytm-chip-cloud-chip-renderer[aria-selected=true] .chip-container,yt-chip-cloud-chip-renderer[selected] #chip-container,.ytChipShapeActive{background-color:${t.accent}!important;color:${t.accentFg}!important}`
+    + `ytm-thumbnail-cover,.media-item-thumbnail-container,ytd-thumbnail,#thumbnail.ytd-thumbnail,yt-thumbnail-view-model{border-radius:${r(t.cardR)}!important;overflow:hidden}`;
+}
+
+/** Everything the page script puts in its one style element. */
+export function lookCss(l: Look): string {
+  return captionCss(l.captions) + (l.page === 'app' && l.theme ? pageCss(l.theme) : '');
+}
+
+/** The new inline size of a caption that YouTube drew at `px`, scaled by the setting (100 = YouTube's own size). */
+export const scaledCaptionPx = (px: number, size: number) => Math.round(px * clamp(size, CAPTION_SIZES.min, CAPTION_SIZES.max)) / 100;

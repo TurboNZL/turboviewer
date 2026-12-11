@@ -1,3 +1,4 @@
+import { applyLook } from './page-look.ts';
 import { PlayTracker, type VideoInfo } from '../core/tracker.ts';
 import type { Watch } from '../core/model.ts';
 
@@ -106,5 +107,27 @@ if (typeof document !== 'undefined' && (globalThis as unknown as { __TV_TEST__?:
   };
   let account = '';
   const send = (w: Watch) => { pending.push(account ? { ...w, account } : w); void flush(); };
+  // The app's look on YouTube (theme colours and captions, set in TurboViewer's settings); read again whenever this tab comes back.
+  const look = () => Promise.resolve(api.runtime.sendMessage({ type: 'look' })).then((l) => applyLook(l ?? null)).catch(() => undefined);
+  void look();
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void look(); });
+  addMastheadButton(document, () => { void Promise.resolve(api.runtime.sendMessage({ type: 'open-stats' })).catch(() => undefined); });
   Promise.resolve(api.runtime.sendMessage({ type: 'device' })).then((r) => { account = (r as { account?: string } | undefined)?.account ?? ''; start(document, send, (r as { device?: string } | undefined)?.device ?? null); }).catch(() => start(document, send, null));
+}
+
+/** A TurboViewer button in youtube.com's top bar, next to the account button: opens (or switches to) the stats tab. */
+function addMastheadButton(doc: Document, open: () => void): void {
+  if (location.hostname !== 'www.youtube.com') return;
+  const put = () => {
+    const end = doc.querySelector('ytd-masthead #end');
+    if (!end || doc.getElementById('tv-masthead')) return;
+    const b = doc.createElement('button');
+    b.id = 'tv-masthead'; b.type = 'button'; b.title = 'TurboViewer: your stats'; b.setAttribute('aria-label', 'Open TurboViewer');
+    b.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;margin:0 4px;border:0;border-radius:9999px;background:transparent;cursor:pointer';
+    b.innerHTML = '<svg viewBox="151.53 151.53 208.95 208.95" width="24" height="24" aria-hidden="true"><path fill="var(--yt-spec-call-to-action, #ff4fb8)" d="M162.72,256L179.68,241.16L203,224.2L228.44,209.36L256,203L283.56,209.36L309,224.2L332.32,241.16L349.28,256L332.32,270.84L309,287.8L283.56,302.64L256,309L228.44,302.64L203,287.8L179.68,270.84ZM239.04,230.56L239.04,281.44L285.68,256Z"/></svg>';
+    b.addEventListener('click', open);
+    end.insertBefore(b, end.firstChild);
+  };
+  put();
+  new MutationObserver(put).observe(doc.documentElement, { childList: true, subtree: true });
 }
