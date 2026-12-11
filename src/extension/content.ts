@@ -104,6 +104,7 @@ if (typeof document !== 'undefined' && (globalThis as unknown as { __TV_TEST__?:
       try { await api.runtime.sendMessage({ type: 'watch', watch: pending[0] }); pending.shift(); } catch { return; } // extension reloaded: keep it for the next try
     }
   };
-  const send = (w: Watch) => { pending.push(w); void flush(); };
-  Promise.resolve(api.runtime.sendMessage({ type: 'device' })).then((r) => start(document, send, (r as { device?: string } | undefined)?.device ?? null)).catch(() => start(document, send, null));
+  let account = '';
+  const send = (w: Watch) => { pending.push(account ? { ...w, account } : w); void flush(); };
+  Promise.resolve(api.runtime.sendMessage({ type: 'device' })).then((r) => { account = (r as { account?: string } | undefined)?.account ?? ''; start(document, send, (r as { device?: string } | undefined)?.device ?? null); }).catch(() => start(document, send, null));
 }

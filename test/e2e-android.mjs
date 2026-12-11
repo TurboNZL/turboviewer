@@ -64,7 +64,7 @@ await stats.click('[data-tab="data"]'); await stats.click('#export');
 const saved = await stats.evaluate(() => window.__saved);
 assert.equal(saved.length, 1); assert.match(saved[0][0], /^turboviewer-backup-.*\.json$/); assert.ok(saved[0][1] > 100_000);
 // the app updater: the page sees the app's version and offers the .apk through the app
-await stats.click('#updCheck');
+await stats.click('[data-tab="app"]'); await stats.click('#updCheck');
 await stats.waitForSelector('#updApk');
 await stats.click('#updApk');
 assert.match(await stats.evaluate(() => window.__installing), /turboviewer-2099\.1\.0-android\.apk$/);

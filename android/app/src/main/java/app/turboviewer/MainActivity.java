@@ -233,20 +233,31 @@ public class MainActivity extends Activity {
     private String pageScripts = "";
 
     /** The scripts YouTube's page gets before its own: the ad-blocking half and the recorder, with the device name in front. */
-    private void installScripts() {
-        String device = "This phone";
+    private androidx.webkit.ScriptHandler scriptHandler;
+
+    private String metaString(String key, String fallback) {
         try {
-            String m = store.getMeta("device");
+            String m = store.getMeta(key);
             if (!m.isEmpty()) {
                 Object v = new JSONTokener(m).nextValue();
-                if (v instanceof String && !((String) v).trim().isEmpty()) device = ((String) v).trim();
+                if (v instanceof String && !((String) v).trim().isEmpty()) return ((String) v).trim();
             }
         } catch (Exception e) {
             // keep the default
         }
-        pageScripts = "window.__TV_DEVICE=" + JSONObject.quote(device) + ";\n" + asset("web/adblock.js") + "\n" + asset("web/meta.js") + "\n" + asset("web/content-android.js");
+        return fallback;
+    }
+
+    private void installScripts() {
+        String device = metaString("device", "This phone");
+        String account = metaString("account", "");
+        if (scriptHandler != null) {
+            scriptHandler.remove();
+            scriptHandler = null;
+        }
+        pageScripts = "window.__TV_DEVICE=" + JSONObject.quote(device) + ";window.__TV_ACCOUNT=" + JSONObject.quote(account) + ";\n" + asset("web/adblock.js") + "\n" + asset("web/meta.js") + "\n" + asset("web/content-android.js");
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            WebViewCompat.addDocumentStartJavaScript(yt, pageScripts, Collections.singleton("https://*.youtube.com"));
+            scriptHandler = WebViewCompat.addDocumentStartJavaScript(yt, pageScripts, Collections.singleton("https://*.youtube.com"));
         }
     }
 
@@ -366,6 +377,13 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void setMeta(String key, String json) {
             store.setMeta(key, json);
+            if (key.equals("account") || key.equals("device")) {
+                runOnUiThread(() -> {
+                    installScripts();
+                    String acct = metaString("account", "");
+                    yt.evaluateJavascript("window.__TV_ACCOUNT=" + JSONObject.quote(acct) + ";window.__TV_DEVICE=" + JSONObject.quote(metaString("device", "This phone")) + ";", null);
+                });
+            }
         }
 
         @JavascriptInterface

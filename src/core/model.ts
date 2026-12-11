@@ -24,6 +24,8 @@ export interface Watch {
   device: string | null;
   /** which imported file this came from (Takeout), so a file can be listed, hidden or removed as a group */
   importId?: string;
+  /** a label the user gave the Google account this was watched with (never read from Google), so history can be told apart */
+  account?: string;
 }
 
 export const DAY = 86_400_000;

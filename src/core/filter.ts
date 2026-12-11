@@ -1,4 +1,5 @@
 import { DAY, type Watch } from './model.ts';
+import { matchesAccount } from './accounts.ts';
 import { rangeFor, select, type Range, type RangeId } from './stats.ts';
 
 export type DayPart = 'any' | 'morning' | 'afternoon' | 'evening' | 'night';
@@ -15,11 +16,13 @@ export interface Filter {
   source: 'all' | Watch['source'];
   dayPart: DayPart;
   days: 'all' | 'weekdays' | 'weekends';
+  /** 'all', an account label, or NO_ACCOUNT */
+  account: string;
   /** words that must appear in the title or channel */
   text: string;
 }
 
-export const DEFAULT_FILTER: Filter = { range: 'all', from: '', to: '', minMs: 30_000, kind: 'all', source: 'all', dayPart: 'any', days: 'all', text: '' };
+export const DEFAULT_FILTER: Filter = { range: 'all', from: '', to: '', minMs: 30_000, kind: 'all', source: 'all', dayPart: 'any', days: 'all', account: 'all', text: '' };
 
 const localDay = (s: string): number | null => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s); return m ? new Date(+m[1], +m[2] - 1, +m[3]).getTime() : null; };
 
@@ -31,7 +34,7 @@ export function filterRange(f: Filter, now = Date.now()): Range {
 
 const part = (h: number): Exclude<DayPart, 'any'> => (h >= 5 && h < 12 ? 'morning' : h >= 12 && h < 17 ? 'afternoon' : h >= 17 && h < 22 ? 'evening' : 'night');
 
-export const activeCount = (f: Filter) => [f.kind !== 'all', f.source !== 'all', f.dayPart !== 'any', f.days !== 'all', !!f.text.trim()].filter(Boolean).length;
+export const activeCount = (f: Filter) => [f.kind !== 'all', f.source !== 'all', f.dayPart !== 'any', f.days !== 'all', f.account !== 'all', !!f.text.trim()].filter(Boolean).length;
 
 /** The watches that pass every filter except the range and the minimum length. */
 export function applyFilter(all: Watch[], f: Filter): Watch[] {
@@ -40,6 +43,7 @@ export function applyFilter(all: Watch[], f: Filter): Watch[] {
   return all.filter((w) => {
     if (f.kind !== 'all' && w.kind !== f.kind) return false;
     if (f.source !== 'all' && w.source !== f.source) return false;
+    if (!matchesAccount(w, f.account)) return false;
     if (f.dayPart !== 'any' || f.days !== 'all') {
       const d = new Date(w.ts);
       if (f.dayPart !== 'any' && part(d.getHours()) !== f.dayPart) return false;

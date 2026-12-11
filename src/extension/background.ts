@@ -12,7 +12,7 @@ api.runtime.onMessage.addListener((m, _sender, send) => {
     putWatches([msg.watch]).then(() => { try { new BroadcastChannel('turboviewer').postMessage('changed'); } catch { /* no BroadcastChannel: the page refreshes when shown */ } send({ ok: true }); }, (e) => send({ ok: false, error: String(e) }));
     return true; // answer asynchronously
   }
-  if (msg?.type === 'device') { getMeta('device', 'This browser').then((d) => send({ device: d })); return true; }
+  if (msg?.type === 'device') { Promise.all([getMeta('device', 'This browser'), getMeta('account', '')]).then(([d, a]) => send({ device: d, account: a })); return true; }
   return false;
 });
 

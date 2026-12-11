@@ -5,16 +5,17 @@ import { computeInsights } from '../core/insights.ts';
 import { DEFAULT_FILTER, activeCount, filterRange, filterWatches, type Filter } from '../core/filter.ts';
 import { dropTakeoutTwins, parseTakeout } from '../core/takeout.ts';
 import { makeBackup, mergeImports, mergeWatches, parseBackup, seal, unseal, type Sealed } from '../core/backup.ts';
+import { NO_ACCOUNT, cleanAccount, listAccounts, reassign } from '../core/accounts.ts';
 import { groupImports, importIdFor, removeImport, upsertImport, visibleWatches, type ImportInfo } from '../core/imports.ts';
 import { allWatches, clearWatches, getMeta, putWatches, removeWatches, setMeta } from './db.ts';
 import { autoCheckOn, canUpdateInPlace, checkNow, currentVersion, installUpdate, isUpdate, lastState, nativeApp, pickFolder, storedFolderName, type UpdateState } from './updater.ts';
 import { calendar, clockChart, esc, hourChart, series, split, weekdayChart } from './charts.ts';
 
-type Tab = 'overview' | 'top' | 'activity' | 'insights' | 'history' | 'data';
-const TABS: [Tab, string][] = [['overview', 'Overview'], ['top', 'Top'], ['activity', 'Activity'], ['insights', 'Insights'], ['history', 'History'], ['data', 'Data']];
+type Tab = 'overview' | 'top' | 'activity' | 'insights' | 'history' | 'data' | 'app';
+const TABS: [Tab, string][] = [['overview', 'Overview'], ['top', 'Top'], ['activity', 'Activity'], ['insights', 'Insights'], ['history', 'History'], ['data', 'Data'], ['app', 'This App']];
 
 const state = {
-  tab: 'overview' as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], update: null as UpdateState | null, autoUpdate: true, folder: '', updateMsg: '', updateBusy: false, thumbs: false, device: 'This browser',
+  tab: 'overview' as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], update: null as UpdateState | null, autoUpdate: true, folder: '', updateMsg: '', updateBusy: false, thumbs: false, device: 'This browser', account: '', importAccount: '',
   top: { kind: 'channels' as 'channels' | 'videos', by: 'plays' as 'plays' | 'ms' }, metric: 'auto' as 'auto' | 'plays' | 'ms', historyLimit: 100, notice: null as { kind: 'ok' | 'bad'; text: string } | null,
 };
 
@@ -28,6 +29,8 @@ async function load(): Promise<void> {
   state.update = await lastState(); state.autoUpdate = await autoCheckOn(); state.folder = await storedFolderName();
   state.thumbs = await getMeta('thumbs', false);
   state.device = await getMeta('device', 'This browser');
+  state.account = await getMeta('account', '');
+  state.importAccount = await getMeta('importAccount', '');
   state.filter = { ...DEFAULT_FILTER, ...(await getMeta<Partial<Filter>>('filter', {})) };
 }
 
@@ -149,17 +152,34 @@ function importedFiles(): string {
   const groups = groupImports(state.all, state.imports);
   const ext = state.all.filter((w) => !w.importId && w.exact).length;
   const range = (a: number | null, b: number | null) => (a === null || b === null ? '' : `${new Date(a).toLocaleDateString()} – ${new Date(b).toLocaleDateString()}`);
-  const rows = groups.map((g) => `<div class="row"><div class="grow"><div class="t">${esc(g.name)}${g.hidden ? '<span class="badge">hidden from stats</span>' : ''}</div><div class="s">${g.count} watches${range(g.from, g.to) ? ` · ${range(g.from, g.to)}` : ''}${g.at ? ` · imported ${new Date(g.at).toLocaleDateString()}` : ''}</div></div><button class="btn" data-imp-hide="${esc(g.id)}">${g.hidden ? 'Show' : 'Hide'}</button><button class="btn danger" data-imp-del="${esc(g.id)}">Remove</button></div>`).join('');
+  const rows = groups.map((g) => `<div class="row"><div class="grow"><div class="t">${esc(g.name)}${g.hidden ? '<span class="badge">hidden from stats</span>' : ''}</div><div class="s">${g.count} watches${range(g.from, g.to) ? ` · ${range(g.from, g.to)}` : ''}${g.at ? ` · imported ${new Date(g.at).toLocaleDateString()}` : ''}</div></div><input class="input" type="text" maxlength="40" data-impacct="${esc(g.id)}" value="${esc(g.account)}" placeholder="Account" aria-label="Account for ${esc(g.name)}"><button class="btn" data-imp-hide="${esc(g.id)}">${g.hidden ? 'Show' : 'Hide'}</button><button class="btn danger" data-imp-del="${esc(g.id)}">Remove</button></div>`).join('');
   return `<h2>Imported files</h2><div class="card">
     <div class="row"><div class="grow"><div class="t">Recorded by the extension</div><div class="s">${ext} watches</div></div></div>${rows}
     ${groups.length ? '<p class="muted">Each file you import stays a group. <b>Hide</b> leaves its watches out of every stat without deleting them; <b>Remove</b> deletes the watches that came from that file. A watch that two files both contain belongs to the one imported first.</p>' : '<p class="muted">Nothing imported yet.</p>'}</div>`;
+}
+
+function appTab(): string {
+  const settings = `  <h2>Appearance</h2><div class="card"><turbo-themes-picker></turbo-themes-picker><p class="muted">Looks are built in. Nothing is downloaded and nothing is sent.</p></div>
+  <h2>Settings</h2><div class="card">
+    <div class="form"><label for="device">This device is called</label><input class="input" type="text" id="device" value="${esc(state.device)}" maxlength="40"></div>
+    <label class="check"><input type="checkbox" id="thumbs" ${state.thumbs ? 'checked' : ''}> Show video thumbnails <span class="muted">(loads each picture from YouTube's image server, which tells Google which videos you are looking at; off by default)</span></label></div>`;
+  return `${state.notice ? `<div class="notice ${state.notice.kind}" role="status">${esc(state.notice.text)}</div>` : ''}${updatesCard()}${settings}`;
+}
+
+/** Who the history belongs to: labels the user chose (never read from Google), counted from the watches that carry them. */
+function accountsCard(): string {
+  const list = listAccounts(state.all);
+  const rows = list.map((a) => `<div class="row"><div class="grow"><div class="t">${a.name ? esc(a.name) : 'No account assigned'}</div><div class="s">${a.count} watches</div></div><input class="input" type="text" maxlength="40" data-acct="${esc(a.name)}" value="${esc(a.name)}" placeholder="${a.name ? 'Rename' : 'Assign all to…'}" aria-label="${a.name ? 'Rename account' : 'Assign these watches to an account'}">${a.name ? `<button class="btn danger" data-acctdel="${esc(a.name)}">Delete</button>` : ''}</div>`).join('');
+  return `<h2>Accounts</h2><div class="card">${rows || '<p class="muted">No watches yet.</p>'}
+    <div class="form"><label for="acctLabel">Recording as</label><input class="input" type="text" id="acctLabel" value="${esc(state.account)}" maxlength="40" placeholder="e.g. Main"></div>
+    <div class="form"><label for="importAccount">Files you import are assigned to</label><input class="input" type="text" id="importAccount" value="${esc(state.importAccount)}" maxlength="40" placeholder="e.g. Main"></div>
+    <p class="muted">An account here is only a label you choose. New watches recorded on this device get the "Recording as" label, imported files get the other one, and each file can be changed under Imported files. Use the Accounts filter on the stats tabs to look at one account at a time. Nothing is read from your Google account.</p></div>`;
 }
 
 function data(): string {
   const exact = state.all.filter((w) => w.exact).length, est = state.all.length - exact;
   const first = state.all[0]?.ts, last = state.all[state.all.length - 1]?.ts;
   return `${state.notice ? `<div class="notice ${state.notice.kind}" role="status">${esc(state.notice.text)}</div>` : ''}
-  ${updatesCard()}
   <h2>Your data</h2><div class="card"><p><b>${state.all.length}</b> watches stored on this device: ${exact} measured by the extension, ${est} imported.${first ? ` From ${new Date(first).toDateString()} to ${new Date(last!).toDateString()}.` : ''}</p></div>
   <h2>Import Google Takeout</h2><div class="card"><p class="muted">In <a href="https://takeout.google.com" target="_blank" rel="noreferrer noopener"><u>takeout.google.com</u></a> choose only YouTube → History, with History in <b>JSON</b> format, then pick <code>watch-history.json</code> here (you can pick several). It is read on this device and never uploaded.</p>
   <div class="form"><input type="file" id="takeout" accept=".json,application/json" multiple></div></div>
@@ -168,14 +188,17 @@ function data(): string {
     <div class="form"><button class="btn" id="export">Export backup</button><span class="muted">or encrypted with a passphrase:</span><input class="input" type="password" id="pass" placeholder="Passphrase" autocomplete="new-password"><button class="btn" id="exportEnc">Export encrypted</button></div>
     <div class="form"><span>Restore from a backup file:</span><input type="file" id="restore" accept=".json,application/json"></div>
     <p class="muted">A backup is one file with every watch. Restoring merges it in and never duplicates, so it is safe to import the same file twice, or a backup from another device.</p></div>
-  <h2>Appearance</h2><div class="card"><turbo-themes-picker></turbo-themes-picker><p class="muted">Looks are built into the extension. Nothing is downloaded and nothing is sent.</p></div>
-  <h2>Settings</h2><div class="card">
-    <div class="form"><label for="device">This device is called</label><input class="input" type="text" id="device" value="${esc(state.device)}" maxlength="40"></div>
-    <label class="check"><input type="checkbox" id="thumbs" ${state.thumbs ? 'checked' : ''}> Show video thumbnails <span class="muted">(loads each picture from YouTube's image server, which tells Google which videos you are looking at; off by default)</span></label></div>
+  ${accountsCard()}
   <h2>Danger zone</h2><div class="card"><button class="btn danger" id="wipe">Delete all stored history</button></div>`;
 }
 
 // ---------- rendering ----------
+const accountSelect = (opt: (v: string, l: string, cur: string) => string): string => {
+  const list = listAccounts(state.all);
+  if (list.length < 2 && state.filter.account === 'all') return '';
+  const cur = state.filter.account;
+  return `<select class="input" id="account" aria-label="Account">${opt('all', 'All accounts', cur)}${list.map((a) => a.name ? opt(a.name, esc(a.name), cur) : opt(NO_ACCOUNT, 'No account', cur)).join('')}</select>`;
+};
 const filtersHtml = () => {
   const f = state.filter, opt = (v: string, l: string, cur: string) => `<option value="${v}"${v === cur ? ' selected' : ''}>${l}</option>`;
   return `<select class="input" id="range" aria-label="Time range">${RANGES.map((r) => opt(r.id, r.label, f.range)).join('')}${opt('custom', 'Custom…', f.range)}</select>
@@ -184,20 +207,21 @@ const filtersHtml = () => {
   <select class="input" id="kind" aria-label="Kind">${opt('all', 'All kinds', f.kind)}${opt('video', 'Videos', f.kind)}${opt('short', 'Shorts', f.kind)}${opt('live', 'Live', f.kind)}</select>
   <select class="input" id="dayPart" aria-label="Time of day">${opt('any', 'Any time of day', f.dayPart)}${opt('morning', 'Morning (5–12)', f.dayPart)}${opt('afternoon', 'Afternoon (12–17)', f.dayPart)}${opt('evening', 'Evening (17–22)', f.dayPart)}${opt('night', 'Night (22–5)', f.dayPart)}</select>
   <select class="input" id="days" aria-label="Days">${opt('all', 'Every day', f.days)}${opt('weekdays', 'Weekdays', f.days)}${opt('weekends', 'Weekends', f.days)}</select>
+  ${accountSelect(opt)}
   <input class="input" type="text" id="text" placeholder="Search title or channel" value="${esc(f.text)}" aria-label="Search">
   ${activeCount(f) ? '<button class="btn" id="clear">Clear filters</button>' : ''}`;
 };
 
 function render(): void {
-  $('tabs').innerHTML = TABS.map(([id, l]) => `<button role="tab" class="tab" data-tab="${id}" aria-selected="${state.tab === id}">${l}</button>`).join('');
+  $('tabs').innerHTML = TABS.map(([id, l]) => `<button role="tab" class="tab" data-tab="${id}" aria-selected="${state.tab === id}">${id === 'app' && !nativeApp() ? 'This extension' : l}</button>`).join('');
   const hasData = state.all.length > 0;
-  $('filters').hidden = !hasData || state.tab === 'data';
+  $('filters').hidden = !hasData || state.tab === 'data' || state.tab === 'app';
   if (!$('filters').hidden && !$('filters').contains(document.activeElement)) { $('filters').innerHTML = filtersHtml(); themeSelects(); }
   const now = Date.now(), f = state.filter;
   const view = $('view');
-  if (!hasData && state.tab !== 'data') { view.innerHTML = empty(); return; }
+  if (!hasData && state.tab !== 'data' && state.tab !== 'app') { view.innerHTML = empty(); return; }
   const s = state.tab === 'overview' || state.tab === 'top' || state.tab === 'activity' ? computeStats(applyKind(), filterRange(f, now), { minMs: f.minMs, now }) : null;
-  view.innerHTML = updateBanner() + (state.tab === 'overview' ? overview(s!, now) : state.tab === 'top' ? top(s!) : state.tab === 'activity' ? activity(s!, now) : state.tab === 'insights' ? insightsTab(now) : state.tab === 'history' ? history(now) : data());
+  view.innerHTML = updateBanner() + (state.tab === 'overview' ? overview(s!, now) : state.tab === 'top' ? top(s!) : state.tab === 'activity' ? activity(s!, now) : state.tab === 'insights' ? insightsTab(now) : state.tab === 'history' ? history(now) : state.tab === 'app' ? appTab() : data());
 }
 const applyKind = () => filterWatches(visible(), { ...state.filter, range: 'all', minMs: 0 }); // the range and length are applied inside computeStats
 
@@ -214,16 +238,39 @@ const download = (name: string, obj: unknown) => {
   if (app?.saveText) { app.saveText(name, JSON.stringify(obj)); return; } // a WebView cannot save a blob: the app opens its own save dialog
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(obj)], { type: 'application/json' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
 
+const applyChanged = async (changed: Watch[]) => {
+  if (!changed.length) return;
+  await putWatches(changed);
+  const by = new Map(changed.map((w) => [w.id, w]));
+  state.all = state.all.map((w) => by.get(w.id) ?? w);
+};
+
+/** Renames one account, or assigns the unassigned watches to one ("" is the unassigned group). Files that carried the old name follow. */
+const renameAccount = (from: string, to: string) => serial(async () => {
+  const name = cleanAccount(to);
+  await applyChanged(reassign(state.all, (w) => (w.account ?? '') === from, name));
+  state.imports = state.imports.map((i) => ((i.account ?? '') === from ? { ...i, account: name } : i));
+  await saveImports(); render();
+});
+
+const assignFile = (importId: string, to: string) => serial(async () => {
+  const name = cleanAccount(to);
+  await applyChanged(reassign(state.all, (w) => w.importId === importId, name));
+  state.imports = state.imports.map((i) => (i.id === importId ? { ...i, account: name } : i));
+  await saveImports(); render();
+});
+
 const importTakeout = (files: FileList) => serial(async () => {
   const lines: string[] = [];
   try {
     for (const file of files) {
       const id = importIdFor(file.name, file.size);
       const r = parseTakeout(JSON.parse(await file.text()), undefined, id);
+      if (state.importAccount) r.watches = r.watches.map((w) => ({ ...w, account: state.importAccount }));
       const have = new Set(state.all.map((w) => w.id)), m = mergeWatches(state.all, r.watches);
       await putWatches(m.merged.filter((w) => !have.has(w.id)));
       state.all = m.merged;
-      state.imports = upsertImport(state.imports, { id, name: file.name, at: Date.now(), kind: 'takeout' });
+      state.imports = upsertImport(state.imports, { id, name: file.name, at: Date.now(), kind: 'takeout', ...(state.importAccount ? { account: state.importAccount } : {}) });
       await saveImports();
       const skipped = r.skipped.ads + r.skipped.noVideo + r.skipped.other;
       lines.push(`${file.name}: ${r.watches.length} watches, ${m.added} new${skipped ? `, ${skipped} ads/removed/posts skipped` : ''}`);
@@ -250,13 +297,20 @@ const restore = (file: File) => serial(async () => {
 
 function wire(): void {
   document.addEventListener('click', async (e) => {
-    const t = (e.target as HTMLElement).closest<HTMLElement>('#updCheck,#updApk,#updPick,#updInstall,[data-tab],[data-go],[data-kind],[data-by],[data-metric],[data-del],[data-imp-hide],[data-imp-del],#more,#export,#exportEnc,#wipe,#clear');
+    const t = (e.target as HTMLElement).closest<HTMLElement>('#updCheck,#updApk,#updPick,#updInstall,[data-tab],[data-go],[data-kind],[data-by],[data-metric],[data-del],[data-imp-hide],[data-imp-del],[data-acctdel],#more,#export,#exportEnc,#wipe,#clear');
     if (!t) return;
     const d = t.dataset;
     if (d.tab || d.go) { state.tab = (d.tab ?? d.go) as Tab; state.notice = null; render(); $('view').focus({ preventScroll: true }); }
     else if (d.kind) { state.top.kind = d.kind as 'channels' | 'videos'; render(); }
     else if (d.by) { state.top.by = d.by as 'plays' | 'ms'; render(); }
     else if (d.impHide) { state.imports = state.imports.map((i) => (i.id === d.impHide ? { ...i, hidden: !i.hidden } : i)); await saveImports(); render(); }
+    else if (d.acctdel !== undefined) {
+      const n = state.all.filter((w) => (w.account ?? '') === d.acctdel).length;
+      if (confirm(`Delete the ${n} watches of the account "${d.acctdel}"? This cannot be undone.`)) {
+        await serial(async () => { await removeWatches(state.all.filter((w) => (w.account ?? '') === d.acctdel).map((w) => w.id)); state.all = state.all.filter((w) => (w.account ?? '') !== d.acctdel); if (state.filter.account === d.acctdel) state.filter.account = 'all'; });
+        notice('ok', `Deleted the account "${d.acctdel}" and its ${n} watches.`);
+      }
+    }
     else if (d.impDel) {
       const g = groupImports(state.all, state.imports).find((x) => x.id === d.impDel);
       if (g && confirm(`Remove ${g.count} watches that came from "${g.name}"? Watches the extension recorded are not touched.`)) {
@@ -294,6 +348,11 @@ function wire(): void {
     if (id === 'restore' && el.files?.[0]) { await restore(el.files[0]); el.value = ''; return; }
     if (id === 'autoUpdate') { state.autoUpdate = el.checked; await setMeta('autoUpdate', el.checked); return; }
     if (id === 'thumbs') { state.thumbs = el.checked; await setMeta('thumbs', el.checked); return; }
+    if (id === 'account' && el.closest('#filters')) { f.account = el.value; await saveFilter(); refreshFilters(); render(); return; }
+    if (id === 'acctLabel') { state.account = cleanAccount(el.value); await setMeta('account', state.account); return; }
+    if (id === 'importAccount') { state.importAccount = cleanAccount(el.value); await setMeta('importAccount', state.importAccount); return; }
+    if (el.dataset?.acct !== undefined) { await renameAccount(el.dataset.acct, el.value); return; }
+    if (el.dataset?.impacct !== undefined) { await assignFile(el.dataset.impacct, el.value); return; }
     if (id === 'device') { state.device = el.value.trim() || 'This browser'; await setMeta('device', state.device); return; }
     if (id === 'range') f.range = el.value as Filter['range'];
     else if (id === 'from') f.from = el.value; else if (id === 'to') f.to = el.value;
