@@ -212,7 +212,7 @@ function sourcesCard(): string {
     <p class="muted">Every file you import is listed here with the profile it belongs to. <b>Hide</b> leaves a file out of every stat without deleting it; <b>Remove</b> deletes the watches that came from it. A watch that two files both contain belongs to the one imported first. Use the Profile filter on the stats tabs to look at one profile at a time.</p>
     <details class="more" open><summary>Profiles and defaults</summary>${manage || '<p class="muted">No profiles yet: pick “New profile…” on a file above.</p>'}
       <div class="form"><label for="acctLabel">New watches on this device go to</label><input class="input" type="text" id="acctLabel" value="${esc(state.account)}" maxlength="40" placeholder="e.g. Main"></div>
-      <div class="form"><label for="importAccount">Files you import go to</label><input class="input" type="text" id="importAccount" value="${esc(state.importAccount)}" maxlength="40" placeholder="e.g. Main"></div></details></div>`;
+</details></div>`;
 }
 
 /** An on/off control drawn by the theme (a native checkbox is the OS's control). Clicking it goes through `toggled()`. */
@@ -523,17 +523,17 @@ const importTakeout = (files: FileList) => serial(async () => {
       const json = JSON.parse(await file.text());
       const r = parseTakeout(json, undefined, id);
       state.shapes = [...state.shapes, takeoutShape(json, r.skipped)].slice(-3); await setMeta('fileShapes', state.shapes);
-      if (state.importAccount) r.watches = r.watches.map((w) => ({ ...w, account: state.importAccount }));
       const have = new Set(state.all.map((w) => w.id)), m = mergeWatches(state.all, r.watches);
       await putWatches(m.merged.filter((w) => !have.has(w.id)));
       state.all = m.merged;
-      state.imports = upsertImport(state.imports, { id, name: file.name, at: Date.now(), kind: 'takeout', ...(state.importAccount ? { account: state.importAccount } : {}) });
+      const old = state.imports.find((i) => i.id === id);
+      state.imports = upsertImport(state.imports, { id, name: file.name, at: Date.now(), kind: 'takeout', ...(old?.account ? { account: old.account } : {}) });
       await saveImports();
       const skipped = r.skipped.ads + r.skipped.noVideo + r.skipped.other;
       await heal();
       lines.push(`${file.name}: ${r.watches.length} watches, ${m.added} new${skipped ? `, ${skipped} ads/removed/posts skipped` : ''}`);
     }
-    notice('ok', `Read ${lines.join(' · ')}`);
+    notice('ok', `Read ${lines.join(' · ')}. Pick a profile for each file under Your history.`);
   } catch (e) { notice('bad', (e as Error).message); }
 });
 
@@ -677,7 +677,6 @@ function wire(): void {
     if (id === 'diagRepo') { state.diag.repo = el.value.trim(); await setMeta('diag', state.diag); return; }
     if (id === 'diagToken') { state.diag.token = el.value.trim(); await setMeta('diag', state.diag); render(); return; }
     if (id === 'acctLabel') { state.account = cleanAccount(el.value); await setMeta('account', state.account); return; }
-    if (id === 'importAccount') { state.importAccount = cleanAccount(el.value); await setMeta('importAccount', state.importAccount); return; }
     if (el.dataset?.acct !== undefined) { await renameAccount(el.dataset.acct, el.value); return; }
     if (el.dataset?.impacct !== undefined) { await assignFile(el.dataset.impacct, el.value); return; }
     if (id === 'syncAddr') { state.sync.addrIn = el.value; return; }

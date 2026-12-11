@@ -65,16 +65,19 @@ export function startShorts(w: Window & typeof globalThis, report: (e: Ev) => vo
   }, true);
 
   // 3. a Short that sits still (big play button, or paused before it started) while nobody touched it: start it
-  let stillSince = 0;
+  let stillSince = 0, nudges = 0; // at most two nudges per Short: a video that stays paused after that is paused on purpose or by YouTube
   w.setInterval(() => {
     if (!onShorts() || doc.visibilityState !== 'visible' || (w as unknown as { __tvHidden?: boolean }).__tvHidden) { stillSince = 0; return; }
     const v = doc.querySelector<HTMLVideoElement>('video');
-    if (!v || v.ended || !v.paused || userPaused || touchedRecently(2000)) { stillSince = 0; return; }
+    // not in picture in picture, and not right after a pause the person made there (the app's play/pause button): both used to be "rescued" over and over
+    const inPip = doc.documentElement.classList.contains('tv-pip'), byApp = Date.now() - ((w as unknown as { __tvPlayPauseAt?: number }).__tvPlayPauseAt ?? 0) < 15000;
+    if (!v || v.ended || !v.paused || userPaused || inPip || byApp || nudges >= 2 || touchedRecently(2000)) { stillSince = 0; return; }
     if (!stillSince) { stillSince = performance.now(); return; }
     if (performance.now() - stillSince < 1500) return;
     stillSince = 0;
     const big = doc.querySelectorAll('.ytp-large-play-button, .player-controls-play-button-cell, ytm-shorts-player-overlay-renderer').length;
     const mid = doc.elementFromPoint(w.innerWidth / 2, w.innerHeight / 2) as HTMLElement | null;
+    nudges++;
     report({ e: 'nudged-play', readyState: v.readyState, bigPlayButtons: big, centreTag: (mid?.tagName ?? '').toLowerCase().slice(0, 40), centreClass: String(mid?.className ?? '').replace(/[^\w -]/g, '').slice(0, 60) });
     try { player()?.playVideo?.(); } catch { /* fall back */ }
     void v.play().catch(() => undefined);
@@ -87,6 +90,7 @@ export function startShorts(w: Window & typeof globalThis, report: (e: Ev) => vo
     if (p === lastPath) return;
     const wasShorts = lastPath.startsWith('/shorts');
     lastPath = p;
+    nudges = 0;
     if (p.startsWith('/shorts') && !wasShorts) { openedAt = performance.now(); firstPlayDone = false; }
   }, 400);
 }

@@ -48,6 +48,7 @@
   };
   window.__tvPlayPause = function () {
     var v = document.querySelector('video');
+    window.__tvPlayPauseAt = Date.now(); // tells the Shorts script this pause is the person's
     if (v) { if (v.paused) v.play(); else v.pause(); }
   };
   var lastPlayback = '';
