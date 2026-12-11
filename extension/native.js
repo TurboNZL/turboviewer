@@ -34,7 +34,8 @@
     document.documentElement.classList.toggle('tv-pip', !!on);
     if (!document.getElementById('tv-pip-css')) {
       var st = document.createElement('style'); st.id = 'tv-pip-css';
-      st.textContent = 'html.tv-pip video{position:fixed!important;left:0!important;top:0!important;width:100vw!important;height:100vh!important;z-index:2147483647!important;object-fit:contain!important;background:#000!important}html.tv-pip body{overflow:hidden!important}';
+      // everything but the video goes invisible (a fixed video inside a transformed parent would not cover the page by itself)
+      st.textContent = 'html.tv-pip,html.tv-pip body{background:#000!important;overflow:hidden!important}html.tv-pip body *{visibility:hidden!important;animation:none!important;transition:none!important}html.tv-pip video{visibility:visible!important;position:fixed!important;left:0!important;top:0!important;width:100vw!important;height:100vh!important;z-index:2147483647!important;object-fit:contain!important;background:#000!important;transform:none!important}';
       (document.head || document.documentElement).appendChild(st);
     }
   };
@@ -77,7 +78,9 @@
   }
   var lastProbe = '', probes = {};
   function pageKind() { var p = location.pathname; return p === '/' ? 'home' : p.indexOf('/shorts') === 0 ? 'shorts' : p.indexOf('/watch') === 0 ? 'watch' : p.indexOf('/results') === 0 ? 'search' : p.indexOf('/feed/subscriptions') === 0 ? 'subscriptions' : p.indexOf('/feed') === 0 ? 'library' : (p.indexOf('/@') === 0 || p.indexOf('/channel') === 0) ? 'channel' : 'other'; }
+  function busy() { var v = document.querySelector('video'); return document.documentElement.classList.contains('tv-pip') || (!!v && !v.paused && !v.ended); }
   function probe() {
+    if (busy()) return; // the probe reads styles across the page, which can make a playing video stutter; it waits for a pause
     try {
       var counts = {}, i;
       for (i = 0; i < PROBE.length; i++) counts[PROBE[i]] = document.querySelectorAll(PROBE[i]).length;

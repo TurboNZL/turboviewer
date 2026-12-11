@@ -1,0 +1,21 @@
+# Plan: a more native app, with YouTube's page inside it
+
+Asked for in round 5: the Android app should feel like native code with the web view peeking through, not a web wrapper with styling. Not started; this is where the next session begins. Keeping Shorts loaded between tabs depends on it (see the last section).
+
+## What is native today
+- `MainActivity` owns the dock (bottom bar), the system bar colours (`applyDockTheme`) and picture in picture.
+- Two WebViews fill the rest: `yt` (m.youtube.com, with our injected scripts) and `stats` (the bundled stats/settings page, `TVNative` bridge).
+
+## Screens that go native (in this order)
+1. **Settings (today the "This App" part of the stats page).** Switches, choice rows, colour swatches and the caption slider map straight onto Material 3 views (`MaterialSwitch`, `MaterialButtonToggleGroup`, `Slider`, chips). Values already live in `NativeStore` meta (`look`, `diag`, `thumbs`, `device`, `autoUpdate`), so the native screen reads and writes the same keys and the web page keeps working in the extension. Theme colours come from `look.theme` (already read for the dock).
+2. **Dock and a native top bar.** Replace YouTube's own top bar (`ytm-mobile-topbar-renderer`, hidden by CSS) with a native toolbar: back, search (opens `/results?search_query=` in `yt`), and the account picture. Dock tabs stay native and drive `__tvNav`.
+3. **Data screen (import, backup, restore, LAN sync).** File pickers and the sync screen are already native-backed (`saveText`, `LanSync`); a native screen removes the web page from this path.
+4. **Stats (Overview, Top, Activity, Insights, History).** Last, because the charts are the most work. Either native lists plus a small chart view, or keep the web page here only.
+
+## How YouTube's page sits inside
+- `yt` stays one long-lived WebView, never reloaded by tab switches. Native screens are Views layered over it (or Fragments in a container above it), so YouTube keeps playing underneath and comes back instantly.
+- The injected scripts keep doing what only the page can do: ad blocking, the theme on YouTube's own elements, captions, watch recording, Shorts autoplay.
+- Picture in picture keeps using `__tvPip` to show only the video.
+
+## Shorts kept loaded between tabs
+Once tabs are native screens over a WebView that is never reloaded, Shorts can stay where they were: either a second WebView kept alive just for `/shorts` (simplest, costs memory) or one WebView whose history position is saved and restored with `__tvNav`. Decide after step 2, measuring memory on a real phone.
