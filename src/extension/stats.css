@@ -69,3 +69,5 @@ label.check { display: flex; gap: 8px; align-items: center; }
 .cap-stage { background: #334; padding: 18px; border-radius: var(--card-r, 12px); text-align: center; margin-bottom: 8px; }
 .cap-stage span { padding: 2px 6px; }
 .file-btn { cursor: pointer; }
+.sync-big { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; align-items: baseline; margin: 10px 0; }
+.sync-big b { font-size: 1.35rem; letter-spacing: .04em; font-family: ui-monospace, monospace; }

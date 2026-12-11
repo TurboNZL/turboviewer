@@ -87,5 +87,8 @@
         "*://www.turboviewer.com/*"
       ]
     }
+  ],
+  "optional_host_permissions": [
+    "http://*/*"
   ]
 }

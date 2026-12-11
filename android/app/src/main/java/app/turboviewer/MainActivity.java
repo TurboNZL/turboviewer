@@ -66,6 +66,7 @@ public class MainActivity extends Activity {
     private int accent = 0xFFFF4FB8, dim = 0xFF9A9AA8, barBg = 0xFF15151A, pageBg = 0xFF0B0B0E;
 
     private NativeStore store;
+    private final LanSync lanSync = new LanSync();
     private WebView yt, stats;
     private FrameLayout content, fullscreen;
     private LinearLayout bar;
@@ -597,6 +598,27 @@ public class MainActivity extends Activity {
             }
         }
 
+        /** LAN sync: serve this sealed history on the local network; returns the address the computer types in ("" when it could not start). */
+        @JavascriptInterface
+        public String syncStart(String sealedJson) {
+            return lanSync.start(sealedJson);
+        }
+
+        @JavascriptInterface
+        public String syncTake() {
+            return lanSync.take();
+        }
+
+        @JavascriptInterface
+        public boolean syncRunning() {
+            return lanSync.running();
+        }
+
+        @JavascriptInterface
+        public void syncStop() {
+            lanSync.stop();
+        }
+
         @JavascriptInterface
         public String diagnostics() {
             return diagnosticsJson();
@@ -716,6 +738,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        lanSync.stop();
         yt.destroy();
         stats.destroy();
         super.onDestroy();

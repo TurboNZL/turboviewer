@@ -7,6 +7,7 @@ import { DEFAULT_FILTER, activeCount, filterRange, filterWatches, type Filter } 
 import { dropTakeoutTwins, parseTakeout } from '../core/takeout.ts';
 import { makeBackup, mergeImports, mergeWatches, parseBackup, seal, unseal, type Sealed } from '../core/backup.ts';
 import { buildReport, sendReport, type AppFacts } from '../core/diagnostics.ts';
+import { SYNC_PATH, makeCode, normalizeAddress, normalizeCode } from '../core/sync.ts';
 import { NO_ACCOUNT, cleanAccount, listAccounts, reassign } from '../core/accounts.ts';
 import { groupImports, importIdFor, removeImport, upsertImport, visibleWatches, type ImportInfo } from '../core/imports.ts';
 import { allWatches, clearWatches, getMeta, putWatches, removeWatches, setMeta } from './db.ts';
@@ -19,7 +20,7 @@ const TABS: [Tab, string][] = [['overview', 'Overview'], ['top', 'Top'], ['activ
 interface DiagSettings { on: boolean; repo: string; token: string }
 const DEFAULT_DIAG: DiagSettings = { on: false, repo: 'TurboNZL/turbofeedback', token: '' };
 const state = {
-  tab: 'overview' as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], update: null as UpdateState | null, autoUpdate: true, autoInstall: false, updateProblem: '', folder: '', updateMsg: '', updateBusy: false, thumbs: false, diag: DEFAULT_DIAG as DiagSettings, diagShow: false, diagMsg: '', look: normalizeLook(null) as Look, device: 'This browser', account: '', importAccount: '',
+  tab: 'overview' as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], update: null as UpdateState | null, autoUpdate: true, autoInstall: false, updateProblem: '', folder: '', updateMsg: '', updateBusy: false, thumbs: false, diag: DEFAULT_DIAG as DiagSettings, diagShow: false, diagMsg: '', look: normalizeLook(null) as Look, sync: { address: '', code: '', busy: false, msg: '', addrIn: '', codeIn: '' }, device: 'This browser', account: '', importAccount: '',
   top: { kind: 'channels' as 'channels' | 'videos', by: 'plays' as 'plays' | 'ms' }, metric: 'auto' as 'auto' | 'plays' | 'ms', historyLimit: 100, notice: null as { kind: 'ok' | 'bad'; text: string } | null,
 };
 
@@ -234,6 +235,82 @@ function appTab(): string {
   return `${state.notice ? `<div class="notice ${state.notice.kind}" role="status">${esc(state.notice.text)}</div>` : ''}${settings}${youtubeLook()}${appOnly()}${updatesCard()}${diagCard()}`;
 }
 
+interface SyncNative { syncStart?: (sealed: string) => string; syncTake?: () => string | null; syncRunning?: () => boolean; syncStop?: () => void }
+const syncNative = () => (globalThis as unknown as { TVNative?: SyncNative }).TVNative;
+
+/** LAN sync: the phone shows an address and a code; the computer types them in. Both sides end up with every watch from both. */
+function syncCard(): string {
+  const y = state.sync, n = syncNative();
+  const msg = y.msg ? `<div class="notice" role="status">${esc(y.msg)}</div>` : '';
+  if (n?.syncStart) {
+    const on = !!y.code && (n.syncRunning?.() ?? true);
+    return `<h2>Sync with a computer</h2><div class="card">${on
+      ? `<p>On the computer, open TurboViewer, go to Data, and type these in under <b>Sync with your phone</b>:</p><div class="sync-big"><span class="muted">Phone address</span><b>${esc(y.address)}</b><span class="muted">Code</span><b>${esc(y.code)}</b></div><p class="muted">Keep this screen open. It stops by itself after 10 minutes. Both devices end up with every watch from both.</p><div class="form"><button class="btn" id="syncStop">Stop</button></div>`
+      : `<p class="muted">Both devices need to be on the same Wi-Fi. Your history goes straight from this phone to the computer, locked with a code that is made fresh each time; nothing goes through the internet.</p><div class="form"><button class="btn btn-accent" id="syncServe"${y.busy ? ' disabled' : ''}>Let a computer sync with this phone</button></div>`}${msg}</div>`;
+  }
+  return `<h2>Sync with your phone</h2><div class="card"><p class="muted">In the TurboViewer app on your phone, go to Settings → Data → <b>Let a computer sync with this phone</b>, then type what it shows. Both need to be on the same Wi-Fi; nothing goes through the internet.</p>
+    <div class="form"><label class="lbl" for="syncAddr">Phone address</label><input class="input" type="text" id="syncAddr" value="${esc(y.addrIn)}" placeholder="192.168.1.20:8765" autocomplete="off"></div>
+    <div class="form"><label class="lbl" for="syncCode">Code</label><input class="input" type="text" id="syncCode" value="${esc(y.codeIn)}" placeholder="ABCD-EFGH-JKMN" autocomplete="off" spellcheck="false"></div>
+    <div class="form"><button class="btn btn-accent" id="syncNow"${y.busy ? ' disabled' : ''}>Sync now</button></div>${msg}
+    <p class="muted">The browser asks once whether TurboViewer may talk to that address on your network.</p></div>`;
+}
+
+/** Merges a backup that came from the other device; returns how many watches were new. */
+const mergeIncoming = (json: unknown) => serial(async () => {
+  const { watches, imports } = parseBackup(json), have = new Set(state.all.map((w) => w.id)), m = mergeWatches(state.all, watches);
+  await putWatches(m.merged.filter((w) => !have.has(w.id)));
+  state.all = m.merged;
+  state.imports = mergeImports(state.imports, imports); await saveImports();
+  return m.added;
+});
+
+let syncTimer = 0;
+async function phoneSyncStart(): Promise<void> {
+  const n = syncNative()!, y = state.sync;
+  y.busy = true; y.msg = 'Getting ready…'; render();
+  const code = makeCode();
+  const sealed = await seal(makeBackup(state.all, Date.now(), state.imports), code);
+  const address = n.syncStart!(JSON.stringify(sealed));
+  y.busy = false;
+  if (!address) { y.msg = 'Sync could not start. Check that the phone is on Wi-Fi (or its hotspot is on) and try again.'; render(); return; }
+  Object.assign(y, { address: address.replace(/^http:\/\//, ''), code, msg: 'Waiting for the computer…' }); render();
+  clearInterval(syncTimer);
+  syncTimer = window.setInterval(async () => {
+    if (!(n.syncRunning?.() ?? true)) { clearInterval(syncTimer); Object.assign(y, { code: '', msg: y.msg.startsWith('Synced') ? y.msg : 'Sync stopped after 10 minutes.' }); render(); return; }
+    const got = n.syncTake?.();
+    if (!got) return;
+    try { const added = await mergeIncoming(await unseal(JSON.parse(got) as Sealed, code)); y.msg = `Synced: ${added} new watch${added === 1 ? '' : 'es'} from the computer. The computer has everything from this phone.`; }
+    catch { y.msg = 'Something arrived that this code cannot open, so it was ignored.'; }
+    render();
+  }, 2000);
+}
+
+async function computerSync(): Promise<void> {
+  const y = state.sync, addr = normalizeAddress(y.addrIn), code = normalizeCode(y.codeIn);
+  if (!addr) { y.msg = 'Type the phone address exactly as the phone shows it, like 192.168.1.20:8765.'; render(); return; }
+  if (!code) { y.msg = 'The code is 12 letters and numbers, like ABCD-EFGH-JKMN.'; render(); return; }
+  // the browser only lets an extension talk to an address the person allowed, and only asks during the click
+  const perms = (globalThis as unknown as { chrome?: { permissions?: { request: (p: { origins: string[] }) => Promise<boolean> } }; browser?: { permissions?: { request: (p: { origins: string[] }) => Promise<boolean> } } });
+  const req = (perms.browser ?? perms.chrome)?.permissions?.request;
+  const host = new URL(addr).hostname;
+  if (req && !(await req({ origins: [`http://${host}/*`] }).catch(() => false))) { y.msg = 'TurboViewer needs your permission to talk to the phone.'; render(); return; }
+  y.busy = true; y.msg = 'Fetching from the phone…'; render();
+  try {
+    let res: Response;
+    try { res = await fetch(addr + SYNC_PATH, { cache: 'no-store' }); } catch { throw new Error('Could not reach the phone. Check that both are on the same Wi-Fi and the sync screen is still open on the phone.'); }
+    if (!res.ok) throw new Error(`The phone answered ${res.status}.`);
+    let incoming: unknown;
+    try { incoming = await unseal((await res.json()) as Sealed, code); } catch { throw new Error('The code does not match what the phone shows.'); }
+    const added = await mergeIncoming(incoming);
+    y.msg = 'Sending this computer’s history to the phone…'; render();
+    const back = await seal(makeBackup(state.all, Date.now(), state.imports), code);
+    const put = await fetch(addr + SYNC_PATH, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(back) }).catch(() => null);
+    y.msg = put?.ok ? `Synced: ${added} new watch${added === 1 ? '' : 'es'} from the phone, and the phone now has everything from here.` : `Got ${added} new watch${added === 1 ? '' : 'es'} from the phone, but sending this computer’s history back failed.`;
+    y.codeIn = '';
+  } catch (e) { y.msg = (e as Error).message; }
+  y.busy = false; render();
+}
+
 /** Who the history belongs to: labels the user chose (never read from Google), counted from the watches that carry them. */
 function accountsCard(): string {
   const list = listAccounts(state.all);
@@ -256,6 +333,7 @@ function data(): string {
     <div class="form"><button class="btn" id="export">Export backup</button><span class="muted">or encrypted with a passphrase:</span><input class="input" type="password" id="pass" placeholder="Passphrase" autocomplete="new-password"><button class="btn" id="exportEnc">Export encrypted</button></div>
     <div class="form"><label class="btn file-btn">Restore from a backup file<input type="file" id="restore" accept=".json,application/json" hidden></label></div>
     <p class="muted">A backup is one file with every watch. Restoring merges it in and never duplicates, so it is safe to import the same file twice, or a backup from another device.</p></div>
+  ${syncCard()}
   ${accountsCard()}
   <h2>Danger zone</h2><div class="card"><button class="btn danger" id="wipe">Delete all stored history</button></div>`;
 }
@@ -400,9 +478,12 @@ function wire(): void {
     if (sw?.id) { const on = sw.getAttribute('aria-checked') !== 'true'; sw.setAttribute('aria-checked', String(on)); await toggled(sw.id, on); return; }
     const ch = (e.target as HTMLElement).closest<HTMLElement>('[data-choice]');
     if (ch) { await setCaption(ch.dataset.choice!, ch.dataset.v!); return; }
-    const t = (e.target as HTMLElement).closest<HTMLElement>('#updCheck,#updDl,#updApk,#updPick,#updInstall,[data-tab],[data-go],[data-kind],[data-by],[data-metric],[data-del],[data-imp-hide],[data-imp-del],[data-acctdel],#lk-reset-cap,#diagShow,#diagSend,#more,#export,#exportEnc,#wipe,#clear');
+    const t = (e.target as HTMLElement).closest<HTMLElement>('#syncServe,#syncStop,#syncNow,#updCheck,#updDl,#updApk,#updPick,#updInstall,[data-tab],[data-go],[data-kind],[data-by],[data-metric],[data-del],[data-imp-hide],[data-imp-del],[data-acctdel],#lk-reset-cap,#diagShow,#diagSend,#more,#export,#exportEnc,#wipe,#clear');
     if (!t) return;
     const d = t.dataset;
+    if (t.id === 'syncServe') { await phoneSyncStart(); return; }
+    if (t.id === 'syncStop') { syncNative()?.syncStop?.(); clearInterval(syncTimer); Object.assign(state.sync, { code: '', msg: '' }); render(); return; }
+    if (t.id === 'syncNow') { await computerSync(); return; }
     if (d.tab || d.go) { state.tab = (d.tab ?? d.go) as Tab; state.notice = null; render(); $('view').focus({ preventScroll: true }); }
     else if (d.kind) { state.top.kind = d.kind as 'channels' | 'videos'; render(); }
     else if (d.by) { state.top.by = d.by as 'plays' | 'ms'; render(); }
@@ -465,6 +546,8 @@ function wire(): void {
     if (id === 'importAccount') { state.importAccount = cleanAccount(el.value); await setMeta('importAccount', state.importAccount); return; }
     if (el.dataset?.acct !== undefined) { await renameAccount(el.dataset.acct, el.value); return; }
     if (el.dataset?.impacct !== undefined) { await assignFile(el.dataset.impacct, el.value); return; }
+    if (id === 'syncAddr') { state.sync.addrIn = el.value; return; }
+    if (id === 'syncCode') { state.sync.codeIn = el.value; return; }
     if (id === 'device') { state.device = el.value.trim() || 'This browser'; await setMeta('device', state.device); return; }
     if (id === 'range') f.range = el.value as Filter['range'];
     else if (id === 'from') f.from = el.value; else if (id === 'to') f.to = el.value;

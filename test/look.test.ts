@@ -48,3 +48,21 @@ describe('the round-5 diagnostics', () => {
     expect(md).not.toContain('punctuation');
   });
 });
+
+import { makeCode, normalizeAddress, normalizeCode } from '../src/core/sync.ts';
+describe('LAN sync pairing', () => {
+  it('makes long codes that survive retyping', () => {
+    const c = makeCode();
+    expect(c).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+    expect(normalizeCode(c.toLowerCase().replace(/-/g, ' '))).toBe(c);
+    expect(normalizeCode('ABCD-EFGH-IJK0')).toBeNull(); // I and 0 are never used
+    expect(new Set(Array.from({ length: 50 }, () => makeCode())).size).toBe(50);
+  });
+  it('only talks to private network addresses', () => {
+    expect(normalizeAddress('192.168.1.20')).toBe('http://192.168.1.20:8765');
+    expect(normalizeAddress('http://10.0.0.5:9000/')).toBe('http://10.0.0.5:9000');
+    expect(normalizeAddress('8.8.8.8')).toBeNull();
+    expect(normalizeAddress('example.com')).toBeNull();
+    expect(normalizeAddress('192.168.1.300')).toBeNull();
+  });
+});
