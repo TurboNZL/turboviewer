@@ -26,7 +26,7 @@ Each device keeps its own history. **Data → Export backup** on one and **Resto
 - Ad blocking is only as good as the lists and YouTube's cooperation. Ads that slip through are not counted as watch time (the recorder ignores them).
 
 ## Not verified yet
-The Android app has not been run on a phone. The Java compiles against the Android 14 framework, its pure parts have JVM tests, and the web half runs in Chromium against faked app bridges, but the Gradle build on CI is the first real build and the first run on a device is still to come. In particular unproven: Google sign-in, the mobile-site selectors for title and channel (the recorder falls back to the player's media info), full-screen video, the file chooser and save dialog, and the installer hand-off.
+The Android app has **not been run on a phone yet**. GitHub's build compiles it with Gradle, runs its unit tests and produces the signed APK, and the web half runs in Chromium against faked app bridges, but nothing has been tried on a real device. In particular unproven: Google sign-in, the mobile-site selectors for title and channel (the recorder falls back to the player's media info), full-screen video, the file chooser and save dialog, and the installer hand-off.
 
 ## Firefox for Android (the browser route)
 If you use Firefox, the extension itself works there: install the signed `turboviewer-<version>-firefox.xpi` from the release (Firefox menu → Settings → About Firefox → tap the logo five times → Install extension from file). It needs one-time signing keys, see below. This is optional; the app does not need Firefox.

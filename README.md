@@ -34,7 +34,7 @@ Click the toolbar button to open the stats page. See [`docs/guides/GETTING_START
 Written and tested in a sandbox without access to real YouTube. The recording logic, the Takeout and backup code and the stats are unit
 tested, and the built extension is run end to end in a real Chromium against a faked YouTube page (a real video plays, the watch is
 recorded, the stats page shows it). **Not yet verified:** the page-reading selectors against the real YouTube site (title, channel,
-ad detection; `mediaSession` is the fallback), Firefox and Firefox for Android, Brave. The Android app (`android/`) compiles against the Android 14 framework and its pure parts have JVM tests, but has never run on a phone; the first CI build is its first Gradle build. Firefox for Android is possible too (signed .xpi) but untested. Not built yet: device-to-device sync.
+ad detection; `mediaSession` is the fallback), Firefox and Firefox for Android, Brave. The Android app (`android/`) is built, unit-tested and signed by CI, but has never run on a phone. Firefox for Android is possible too (signed .xpi) but untested. Not built yet: device-to-device sync.
 
 ## Build and test
 ```
