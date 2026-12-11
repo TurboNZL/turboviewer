@@ -22,3 +22,12 @@ Once tabs are native screens over a WebView that is never reloaded, Shorts can s
 
 ## Round 7 note: PiP and Shorts
 After leaving PiP on a Short the page showed YouTube's own top bar over the captions and a half-height player (owner's screenshot), and Shorts stuttered in and out of PiP. Probable causes, not yet confirmed on a device: the PiP style hid every element with `body *` (a restyle of the whole reel), and YouTube kept the player size from the small window. `native.js` `__tvPip` now hides through `body` only (inherited visibility, the video overrides it) and fires `resize` events on entry and exit. A cleaner fix needs this plan's step 2: with a native top bar and a WebView that is never resized by the page, only the video's window changes.
+
+## Round 8 direction (owner, 2026-12-12): our own client, YouTube behind it
+Not native Android code: **local web code styled by the engine** (the stats page's stack: `turbothemes`, own components) as the app's face, with youtube.com loaded only behind the scenes for sign-in, playback and the server's data. The dock is now Home, Shorts, You, Stats, Settings; Subscriptions moved under You (its link, and History, Playlists, Watch later, Liked, with recent watches from the local history, in `youView`).
+Steps, in order (each needs the owner's test before the next):
+1. **Diagnostics first (done this round):** `diagnostics/recipe.json` says what the report measures, fetched by the settings page and handed to the app, so a new diagnostic needs no new APK. It includes the SHAPE (key names only) of the data YouTube sends for home, search, subscriptions, library, channel, watch and Shorts pages. That is what the client is built from; it cannot be guessed from the sandbox (youtube.com is blocked here).
+2. **Feeds as our own lists:** `meta.js` already sees the JSON YouTube's page receives (`JSON.parse`, `Response.json`); a parser per page (home, search, subscriptions, channel) turns it into plain cards (id, title, channel, length, thumbnail address, kind) shown by a local page; a tap opens the video in the YouTube view (or, later, a player-only view). Continuations (scrolling) use the page's own requests.
+3. **Player view:** the YouTube WebView reduced to the player (PiP and Shorts already do this), our own title/channel/actions above it.
+4. **Search, channel pages, comments** after that.
+Unknowns to settle with the shape reports: whether the mobile page's data is present on first load (`ytInitialData`) or arrives by fetch; how continuations are requested; what identifies a Short in a feed.

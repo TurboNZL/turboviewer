@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "note": "What the TurboViewer diagnostics report measures on YouTube's pages. Counts, names and shapes only; the app never runs code from this file. Edit it, push, and the next 'Update what the report measures' picks it up.",
+  "probes": [
+    { "id": "videos", "measure": "videos" },
+    { "id": "shapeHome", "pages": ["home"], "measure": "shape", "depth": 8 },
+    { "id": "shapeSearch", "pages": ["search"], "measure": "shape", "depth": 8 },
+    { "id": "shapeSubs", "pages": ["subscriptions"], "measure": "shape", "depth": 8 },
+    { "id": "shapeLibrary", "pages": ["library"], "measure": "shape", "depth": 8 },
+    { "id": "shapeChannel", "pages": ["channel"], "measure": "shape", "depth": 8 },
+    { "id": "shapeWatch", "pages": ["watch"], "measure": "shape", "depth": 8 },
+    { "id": "shapeShorts", "pages": ["shorts"], "measure": "shape", "depth": 8 },
+    { "id": "ownerImgHosts", "pages": ["watch", "shorts"], "measure": "srcHost", "selector": "ytm-slim-owner-renderer img, yt-avatar-shape img, yt-compact-channel-bar-view-model img, yt-channel-bar-header-view-model img, ytm-reel-player-header-renderer img, #channel-info img" },
+    { "id": "ownerImgCount", "pages": ["watch", "shorts"], "measure": "count", "selector": "ytm-slim-owner-renderer img, yt-avatar-shape img, yt-compact-channel-bar-view-model img, yt-channel-bar-header-view-model img, ytm-reel-player-header-renderer img, #channel-info img" },
+    { "id": "shortsReelRect", "pages": ["shorts"], "measure": "rect", "selector": "ytm-reel-player-renderer, ytm-shorts-player-renderer" },
+    { "id": "shortsVideoStyle", "pages": ["shorts"], "measure": "style", "selector": "video", "props": ["position", "display", "visibility", "object-fit", "opacity", "transform"] },
+    { "id": "shortsContainerTags", "pages": ["shorts"], "measure": "tags", "selector": "ytm-shorts-player-renderer *, ytm-reel-player-renderer *" },
+    { "id": "feedCards", "pages": ["home", "subscriptions", "search"], "measure": "tags", "selector": "ytm-rich-item-renderer, ytm-video-with-context-renderer, ytm-compact-video-renderer, ytm-shorts-lockup-view-model, ytm-reel-shelf-renderer, ytm-item-section-renderer, ytm-channel-renderer, ytm-playlist-renderer" },
+    { "id": "feedCardAttrs", "pages": ["home", "subscriptions"], "measure": "attrNames", "selector": "ytm-rich-item-renderer, ytm-video-with-context-renderer" },
+    { "id": "libraryShelves", "pages": ["library"], "measure": "tags", "selector": "ytm-item-section-renderer, ytm-shelf-renderer, ytm-compact-playlist-renderer, ytm-playlist-video-renderer, ytm-single-column-browse-results-renderer, ytm-section-list-renderer" },
+    { "id": "topbar", "measure": "rect", "selector": "ytm-mobile-topbar-renderer" }
+  ]
+}

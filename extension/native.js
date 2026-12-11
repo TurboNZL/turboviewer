@@ -34,17 +34,28 @@
     var root = document.documentElement;
     if (!document.getElementById('tv-pip-css')) {
       var st = document.createElement('style'); st.id = 'tv-pip-css';
-      // One rule on <body> instead of one on every element: `visibility` is inherited, so everything under body is hidden and only the video
-      // (which sets its own) shows. A `body *` rule made the browser restyle the whole Shorts reel each time the window changed size.
-      st.textContent = 'html.tv-pip,html.tv-pip body{background:#000!important;overflow:hidden!important}html.tv-pip body{visibility:hidden!important}html.tv-pip video{visibility:visible!important;position:fixed!important;left:0!important;top:0!important;width:100vw!important;height:100vh!important;z-index:2147483647!important;object-fit:contain!important;background:#000!important;transform:none!important}';
+      // Everything but the video goes invisible with ONE rule on <body> (visibility is inherited; the video overrides it).
+      // On a Short nothing else changes: YouTube already lays the Short out to fill the window, and the window is the small PiP one.
+      // Only on other pages (the player sits at the top of the page) is the video moved, and only the one video marked below.
+      // An earlier version moved EVERY <video> to the same full-window box, including the neighbouring Shorts YouTube keeps loaded;
+      // its "which Short is in view" logic then paused and played them in turn, every half second.
+      st.textContent = 'html.tv-pip,html.tv-pip body{background:#000!important;overflow:hidden!important}html.tv-pip body{visibility:hidden!important}html.tv-pip video[data-tv-pip]{visibility:visible!important}html.tv-pip.tv-pip-fill video[data-tv-pip]{position:fixed!important;left:0!important;top:0!important;width:100vw!important;height:100vh!important;z-index:2147483647!important;object-fit:contain!important;background:#000!important;transform:none!important}';
       (document.head || root).appendChild(st);
     }
+    var prev = document.querySelectorAll('video[data-tv-pip]');
+    for (var i = 0; i < prev.length; i++) prev[i].removeAttribute('data-tv-pip');
+    if (on) {
+      var v = activeVideo();
+      if (v) v.setAttribute('data-tv-pip', '');
+      root.classList.toggle('tv-pip-fill', location.pathname.indexOf('/shorts') !== 0);
+    }
     root.classList.toggle('tv-pip', !!on);
-    // YouTube lays its player out for the window size it saw last; while the window was the small PiP one it fitted itself to that and
-    // does not look again when the full size comes back. Tell it the size changed, now and once the window has settled.
-    var nudge = function () { try { window.dispatchEvent(new Event('resize')); } catch (e) { /* ignore */ } };
-    nudge(); setTimeout(nudge, 200); setTimeout(nudge, 700);
-    if (!on && window.__TV_LOOK && window.__tvLook) setTimeout(function () { window.__tvLook(window.__TV_LOOK); }, 300);
+    if (!on) {
+      // leaving PiP: YouTube fitted its player to the small window and does not look again when the full size comes back
+      var nudge = function () { try { window.dispatchEvent(new Event('resize')); } catch (e) { /* ignore */ } };
+      nudge(); setTimeout(nudge, 200); setTimeout(nudge, 700);
+      if (window.__TV_LOOK && window.__tvLook) setTimeout(function () { window.__tvLook(window.__TV_LOOK); }, 300);
+    }
   };
   // the Short on screen: Shorts keep their neighbours loaded as extra <video>s, and the first one in the page is often not the visible one
   function activeVideo() {
@@ -117,6 +128,109 @@
   }
   setInterval(probe, 15000);
   window.addEventListener('load', function () { setTimeout(probe, 2500); });
+
+  // ---- Diagnostics recipe: what the report measures is DATA (a small JSON file in the project's repository, fetched by the settings page when the
+  // person has diagnostics on and handed to the app), so it can change without a new app. It can only count, list tag/attribute NAMES, read host
+  // names of picture addresses, read a few layout numbers and describe the SHAPE (key names) of YouTube's data. It never runs code from the file.
+  var recipe = null, recipeOut = {};
+  var WORD = /^[a-z][a-zA-Z]{2,39}\d{0,2}$/;
+  function wordOk(k) { if (!WORD.test(k)) return false; if ((k.length === 11 || k.length === 24) && (k.match(/[A-Z]/g) || []).length >= 3) return false; return true; }
+  var ENUM_OK = /^(SHORTS|LIVE|UPCOMING|DEFAULT|NORMAL|DISABLED|ENABLED|TRUE|FALSE|UNKNOWN|NONE)$|^(BADGE|ICON|STYLE|SIZE|LAYOUT|TYPE|OVERLAY|THUMBNAIL|WATCH|TEXT|BUTTON|RENDERER|WEB|MOBILE|DESKTOP|GENERAL|NAVIGATION|PAGE|VIDEO|CONTINUATION|FEED|ENGAGEMENT|ELEMENTS|YT)(_[A-Z]{2,14}){1,5}$/;
+  function shapeOf(v, depth, budget) {
+    if (budget.n-- <= 0) return '…';
+    if (v === null) return 'null';
+    var t = typeof v;
+    // only YouTube's own enum words are kept (a title, a name or an id in capitals must never get through); every other string is just 'str'
+    if (t === 'string') return ENUM_OK.test(v) ? v : 'str';
+    if (t === 'number') return 'num';
+    if (t === 'boolean') return 'bool';
+    if (t !== 'object') return t;
+    if (depth <= 0) return Array.isArray(v) ? '[…]' : '{…}';
+    if (Array.isArray(v)) {
+      var merged = {}, any = false, kinds = {};
+      for (var i = 0; i < Math.min(v.length, 4); i++) {
+        var it = v[i];
+        if (it && typeof it === 'object' && !Array.isArray(it)) { for (var k in it) { if (wordOk(k) && !merged[k]) merged[k] = it[k]; } any = true; } else kinds[typeof it] = 1;
+      }
+      return { '[]': v.length, of: any ? shapeOf(merged, depth - 1, budget) : Object.keys(kinds).join('|') || 'empty' };
+    }
+    var out = {}, n = 0;
+    for (var key in v) {
+      if (!Object.prototype.hasOwnProperty.call(v, key) || !wordOk(key)) continue;
+      if (n++ >= 28) { out['…'] = 'more'; break; }
+      out[key] = shapeOf(v[key], depth - 1, budget);
+    }
+    return out;
+  }
+  function safeNum(n) { return Math.round(n * 10) / 10; }
+  function measure(pr) {
+    var sel = String(pr.selector || '');
+    if (pr.measure === 'shape') {
+      var all = window.__tvShapes ? window.__tvShapes() : {}, src = all[pr.data || kindOfPage()] || all.initial;
+      return src ? JSON.stringify(shapeOf(src, Math.min(pr.depth || 7, 10), { n: 1600 })).slice(0, 14000) : 'none';
+    }
+    if (pr.measure === 'videos') {
+      var vs = document.querySelectorAll('video'), res = [];
+      for (var i = 0; i < vs.length && i < 8; i++) { var r = vs[i].getBoundingClientRect(); res.push({ paused: vs[i].paused, ready: vs[i].readyState, muted: vs[i].muted, x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), active: vs[i] === activeVideo(), pipMarked: vs[i].hasAttribute('data-tv-pip') }); }
+      return res;
+    }
+    if (!sel || sel.length > 400) return null;
+    var list = document.querySelectorAll(sel), n = list.length, m = pr.measure || 'count';
+    if (m === 'count') return n;
+    var first = list[0], out = {}, i2;
+    if (m === 'tags') { for (i2 = 0; i2 < n && i2 < 400; i2++) { var tg = list[i2].tagName.toLowerCase(); out[tg] = (out[tg] || 0) + 1; } return out; }
+    if (m === 'attrNames') { for (i2 = 0; i2 < n && i2 < 60; i2++) { var at = list[i2].attributes; for (var a = 0; a < at.length; a++) if (/^[a-z][a-z0-9-]{0,40}$/.test(at[a].name)) out[at[a].name] = (out[at[a].name] || 0) + 1; } return out; }
+    if (m === 'srcHost') { for (i2 = 0; i2 < n && i2 < 80; i2++) { var src2 = list[i2].currentSrc || list[i2].src || ''; var h = /^https:\/\/([a-z0-9.-]{3,60})\//.exec(src2); var key = h ? h[1] : (src2 ? 'other' : 'none'); out[key] = (out[key] || 0) + 1; } return out; }
+    if (m === 'rect') { if (!first) return null; var rr = first.getBoundingClientRect(); return { x: Math.round(rr.left), y: Math.round(rr.top), w: Math.round(rr.width), h: Math.round(rr.height), vw: innerWidth, vh: innerHeight }; }
+    if (m === 'style') {
+      if (!first) return null; var cs = getComputedStyle(first), props = (pr.props || []).slice(0, 12);
+      for (i2 = 0; i2 < props.length; i2++) { var pn = String(props[i2]); if (!/^[a-z-]{3,30}$/.test(pn)) continue; var val = cs.getPropertyValue(pn); out[pn] = /^(rgba?\([\d., ]+\)|-?[\d.]+(px|%|em)?|[a-z-]{1,24})$/.test(val) ? val : 'other'; }
+      return out;
+    }
+    return null;
+  }
+  function kindOfPage() { return pageKind(); }
+  function runRecipe() {
+    if (!recipe || !recipe.probes) return;
+    var kind = pageKind(), res = {}, i;
+    try {
+      for (i = 0; i < recipe.probes.length && i < 40; i++) {
+        var pr = recipe.probes[i];
+        if (!pr || typeof pr.id !== 'string' || !/^[a-z][a-zA-Z0-9-]{0,40}$/.test(pr.id)) continue;
+        if (pr.pages && pr.pages.indexOf(kind) < 0) continue;
+        res[pr.id] = measure(pr);
+      }
+    } catch (e) { res.error = 'probe-failed'; }
+    recipeOut[kind] = { v: recipe.version | 0, results: res };
+    var all = JSON.parse(JSON.stringify(probes));
+    for (var k in recipeOut) { all[k] = all[k] || { path: k, counts: {} }; all[k].recipe = recipeOut[k]; }
+    var json = JSON.stringify(all);
+    if (json !== lastProbe && window.TVBridge && window.TVBridge.probe) { try { window.TVBridge.probe(json); lastProbe = json; } catch (e) { /* later */ } }
+  }
+  window.__tvRecipe = function (r) {
+    try { recipe = typeof r === 'string' ? JSON.parse(r) : r; } catch (e) { recipe = null; }
+    recipeOut = {};
+    setTimeout(runRecipe, 300);
+  };
+  if (window.__TV_RECIPE) window.__tvRecipe(window.__TV_RECIPE);
+  setInterval(runRecipe, 8000);
+  window.addEventListener('load', function () { setTimeout(runRecipe, 3000); });
+  document.addEventListener('yt-navigate-finish', function () { setTimeout(runRecipe, 1500); }, true);
+
+  // A video that flips between playing and paused over and over (the Shorts-in-PiP problem): one event with what was true at the time.
+  var flipTimes = [], lastFlipReport = 0;
+  ['play', 'pause'].forEach(function (t) {
+    document.addEventListener(t, function (e) {
+      var now = Date.now(), el = e.target;
+      if (!el || el.tagName !== 'VIDEO') return;
+      flipTimes.push(now); while (flipTimes.length && now - flipTimes[0] > 5000) flipTimes.shift();
+      if (flipTimes.length >= 6 && now - lastFlipReport > 10000) {
+        lastFlipReport = now;
+        var r = el.getBoundingClientRect();
+        try { if (window.TVBridge && window.TVBridge.event) window.TVBridge.event(JSON.stringify({ e: 'play-pause-flips', n: flipTimes.length, pip: document.documentElement.classList.contains('tv-pip'), active: el === activeVideo(), videos: document.querySelectorAll('video').length, shorts: location.pathname.indexOf('/shorts') === 0, userPause: Date.now() - (window.__tvPlayPauseAt || 0) < 5000, w: Math.round(r.width), h: Math.round(r.height), top: Math.round(r.top), visibility: document.visibilityState })); } catch (err) { /* ignore */ }
+      }
+    }, true);
+  });
 
   var last = '';
   function report() {

@@ -4,6 +4,7 @@ import { DAY, channelUrl, completion, formatDuration, thumbUrl, watchUrl, type W
 import { RANGES, computeStats, timeSeries, type Stats, type TopRow } from '../core/stats.ts';
 import { computeInsights } from '../core/insights.ts';
 import { DEFAULT_FILTER, activeCount, filterRange, filterWatches, type Filter } from '../core/filter.ts';
+import { RECIPE_URL, validateRecipe } from '../core/recipe.ts';
 import { buildParity, type FileShape } from '../core/parity.ts';
 import { dropTakeoutTwins, parseTakeout, takeoutShape } from '../core/takeout.ts';
 import { makeBackup, mergeImports, mergeWatches, parseBackup, seal, unseal, type Sealed } from '../core/backup.ts';
@@ -17,13 +18,14 @@ import { findPhones, listenForPhone, type Phone, readSafetyCopy, safetyCopy, typ
 import { qrSvg } from './qr.ts';
 import { calendar, clockChart, esc, hourChart, series, split, weekdayChart } from './charts.ts';
 
-type Tab = 'overview' | 'top' | 'activity' | 'insights' | 'history' | 'data' | 'app';
+type Tab = 'overview' | 'top' | 'activity' | 'insights' | 'history' | 'data' | 'app' | 'you';
 const TABS: [Tab, string][] = [['overview', 'Overview'], ['top', 'Top'], ['activity', 'Activity'], ['insights', 'Insights'], ['history', 'History'], ['data', 'Data'], ['app', 'This App']];
 
 interface DiagSettings { on: boolean; repo: string; token: string; history: boolean }
 const DEFAULT_DIAG: DiagSettings = { on: false, repo: 'TurboNZL/turbofeedback', token: '', history: false };
+const urlTab = new URLSearchParams(location.search).get('tab');
 const state = {
-  tab: 'overview' as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], shapes: [] as FileShape[], update: null as UpdateState | null, autoUpdate: true, helper: undefined as HelperInfo | null | undefined, safety: undefined as SafetyCopy | null | undefined, safetyOn: true, persisted: undefined as boolean | undefined, copied: false, updateProblem: '', folder: '', updateMsg: '', updateBusy: false, thumbs: false, channelPics: false, diag: DEFAULT_DIAG as DiagSettings, diagShow: false, diagMsg: '', look: normalizeLook(null) as Look, sync: { address: '', code: '', busy: false, msg: '', addrIn: '', codeIn: '', phones: [] as Phone[], finding: false, searched: false, qr: null as null | { link: string; stop: () => void } }, device: 'This browser', account: '', importAccount: '',
+  tab: (TABS.some(([id]) => id === urlTab) ? urlTab : 'overview') as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], shapes: [] as FileShape[], update: null as UpdateState | null, autoUpdate: true, helper: undefined as HelperInfo | null | undefined, safety: undefined as SafetyCopy | null | undefined, safetyOn: true, persisted: undefined as boolean | undefined, copied: false, updateProblem: '', folder: '', updateMsg: '', updateBusy: false, thumbs: false, channelPics: false, diag: DEFAULT_DIAG as DiagSettings, diagShow: false, diagMsg: '', look: normalizeLook(null) as Look, sync: { address: '', code: '', busy: false, msg: '', addrIn: '', codeIn: '', phones: [] as Phone[], finding: false, searched: false, qr: null as null | { link: string; stop: () => void } }, device: 'This browser', account: '', importAccount: '',
   top: { kind: 'channels' as 'channels' | 'videos', by: 'plays' as 'plays' | 'ms' }, metric: 'auto' as 'auto' | 'plays' | 'ms', historyLimit: 100, notice: null as { kind: 'ok' | 'bad'; text: string } | null,
 };
 
@@ -137,6 +139,23 @@ function nowWatching(now: number): string {
   return `<div class="notice ok live" role="status"><b>● Watching now</b> · ${esc(w.title)} <span class="muted">· ${esc(w.channel)} · ${formatDuration(w.ms)} so far</span></div>`;
 }
 
+// ---------- the You screen (the Android app's own page; YouTube's library stays behind its links) ----------
+const YOU_LINKS: [string, string, string][] = [
+  ['Subscriptions', 'New videos from your channels', '/feed/subscriptions'], ['History', 'What YouTube remembers you watched', '/feed/history'],
+  ['Playlists', 'Your own and saved playlists', '/feed/playlists'], ['Watch later', 'Saved for later', '/playlist?list=WL'], ['Liked videos', 'Everything you liked', '/playlist?list=LL'], ['Library on YouTube', 'YouTube’s own You page', '/feed/library'],
+];
+function youView(now: number): string {
+  const recent = [...visible()].filter((w) => w.exact).sort((a, b) => b.ts - a.ts).slice(0, 8);
+  const today = visible().filter((w) => dayKeyOf(w.ts) === dayKeyOf(now));
+  const ms = today.reduce((a, w) => a + w.ms, 0);
+  const links = YOU_LINKS.map(([t, n, path]) => `<button class="you-link card" data-yt="${esc(path)}"><b>${esc(t)}</b><span class="muted">${esc(n)}</span></button>`).join('');
+  const rows = recent.map((w) => `<li class="row"><span class="avatar">${initial(w.channel)}</span><div class="grow"><div class="t"><a href="#" data-yt="${esc(`/${w.kind === 'short' ? 'shorts/' : 'watch?v='}${w.videoId}`)}">${esc(w.title)}</a></div><div class="s">${esc(w.channel)} · ${new Date(w.ts).toLocaleString()}</div></div><div class="num">${formatDuration(w.ms)}</div></li>`).join('');
+  return `<h2>You</h2><div class="you-grid">${links}</div>
+  <h2>Today</h2><div class="card"><p><b>${today.length}</b> watches${ms ? ` · <b>${formatDuration(ms)}</b> measured` : ''}</p></div>
+  <h2>Watched recently</h2>${rows ? `<div class="card"><ul class="list">${rows}</ul></div>` : '<p class="muted">Videos you watch in this app appear here, and tapping one opens it again.</p>'}`;
+}
+const dayKeyOf = (ts: number) => { const d = new Date(ts); return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`; };
+
 // ---------- tabs ----------
 /** Charts show time when every watch is measured, and watches when some came from Takeout (it has no durations, so those years would look empty). */
 const metricFor = (s: Stats): 'ms' | 'plays' => (state.metric !== 'auto' ? (state.metric === 'ms' && s.ms === 0 ? 'plays' : state.metric) : s.ms > 0 && s.estimatedPlays === 0 ? 'ms' : 'plays');
@@ -238,7 +257,7 @@ function youtubeLook(): string {
     <p class="muted">Applies to YouTube’s own captions (turn them on with CC in the player). <button class="btn" id="lk-reset-cap">Reset</button></p></div>`;
 }
 
-interface AppNative { adsBlocked?: () => boolean; setAdsBlocked?: (on: boolean) => void; pipAuto?: () => boolean; setPipAuto?: (on: boolean) => void }
+interface AppNative { setRecipe?: (json: string) => boolean; recipeVersion?: () => number; openYoutube?: (path: string) => void; adsBlocked?: () => boolean; setAdsBlocked?: (on: boolean) => void; pipAuto?: () => boolean; setPipAuto?: (on: boolean) => void }
 const appNative = () => (globalThis as unknown as { TVNative?: AppNative }).TVNative;
 
 /** Settings that only exist in the Android app (the extension leaves them to the browser). */
@@ -250,6 +269,17 @@ function appOnly(): string {
 }
 
 /** What this device can tell about itself: the app's facts (in the Android app) plus counts from the stored history, never any of its text. */
+/** The theme names the page wears and what it stored about them, for debugging the style picker (names only). */
+function appearanceFacts(): Record<string, string> {
+  const out: Record<string, string> = {}, d = document.documentElement.dataset;
+  for (const k of ['theme', 'ui', 'mode']) if (d[k]) out[`html data-${k}`] = d[k]!;
+  try {
+    const stored = JSON.parse(localStorage.getItem('turboviewer.appearance') ?? 'null') as Record<string, unknown> | null;
+    for (const [k, v] of Object.entries(stored ?? {})) if (typeof v === 'string' || typeof v === 'boolean') out[`stored ${k}`] = String(v);
+  } catch { /* nothing stored */ }
+  return out;
+}
+
 function diagInput() {
   let facts: AppFacts = { app: 'TurboViewer', version: currentVersion() };
   const n = (globalThis as unknown as { TVNative?: { diagnostics?: () => string } }).TVNative;
@@ -259,6 +289,8 @@ function diagInput() {
     facts, watches: w.length, exact: w.filter((x) => x.exact).length,
     untitled: w.filter((x) => !x.title.trim() || x.title === x.videoId || x.title === 'Untitled').length,
     unknownChannel: countUnknown(w),
+    avatars: w.filter((x) => !!x.avatar).length, recipeVersion: appNative()?.recipeVersion?.(),
+    appearance: appearanceFacts(),
     parity: state.diag.history ? buildParity(w, state.shapes) : null,
     accounts: listAccounts(w).filter((a) => a.name).length, imports: state.imports.length,
     settings: { thumbnails: state.thumbs, captionSize: l.captions.size, captionStyle: l.captions.edge !== 'none' || l.captions.font !== 'default' || l.captions.color !== DEFAULT_CAPTIONS.color, pageTheme: l.page, themeKnown: !!l.theme, themeDark: l.theme?.dark ?? true, autoUpdate: state.autoUpdate },
@@ -271,6 +303,7 @@ function diagCard(): string {
     ${d.on ? `<div class="form"><label for="diagRepo">Send to</label><input class="input" type="text" id="diagRepo" value="${esc(d.repo)}"><label for="diagToken">Token</label><input class="input" type="password" id="diagToken" value="${esc(d.token)}" placeholder="fine-grained token, Contents: read and write" autocomplete="off"></div>
     ${sw('diagHistory', d.history, 'Include a sanitised sample of my watch history', 'Shapes and numbers only: how long a title is, whether a channel has an id, how recorded watches line up with imported ones. No title, channel, video id or date. Look at the preview first.')}
     <div class="form"><button class="btn" id="diagShow">${state.diagShow ? 'Hide the report' : 'Show exactly what would be sent'}</button><button class="btn btn-accent" id="diagSend"${d.token.trim() ? '' : ' disabled'}>Send now</button></div>
+    ${appNative()?.setRecipe ? `<div class="form"><button class="btn" id="recipeUpdate">Update what the report measures</button><span class="muted">now v${appNative()?.recipeVersion?.() ?? 0}</span></div>` : ''}
     ${state.diagMsg ? `<div class="notice" role="status">${esc(state.diagMsg)}</div>` : ''}
     ${state.diagShow ? `<pre class="muted" style="white-space:pre-wrap;overflow:auto">${esc(buildReport(diagInput()))}</pre>` : ''}
     <p class="muted">The report has counts, versions, startup timings, the shape of recent links, which parts of YouTube's page exist on each kind of page (and which still paint their own colours), and what happened when Shorts started (muted, refused, nudged). It never has a video, channel, search or account name. The token stays on this device.</p>` : ''}</div>`;
@@ -463,20 +496,35 @@ const filtersHtml = () => {
   <span class="muted star-note">${STAR} only TurboViewer can show this: it needs watch time it measured itself, or profiles you made.</span>`;
 };
 
+let lastView = '', lastTabs = '';
 function render(): void {
-  $('tabs').innerHTML = TABS.map(([id, l]) => `<button role="tab" class="tab" data-tab="${id}" aria-selected="${state.tab === id}">${id === 'app' && !nativeApp() ? 'This extension' : l}</button>`).join('');
-  const hasData = state.all.length > 0;
-  $('filters').hidden = !hasData || state.tab === 'data' || state.tab === 'app';
+  // Keep the reader where they are: a background refresh (an update check, a new watch) used to rebuild the page and throw the scroll position away.
+  const scrollY = window.scrollY, tabsEl = $('tabs'), tabsX = tabsEl.scrollLeft;
+  const tabsHtml = TABS.map(([id, l]) => `<button role="tab" class="tab" data-tab="${id}" aria-selected="${state.tab === id}">${id === 'app' && !nativeApp() ? 'This extension' : l}</button>`).join('');
+  if (tabsHtml !== lastTabs) { tabsEl.innerHTML = tabsHtml; lastTabs = tabsHtml; }
+  tabsEl.scrollLeft = tabsX;
+  tabsEl.hidden = state.tab === 'you';
+  const hasData = state.all.length > 0, special = state.tab === 'data' || state.tab === 'app' || state.tab === 'you';
+  $('filters').hidden = !hasData || special;
   if (!$('filters').hidden && !$('filters').contains(document.activeElement)) { $('filters').innerHTML = filtersHtml(); themeSelects(); }
   const now = Date.now(), f = state.filter;
   const view = $('view');
-  if (!hasData && state.tab !== 'data' && state.tab !== 'app') { view.innerHTML = empty(); return; }
-  const s = state.tab === 'overview' || state.tab === 'top' || state.tab === 'activity' ? computeStats(applyKind(), filterRange(f, now), { minMs: f.minMs, now }) : null;
-  // the engine's picker keeps its own open state and selection: re-creating it on every render (each switch, choice or notice) made a pick on the same row jump back
+  let html: string;
+  if (!hasData && !special) html = empty();
+  else if (state.tab === 'you') html = youView(now);
+  else {
+    const s = state.tab === 'overview' || state.tab === 'top' || state.tab === 'activity' ? computeStats(applyKind(), filterRange(f, now), { minMs: f.minMs, now }) : null;
+    html = updateBanner() + (state.tab === 'overview' ? overview(s!, now) : state.tab === 'top' ? top(s!) : state.tab === 'activity' ? activity(s!, now) : state.tab === 'insights' ? insightsTab(now) : state.tab === 'history' ? history(now) : state.tab === 'app' ? appTab() : data());
+  }
+  // nothing changed: leave the page alone (no rebuild, no jump, and the engine's picker keeps its state)
+  if (html === lastView) return;
+  lastView = html;
+  // the engine's picker keeps its own open state and selection: it is kept across renders instead of being re-created
   const keepPicker = state.tab === 'app' ? view.querySelector('turbo-themes-picker') : null;
-  view.innerHTML = updateBanner() + (state.tab === 'overview' ? overview(s!, now) : state.tab === 'top' ? top(s!) : state.tab === 'activity' ? activity(s!, now) : state.tab === 'insights' ? insightsTab(now) : state.tab === 'history' ? history(now) : state.tab === 'app' ? appTab() : data());
+  view.innerHTML = html;
   if (keepPicker) view.querySelector('turbo-themes-picker')?.replaceWith(keepPicker);
   if (state.tab === 'app' || state.tab === 'data') themeSelects();
+  window.scrollTo(0, scrollY);
 }
 const applyKind = () => filterWatches(visible(), { ...state.filter, range: 'all', minMs: 0 }); // the range and length are applied inside computeStats
 
@@ -600,7 +648,9 @@ function wire(): void {
     if (sw?.id) { const on = sw.getAttribute('aria-checked') !== 'true'; sw.setAttribute('aria-checked', String(on)); await toggled(sw.id, on); return; }
     const ch = (e.target as HTMLElement).closest<HTMLElement>('[data-choice]');
     if (ch) { await setCaption(ch.dataset.choice!, ch.dataset.v!); return; }
-    const t = (e.target as HTMLElement).closest<HTMLElement>('#syncFind,#qrShow,#qrStop,[data-phone],#safetyRestore,#syncServe,#syncStop,#syncNow,#updCheck,#updNow,#updCopy,#updRetry,#updApk,#updPick,#updInstall,[data-tab],[data-go],[data-kind],[data-by],[data-metric],[data-del],[data-imp-hide],[data-imp-del],[data-acctdel],#lk-reset-cap,#diagShow,#diagSend,#more,#export,#exportEnc,#wipe,#clear');
+    const yl = (e.target as HTMLElement).closest<HTMLElement>('[data-yt]');
+    if (yl) { e.preventDefault(); appNative()?.openYoutube?.(yl.dataset.yt!); return; }
+    const t = (e.target as HTMLElement).closest<HTMLElement>('#recipeUpdate,#syncFind,#qrShow,#qrStop,[data-phone],#safetyRestore,#syncServe,#syncStop,#syncNow,#updCheck,#updNow,#updCopy,#updRetry,#updApk,#updPick,#updInstall,[data-tab],[data-go],[data-kind],[data-by],[data-metric],[data-del],[data-imp-hide],[data-imp-del],[data-acctdel],#lk-reset-cap,#diagShow,#diagSend,#more,#export,#exportEnc,#wipe,#clear');
     if (!t) return;
     const d = t.dataset;
     if (t.id === 'safetyRestore') {
@@ -615,6 +665,17 @@ function wire(): void {
       });
       render(); return;
     }
+    if (t.id === 'recipeUpdate') {
+      state.diagMsg = 'Fetching…'; render();
+      try {
+        const res = await fetch(RECIPE_URL, { cache: 'no-store', credentials: 'omit' });
+        if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
+        const r = validateRecipe(await res.json());
+        if (!r) throw new Error('The recipe file is not valid');
+        state.diagMsg = appNative()?.setRecipe?.(JSON.stringify(r)) ? `The report now measures recipe v${r.version} (${r.probes.length} measurements). Browse YouTube for a minute, then send a report.` : 'The app did not accept the recipe.';
+      } catch (err) { state.diagMsg = `Not updated: ${(err as Error).message}`; }
+      render(); return;
+    }
     if (t.id === 'syncFind') { await searchPhones(); return; }
     if (t.id === 'qrShow') { await showQr(); return; }
     if (t.id === 'qrStop') { state.sync.qr?.stop(); state.sync.qr = null; state.sync.msg = ''; render(); return; }
@@ -622,7 +683,7 @@ function wire(): void {
     if (t.id === 'syncServe') { await phoneSyncStart(); return; }
     if (t.id === 'syncStop') { syncNative()?.syncStop?.(); clearInterval(syncTimer); Object.assign(state.sync, { code: '', msg: '' }); render(); return; }
     if (t.id === 'syncNow') { await computerSync(); return; }
-    if (d.tab || d.go) { state.tab = (d.tab ?? d.go) as Tab; state.notice = null; render(); $('view').focus({ preventScroll: true }); }
+    if (d.tab || d.go) { state.tab = (d.tab ?? d.go) as Tab; state.notice = null; render(); window.scrollTo(0, 0); $('view').focus({ preventScroll: true }); }
     else if (d.kind) { state.top.kind = d.kind as 'channels' | 'videos'; render(); }
     else if (d.by) { state.top.by = d.by as 'plays' | 'ms'; render(); }
     else if (d.impHide) {
@@ -728,7 +789,7 @@ function wire(): void {
   // live: the background tells every open stats page when it stored something; refresh at most every 3 seconds, and not while a text box has focus
   let pending = false, last = 0;
   const live = async () => {
-    if (pending || document.visibilityState !== 'visible' || state.tab === 'data') return;
+    if (pending || document.visibilityState !== 'visible' || state.tab === 'data' || state.tab === 'app') return;
     pending = true;
     const wait = Math.max(0, 3000 - (Date.now() - last));
     await new Promise((r) => setTimeout(r, wait));
@@ -738,7 +799,12 @@ function wire(): void {
   // the Android app calls this when it stored a watch and when the stats view is shown (there is no BroadcastChannel between its two WebViews)
   // the app's native settings changed something the page also keeps (quality, caption size, pictures): read it again; and open a tab on request
   (window as unknown as { __tvReload?: () => void }).__tvReload = () => { void (async () => { state.look = normalizeLook(await getMeta<unknown>('look', null)); state.thumbs = await getMeta('thumbs', false); state.channelPics = await getMeta('channelPics', false); render(); })(); };
-  (window as unknown as { __tvTab?: (t: string) => void }).__tvTab = (t) => { if (TABS.some(([id]) => id === t)) { state.tab = t as Tab; state.notice = null; render(); } };
+  (window as unknown as { __tvTab?: (t: string) => void }).__tvTab = (t) => {
+    if (t === 'stats') { if (state.tab === 'you' || state.tab === 'app' || state.tab === 'data') state.tab = 'overview'; }
+    else if (t === 'you' || TABS.some(([id]) => id === t)) state.tab = t as Tab;
+    else return;
+    state.notice = null; render(); window.scrollTo(0, 0);
+  };
   (window as unknown as { __tvPair?: (h: string, p: number, c: string) => void }).__tvPair = (h, p, c) => { void pairFromQr(h, p, c); };
   (window as unknown as { __tvChanged?: () => void }).__tvChanged = () => { void live(); };
   try { new BroadcastChannel('turboviewer').onmessage = () => { void live(); }; } catch { /* the page then refreshes when shown again */ }

@@ -38,10 +38,19 @@
     try { root.setAttribute('data-tv-videos', JSON.stringify(cache)); dirty = false; } catch (e) { /* ignore */ }
   }
 
+  // The latest YouTube data response per kind of page, kept only so a diagnostics recipe can describe its SHAPE (key names, never values).
+  var shapes = {}, shapeKeys = ['contents', 'onResponseReceivedActions', 'continuationContents', 'responseContext', 'playerResponse', 'frameworkUpdates'];
+  function kindNow() { var p = location.pathname; return p === '/' ? 'home' : p.indexOf('/shorts') === 0 ? 'shorts' : p.indexOf('/watch') === 0 ? 'watch' : p.indexOf('/results') === 0 ? 'search' : p.indexOf('/feed/subscriptions') === 0 ? 'subscriptions' : p.indexOf('/feed') === 0 ? 'library' : (p.indexOf('/@') === 0 || p.indexOf('/channel') === 0) ? 'channel' : 'other'; }
+  function keep(o) {
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return;
+    for (var i = 0; i < shapeKeys.length; i++) if (o[shapeKeys[i]] !== undefined) { shapes[kindNow()] = o; return; }
+  }
+  window.__tvShapes = function () { var out = {}; for (var k in shapes) out[k] = shapes[k]; if (window.ytInitialData && !out.initial) out.initial = window.ytInitialData; return out; };
+
   var parse = JSON.parse;
-  JSON.parse = function () { var r = parse.apply(this, arguments); try { note(r); } catch (e) { /* never break the page */ } return r; };
+  JSON.parse = function () { var r = parse.apply(this, arguments); try { note(r); keep(r); } catch (e) { /* never break the page */ } return r; };
   var rjson = window.Response && Response.prototype.json;
-  if (rjson) Response.prototype.json = function () { return rjson.apply(this, arguments).then(function (o) { try { note(o); } catch (e) { /* ignore */ } return o; }); };
+  if (rjson) Response.prototype.json = function () { return rjson.apply(this, arguments).then(function (o) { try { note(o); keep(o); } catch (e) { /* ignore */ } return o; }); };
 
   function initial() { try { note(window.ytInitialPlayerResponse); } catch (e) { /* ignore */ } if (dirty) publish(); }
   document.addEventListener('yt-navigate-finish', initial, true);

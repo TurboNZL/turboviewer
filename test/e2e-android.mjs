@@ -37,7 +37,7 @@ const fakeNative = () => {
     removeWatches: (j) => { const m = load(); for (const id of JSON.parse(j)) m.delete(id); save(m); },
     clearWatches: () => save(new Map()),
     getMeta: (k) => meta().get(k) ?? '', setMeta: (k, v) => { const m = meta(); m.set(k, v); localStorage.setItem('fake.meta', JSON.stringify([...m])); },
-    adsBlocked: () => localStorage.getItem('fake.ads') !== 'off', setAdsBlocked: (on) => localStorage.setItem('fake.ads', on ? 'on' : 'off'), diagnostics: () => JSON.stringify({ version: '2026.12.9', sdk: 34, timings: { firstPageFinished: 900 }, nav: ['external https://example.com/*'], probe: { path: '/watch', counts: { video: 1 }, tags: ['ytm-app'], flags: { ytInitialPlayerResponse: true } } }), pipAuto: () => true, setPipAuto: () => {},
+    adsBlocked: () => localStorage.getItem('fake.ads') !== 'off', setAdsBlocked: (on) => localStorage.setItem('fake.ads', on ? 'on' : 'off'), diagnostics: () => JSON.stringify({ version: '2026.12.9', sdk: 34, timings: { firstPageFinished: 900 }, nav: ['external https://example.com/*'], probe: { path: '/watch', counts: { video: 1 }, tags: ['ytm-app'], flags: { ytInitialPlayerResponse: true } } }), pipAuto: () => true, setPipAuto: () => {}, openYoutube: (p) => { window.__opened = p; }, setRecipe: () => true, recipeVersion: () => 1,
     version: () => '2026.12.1', installUpdate: (u) => { window.__installing = u; }, openUrl: () => {}, saveText: (n, t) => window.__saved.push([n, t.length]),
   };
 };
@@ -74,7 +74,16 @@ assert.equal(await stats.$$eval('#view select, #view input[type=checkbox], #view
 const savedLook = JSON.parse(await stats.evaluate(() => JSON.parse(localStorage.getItem('fake.meta')).find(([k]) => k === 'look')[1]));
 assert.equal(savedLook.captions.size, 150); assert.equal(savedLook.captions.edge, 'outline'); assert.equal(savedLook.page, 'off'); assert.match(savedLook.theme?.bg ?? '', /^#[0-9a-f]{6}$/, 'the engine theme is passed to the app');
 assert.match(await stats.textContent('#capSample'), /captions look/);
-globalThis.__look = savedLook;
+globalThis.__look = { ...savedLook, page: 'app' }; // the page theme was switched off above to test the switch; put it back on for the page checks
+// the You screen: links into YouTube's pages, recent watches from the local history
+await stats.evaluate(() => window.__tvTab('you'));
+await stats.waitForSelector('.you-link');
+assert.equal(await stats.$$eval('.you-link', (l) => l.length), 6);
+assert.equal(await stats.evaluate(() => getComputedStyle(document.getElementById('tabs')).display + getComputedStyle(document.getElementById('filters')).display), 'nonenone', 'the tab bar and filters are hidden on You');
+await stats.click('.you-link >> nth=0'); assert.equal(await stats.evaluate(() => window.__opened), '/feed/subscriptions', 'Subscriptions lives under You');
+await stats.screenshot({ path: process.env.SHOTS ? process.env.SHOTS + '/7-you.png' : '/tmp/you.png', fullPage: true });
+await stats.evaluate(() => window.__tvTab('stats')); await stats.waitForFunction(() => document.querySelector('#tabs [aria-selected=true]')?.dataset.tab === 'overview');
+await stats.evaluate(() => window.__tvTab('app')); // back to where the test was
 await stats.click('#updCheck');
 await stats.waitForSelector('#updApk');
 await stats.click('#updApk');
@@ -136,16 +145,30 @@ const shortPosts = await yt.evaluate(() => window.__posts.slice());
 assert.ok(shortPosts.length >= 1, 'the short was recorded');
 assert.equal(shortPosts.at(-1).kind, 'short'); assert.equal(shortPosts.at(-1).title, 'A short thing', 'a short has its title, not its id'); assert.equal(shortPosts.at(-1).channel, 'Phone channel');
 // looks: captions and the page theme from the saved settings
-await yt.evaluate(() => { document.body.insertAdjacentHTML('beforeend', '<span class="ytp-caption-segment" id="cap">hello</span>'); });
+await yt.evaluate(() => { document.body.insertAdjacentHTML('beforeend', '<span class="ytp-caption-segment" id="cap" style="font-size:16px">hello</span>'); });
 await yt.evaluate((l) => window.__tvLook(l), globalThis.__look);
-assert.equal(await yt.$eval('#cap', (e) => getComputedStyle(e).fontSize), `${Math.round(parseFloat(await yt.$eval('#cap', (e) => getComputedStyle(e.parentElement).fontSize)) * 1.5 * 100) / 100}px`.replace(/\.0+px$/, 'px'), 'caption size follows the setting');
-assert.equal(await yt.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(0, 0, 0)', 'black page theme');
+assert.equal(await yt.$eval('#cap', (e) => getComputedStyle(e).fontSize), '24px', 'caption size follows the setting (YouTube writes the px inline; the page script scales it by 150%)');
+{ const n = parseInt(globalThis.__look.theme.bg.slice(1), 16); assert.equal(await yt.evaluate(() => getComputedStyle(document.body).backgroundColor), `rgb(${n >> 16}, ${(n >> 8) & 255}, ${n & 255})`, "the app's theme colours YouTube's page"); }
 // one dock: YouTube's own bar is hidden, the dock can drive the page, and the page says where it is
 await yt.waitForTimeout(1200);
 assert.ok((await yt.evaluate(() => window.__navs)).includes('/shorts/bbbbbbbbbbb'), 'the app is told which page shows');
 await yt.evaluate(() => { document.body.insertAdjacentHTML('beforeend', '<ytm-pivot-bar-renderer id="pv"><ytm-pivot-bar-item-renderer><a href="/feed/subscriptions" id="subs">Subs</a></ytm-pivot-bar-item-renderer></ytm-pivot-bar-renderer>'); window.__clicked = 0; document.getElementById('subs').addEventListener('click', (e) => { e.preventDefault(); window.__clicked++; }); });
 assert.equal(await yt.$eval('#pv', (e) => getComputedStyle(e).display), 'none', "YouTube's own bottom bar is hidden");
 assert.equal(await yt.evaluate(() => window.__tvGo('/feed/subscriptions')), 'click'); assert.equal(await yt.evaluate(() => window.__clicked), 1, "the dock goes through YouTube's own link");
+// diagnostics recipe: shapes and counts only, never values
+await yt.evaluate(() => {
+  window.__probes = []; window.TVBridge.probe = (j) => window.__probes.push(JSON.parse(j));
+  JSON.parse('{"responseContext":{"visitorData":"SECRETVISITORVALUE"},"contents":{"richItemRenderer":{"title":"A Private Video Title","videoId":"dQw4w9WgXcQ","style":"SHORTS","dQw4w9WgXcQ":1}}}');
+  document.body.insertAdjacentHTML('beforeend', '<img class="own" src="https://yt3.ggpht.com/abc=s88"><img class="own" src="https://example.com/x.png">');
+  window.__tvRecipe({ version: 7, probes: [{ id: 'shapeHere', measure: 'shape', depth: 6 }, { id: 'imgs', measure: 'srcHost', selector: 'img.own' }, { id: 'vids', measure: 'videos' }, { id: 'n', measure: 'count', selector: 'video' }] });
+});
+await yt.waitForFunction(() => window.__probes.some((p) => Object.values(p).some((k) => k.recipe)), null, { timeout: 8000 });
+const rec = await yt.evaluate(() => { const p = window.__probes.at(-1); return Object.values(p).find((k) => k.recipe).recipe; });
+assert.equal(rec.v, 7); assert.deepEqual(rec.results.imgs, { 'yt3.ggpht.com': 1, 'example.com': 1 });
+const shapeJson = rec.results.shapeHere;
+assert.ok(shapeJson.includes('richItemRenderer') && shapeJson.includes('SHORTS'), 'the shape has field names and enum words');
+for (const secret of ['SECRETVISITORVALUE', 'Private Video Title', 'dQw4w9WgXcQ']) assert.ok(!shapeJson.includes(secret), 'the shape never carries ' + secret);
+assert.ok(rec.results.n >= 1 && Array.isArray(rec.results.vids), 'counts and the video list work');
 assert.deepEqual(errs2, [], 'no page errors on the youtube page');
 
 await browser.close(); server.close();

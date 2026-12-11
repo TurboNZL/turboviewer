@@ -16,9 +16,16 @@ export interface AppFacts {
 export interface Probe {
   path?: string; counts?: Record<string, number>; tags?: string[] | Record<string, number>; flags?: Record<string, boolean>;
   look?: Record<string, number | boolean> | null; specVars?: string[]; unthemed?: Record<string, number>;
+  /** what the diagnostics recipe measured on this page (see recipe.ts) */
+  recipe?: RecipeResults;
 }
 import { parityLines, type Parity } from './parity.ts';
-export interface DiagInput { /** the sanitised history sample, only when the person switched it on */ parity?: Parity | null; facts: AppFacts; watches: number; exact: number; untitled: number; unknownChannel: number; accounts: number; imports: number; settings: Record<string, string | number | boolean> }
+import { recipeLines, type RecipeResults } from './recipe.ts';
+export interface DiagInput { /** the sanitised history sample, only when the person switched it on */ parity?: Parity | null; facts: AppFacts; watches: number; exact: number; untitled: number; unknownChannel: number; accounts: number; imports: number; settings: Record<string, string | number | boolean>;
+  /** watches that carry a channel picture address (so the "channel pictures" setting has something to show) */
+  avatars?: number; recipeVersion?: number;
+  /** the settings page's own look state: theme names only, to debug the style picker */
+  appearance?: Record<string, string> }
 
 const p2 = (n: number) => String(n).padStart(2, '0');
 export const folderName = (d: Date) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}`;
@@ -35,7 +42,9 @@ export function buildReport(i: DiagInput, now = new Date()): string {
   const f = i.facts, L: string[] = [];
   L.push(`# TurboViewer diagnostics ${folderName(now)}`, '');
   L.push(`App ${f.version ?? '?'}${f.sdk ? ` · Android API ${f.sdk}` : ''}${f.webview ? ` · WebView ${f.webview}` : ''}${f.screen ? ` · screen ${f.screen}` : ''}`, '');
-  L.push('## History (counts only)', `- watches: ${i.watches} (${i.exact} measured, ${i.watches - i.exact} imported)`, `- watches with no real title (title is the video id or empty): ${i.untitled}`, `- watches with an unknown channel: ${i.unknownChannel}`, `- accounts: ${i.accounts}, imported files: ${i.imports}`, '');
+  L.push('## History (counts only)', `- watches: ${i.watches} (${i.exact} measured, ${i.watches - i.exact} imported)`, `- watches with no real title (title is the video id or empty): ${i.untitled}`, `- watches with an unknown channel: ${i.unknownChannel}`, `- accounts: ${i.accounts}, imported files: ${i.imports}`, ...(i.avatars !== undefined ? [`- watches with a channel picture address: ${i.avatars}`] : []), ...(i.recipeVersion !== undefined ? [`- diagnostics recipe version: ${i.recipeVersion}`] : []), '');
+  const ap = Object.entries(i.appearance ?? {}).filter(([k, v]) => safeWord(k) && /^[\w .:-]{1,40}$/.test(v));
+  if (ap.length) L.push('## Appearance (the settings page)', ...ap.map(([k, v]) => `- ${k}: ${v}`), '');
   if (i.parity) L.push(...parityLines(i.parity));
   const st = Object.entries(i.settings).map(([k, v]) => `- ${k}: ${v}`);
   if (st.length) L.push('## Settings', ...st, '');
@@ -56,6 +65,7 @@ export function buildReport(i: DiagInput, now = new Date()): string {
     if (un.length) L.push(`- painting a colour outside the theme: ${un.map(([k, v]) => `${k} ×${v}`).join(', ')}`);
     const vars = (p.specVars ?? []).filter(safeWord).slice(0, 150);
     if (vars.length) L.push(`- YouTube colour variables present (--yt-spec-…): ${vars.join(', ')}`);
+    L.push(...recipeLines(kind, p.recipe));
     L.push('');
   }
   const evs = (f.events ?? []).slice(-60).map((e) => Object.entries(e ?? {}).filter(([k, v]) => safeWord(k) && (typeof v === 'boolean' || Number.isFinite(v) || (typeof v === 'string' && /^[\w .>-]{0,60}$/.test(v)))).map(([k, v]) => `${k}=${v}`).join(' ')).filter(Boolean);

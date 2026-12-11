@@ -81,3 +81,7 @@ details.more > summary { cursor: pointer; padding: 6px 0; font-weight: 600; }
 .row .grow { min-width: 0; overflow-wrap: anywhere; }
 .star-note { flex-basis: 100%; font-size: .8rem; }
 .avatar-img { border-radius: 50%; width: 40px; height: 40px; object-fit: cover; }
+.you-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.you-link { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; text-align: left; padding: 14px 16px; cursor: pointer; border: 0; color: inherit; font: inherit; }
+.you-link b { font-size: 1rem; }
+#tabs[hidden], #filters[hidden] { display: none !important; }

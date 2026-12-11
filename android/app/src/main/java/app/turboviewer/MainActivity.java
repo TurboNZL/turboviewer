@@ -70,7 +70,9 @@ public class MainActivity extends Activity {
     private WebView yt, stats;
     private FrameLayout content, fullscreen;
     private LinearLayout bar;
-    private Button tabHome, tabShorts, tabSubs, tabYou, tabStats;
+    private Button tabHome, tabShorts, tabYou, tabStats, tabSettings;
+    /** Which of the app's own screens shows while the YouTube view is hidden: "you", "stats" or "settings" ("" when YouTube shows). */
+    private String appScreen = "";
     private boolean statsLoaded, showingStats, inPip;
     private volatile boolean playing;
     private volatile int videoW, videoH;
@@ -112,11 +114,12 @@ public class MainActivity extends Activity {
             shortsTapAt = android.os.SystemClock.elapsedRealtime();
             goYoutube("/shorts");
         });
-        tabSubs = tab("Subs", v -> goYoutube("/feed/subscriptions"));
-        tabYou = tab("You", v -> goYoutube("/feed/library"));
+        // You is the app's own page (subscriptions, history, playlists, your numbers); Stats and Settings are separate screens
+        tabYou = tab("You", v -> showScreen("you", "you"));
         // The app's own page: settings (appearance, captions, ad blocking, updates) and the stats, so the dock calls it Settings.
-        tabStats = tab("Settings", v -> showSettings());
-        for (Button t : new Button[]{tabHome, tabShorts, tabSubs, tabYou, tabStats}) {
+        tabStats = tab("Stats", v -> showScreen("stats", "stats"));
+        tabSettings = tab("Settings", v -> showSettings());
+        for (Button t : new Button[]{tabHome, tabShorts, tabYou, tabStats, tabSettings}) {
             t.setTextSize(13);
             t.setPadding(0, 0, 0, 0);
             bar.addView(t, new LinearLayout.LayoutParams(0, dp(52), 1));
@@ -335,6 +338,17 @@ public class MainActivity extends Activity {
         yt.evaluateJavascript("window.__TV_LOOK=" + lookJson() + ";window.__tvLook&&__tvLook(window.__TV_LOOK);window.__TV_ACCOUNT=" + JSONObject.quote(acct) + ";window.__TV_DEVICE=" + JSONObject.quote(metaString("device", "This phone")) + ";", null);
     }
 
+    /** The diagnostics recipe the settings page fetched (a JSON object, see diagnostics/recipe.json), or "null". It is data for the page script, never code. */
+    private String recipeJson() {
+        try {
+            String r = Prefs.sp(this).getString("recipe", "");
+            if (!r.isEmpty() && new JSONTokener(r).nextValue() instanceof JSONObject) return r;
+        } catch (Exception e) {
+            // none
+        }
+        return "null";
+    }
+
     private String lookJson() {
         try {
             String m = store.getMeta("look");
@@ -352,7 +366,7 @@ public class MainActivity extends Activity {
             scriptHandler.remove();
             scriptHandler = null;
         }
-        pageScripts = "window.__TV_DEVICE=" + JSONObject.quote(device) + ";window.__TV_ACCOUNT=" + JSONObject.quote(account) + ";window.__TV_LOOK=" + lookJson() + ";\n" + asset("web/adblock.js") + "\n" + asset("web/meta.js") + "\n" + asset("web/native.js") + "\n" + asset("web/content-android.js");
+        pageScripts = "window.__TV_DEVICE=" + JSONObject.quote(device) + ";window.__TV_ACCOUNT=" + JSONObject.quote(account) + ";window.__TV_LOOK=" + lookJson() + ";window.__TV_RECIPE=" + recipeJson() + ";\n" + asset("web/adblock.js") + "\n" + asset("web/meta.js") + "\n" + asset("web/native.js") + "\n" + asset("web/content-android.js");
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             scriptHandler = WebViewCompat.addDocumentStartJavaScript(yt, pageScripts, Collections.singleton("https://*.youtube.com"));
         }
@@ -650,6 +664,41 @@ public class MainActivity extends Activity {
             lanSync.stop();
         }
 
+        /** Stores a diagnostics recipe (what the report measures) and gives it to YouTube's page now. The page script only counts and describes shapes. */
+        @JavascriptInterface
+        public boolean setRecipe(String json) {
+            try {
+                if (json == null || json.length() > 60000 || !(new JSONTokener(json).nextValue() instanceof JSONObject)) return false;
+            } catch (Exception e) {
+                return false;
+            }
+            Prefs.sp(MainActivity.this).edit().putString("recipe", json).apply();
+            runOnUiThread(() -> {
+                installScripts();
+                yt.evaluateJavascript("window.__tvRecipe&&window.__tvRecipe(" + json + ")", null);
+            });
+            return true;
+        }
+
+        @JavascriptInterface
+        public int recipeVersion() {
+            try {
+                return new JSONObject(recipeJson()).optInt("version", 0);
+            } catch (Exception e) {
+                return 0;
+            }
+        }
+
+        /** Opens a YouTube path (the You screen's links) in the YouTube view. */
+        @JavascriptInterface
+        public void openYoutube(String path) {
+            if (path == null || !path.startsWith("/") || path.startsWith("//")) return;
+            runOnUiThread(() -> {
+                appScreen = "";
+                goYoutube(path);
+            });
+        }
+
         @JavascriptInterface
         public String diagnostics() {
             return diagnosticsJson();
@@ -777,9 +826,26 @@ public class MainActivity extends Activity {
 
     private SettingsScreen settings;
 
+    /** Shows the web page (stats, data, You, appearance and updates) on one of its tabs; `screen` is what the dock lights up. */
+    private void showScreen(String screen, String tab) {
+        show(true);
+        appScreen = screen;
+        highlight(null);
+        statsTab(tab, 25);
+    }
+
+    /** The page may still be loading: wait (up to ~25 s) for its tab function. */
+    private void statsTab(String tab, int tries) {
+        stats.evaluateJavascript("typeof window.__tvTab", v -> {
+            if (v != null && v.contains("function")) stats.evaluateJavascript("window.__tvTab(" + JSONObject.quote(tab) + ")", null);
+            else if (tries > 0) stats.postDelayed(() -> statsTab(tab, tries - 1), 1000);
+        });
+    }
+
     /** The native settings screen (the dock's Settings); its two top buttons open the web page for stats, data, appearance and updates. */
     private void showSettings() {
         showingStats = true;
+        appScreen = "settings";
         stats.setVisibility(View.GONE);
         yt.setVisibility(View.GONE);
         settings.setVisibility(View.VISIBLE);
@@ -838,14 +904,14 @@ public class MainActivity extends Activity {
 
         @Override
         public void openStats(String tab) {
-            show(true);
-            stats.evaluateJavascript("window.__tvTab&&window.__tvTab(" + JSONObject.quote(tab) + ")", null);
+            showScreen(tab.equals("app") ? "settings" : "stats", tab);
         }
     };
 
     private void show(boolean showStats) {
         showingStats = showStats;
         if (settings != null) settings.setVisibility(View.GONE);
+        if (!showStats) appScreen = "";
         if (showStats) loadStatsOnce();
         stats.setVisibility(showStats ? View.VISIBLE : View.GONE);
         yt.setVisibility(showStats ? View.GONE : View.VISIBLE);
@@ -861,9 +927,9 @@ public class MainActivity extends Activity {
         lastHighlight = path;
         tabHome.setTextColor(!showingStats && (p.equals("/") || p.equals("") || p.equals("/results") || p.startsWith("/watch")) ? accent : dim);
         tabShorts.setTextColor(!showingStats && p.startsWith("/shorts") ? accent : dim);
-        tabSubs.setTextColor(!showingStats && p.startsWith("/feed/subscriptions") ? accent : dim);
-        tabYou.setTextColor(!showingStats && (p.startsWith("/feed/library") || p.startsWith("/feed/history") || p.startsWith("/playlist") || p.startsWith("/channel") || p.startsWith("/@")) ? accent : dim);
-        tabStats.setTextColor(showingStats ? accent : dim);
+        tabYou.setTextColor(showingStats ? (appScreen.equals("you") ? accent : dim) : (p.startsWith("/feed/") || p.startsWith("/playlist") || p.startsWith("/channel") || p.startsWith("/@")) && !p.equals("/feed/explore") ? accent : dim);
+        tabStats.setTextColor(showingStats && appScreen.equals("stats") ? accent : dim);
+        tabSettings.setTextColor(showingStats && appScreen.equals("settings") ? accent : dim);
     }
 
     private String lastHighlight;
