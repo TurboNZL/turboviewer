@@ -101,6 +101,9 @@ public class MainActivity extends Activity {
         content = new FrameLayout(this);
         content.addView(yt, new FrameLayout.LayoutParams(-1, -1));
         content.addView(stats, new FrameLayout.LayoutParams(-1, -1));
+        settings = new SettingsScreen(this, settingsHost);
+        settings.setVisibility(View.GONE);
+        content.addView(settings, new FrameLayout.LayoutParams(-1, -1));
 
         bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
@@ -112,7 +115,7 @@ public class MainActivity extends Activity {
         tabSubs = tab("Subs", v -> goYoutube("/feed/subscriptions"));
         tabYou = tab("You", v -> goYoutube("/feed/library"));
         // The app's own page: settings (appearance, captions, ad blocking, updates) and the stats, so the dock calls it Settings.
-        tabStats = tab("Settings", v -> show(true));
+        tabStats = tab("Settings", v -> showSettings());
         for (Button t : new Button[]{tabHome, tabShorts, tabSubs, tabYou, tabStats}) {
             t.setTextSize(13);
             t.setPadding(0, 0, 0, 0);
@@ -324,6 +327,14 @@ public class MainActivity extends Activity {
     }
 
     /** The look settings the stats page saved (captions, page theme), as a JSON object the page script can use; an object or nothing. */
+    /** The look, device name or account changed: the dock colours, the page scripts and YouTube's open page all follow. */
+    private void pushLook() {
+        applyDockTheme();
+        installScripts();
+        String acct = metaString("account", "");
+        yt.evaluateJavascript("window.__TV_LOOK=" + lookJson() + ";window.__tvLook&&__tvLook(window.__TV_LOOK);window.__TV_ACCOUNT=" + JSONObject.quote(acct) + ";window.__TV_DEVICE=" + JSONObject.quote(metaString("device", "This phone")) + ";", null);
+    }
+
     private String lookJson() {
         try {
             String m = store.getMeta("look");
@@ -608,14 +619,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void setMeta(String key, String json) {
             store.setMeta(key, json);
-            if (key.equals("account") || key.equals("device") || key.equals("look")) {
-                runOnUiThread(() -> {
-                    if (key.equals("look")) applyDockTheme();
-                    installScripts();
-                    String acct = metaString("account", "");
-                    yt.evaluateJavascript("window.__TV_LOOK=" + lookJson() + ";window.__tvLook&&__tvLook(window.__TV_LOOK);window.__TV_ACCOUNT=" + JSONObject.quote(acct) + ";window.__TV_DEVICE=" + JSONObject.quote(metaString("device", "This phone")) + ";", null);
-                });
-            }
+            if (key.equals("account") || key.equals("device") || key.equals("look")) runOnUiThread(() -> pushLook());
         }
 
         /** LAN sync: serve this sealed history on the local network; returns the address the computer types in ("" when it could not start). */
@@ -771,8 +775,77 @@ public class MainActivity extends Activity {
         super.onDestroy();
     }
 
+    private SettingsScreen settings;
+
+    /** The native settings screen (the dock's Settings); its two top buttons open the web page for stats, data, appearance and updates. */
+    private void showSettings() {
+        showingStats = true;
+        stats.setVisibility(View.GONE);
+        yt.setVisibility(View.GONE);
+        settings.setVisibility(View.VISIBLE);
+        highlight(null);
+        refreshPip();
+    }
+
+    private final SettingsScreen.Host settingsHost = new SettingsScreen.Host() {
+        @Override
+        public NativeStore store() {
+            return store;
+        }
+
+        @Override
+        public boolean adsBlocked() {
+            return AdBlock.enabled(MainActivity.this);
+        }
+
+        @Override
+        public void setAdsBlocked(boolean on) {
+            AdBlock.setEnabled(MainActivity.this, on);
+            if (on) AdBlock.ensure(getApplicationContext());
+            yt.reload();
+        }
+
+        @Override
+        public boolean pipAuto() {
+            return Prefs.sp(MainActivity.this).getBoolean("pipAuto", true);
+        }
+
+        @Override
+        public void setPipAuto(boolean on) {
+            Prefs.sp(MainActivity.this).edit().putBoolean("pipAuto", on).apply();
+            refreshPip();
+        }
+
+        @Override
+        public void editLook(java.util.function.Consumer<JSONObject> edit) {
+            try {
+                String m = store.getMeta("look");
+                JSONObject o = m.isEmpty() ? new JSONObject() : new JSONObject(m);
+                edit.accept(o);
+                store.setMeta("look", o.toString());
+            } catch (Exception e) {
+                return;
+            }
+            pushLook();
+            stats.evaluateJavascript("window.__tvReload&&window.__tvReload()", null);
+        }
+
+        @Override
+        public void setFlag(String key, boolean on) {
+            store.setMeta(key, on ? "true" : "false");
+            stats.evaluateJavascript("window.__tvReload&&window.__tvReload()", null);
+        }
+
+        @Override
+        public void openStats(String tab) {
+            show(true);
+            stats.evaluateJavascript("window.__tvTab&&window.__tvTab(" + JSONObject.quote(tab) + ")", null);
+        }
+    };
+
     private void show(boolean showStats) {
         showingStats = showStats;
+        if (settings != null) settings.setVisibility(View.GONE);
         if (showStats) loadStatsOnce();
         stats.setVisibility(showStats ? View.VISIBLE : View.GONE);
         yt.setVisibility(showStats ? View.GONE : View.VISIBLE);
@@ -807,6 +880,7 @@ public class MainActivity extends Activity {
             String key = th == null ? "" : th.toString();
             if (key.equals(lastThemeKey) && !key.isEmpty()) return;
             lastThemeKey = key;
+            if (settings != null) settings.rebuild(); // new colours
             JSONObject t = m.isEmpty() ? null : new JSONObject(m).optJSONObject("theme");
             if (t != null) {
                 barBg = color(t.optString("surface"), barBg);

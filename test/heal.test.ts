@@ -48,3 +48,27 @@ describe('imports from before files were tracked', () => {
     expect(g[0]!.account).toBe('Work');
   });
 });
+
+describe('imported Shorts and unknown channels in stats', () => {
+  it('an imported "video" that was recorded as a Short becomes a Short', () => {
+    const fixed = healChannels([w('t1', 'v1', 'A', null, { source: 'takeout', exact: false, ms: 0 }), w('r1', 'v1', 'A', null, { kind: 'short' }), w('t2', 'v2', 'A', null, { source: 'takeout', exact: false, ms: 0 })]);
+    expect(fixed.map((x) => [x.id, x.kind])).toEqual([['t1', 'short']]);
+  });
+  it('unknown channels are not counted as a channel', () => {
+    const s = computeStats([w('a', 'v1', 'Unknown channel', null), w('b', 'v2', 'Real', null)]);
+    expect(s.distinctChannels).toBe(1); expect(s.topChannels.map((c) => c.label)).toEqual(['Real']); expect(s.plays).toBe(2);
+  });
+});
+
+import { safeAvatar } from '../src/core/model.ts';
+describe('channel pictures', () => {
+  it('only YouTube picture hosts are kept', () => {
+    expect(safeAvatar('https://yt3.ggpht.com/ytc/abc=s88-c-k-c0x00ffffff-no-rj')).not.toBeNull();
+    for (const bad of ['http://yt3.ggpht.com/x', 'https://evil.example/yt3.ggpht.com/x', 'https://yt3.ggpht.com.evil.example/x', 'javascript:alert(1)', 'https://yt3.ggpht.com/x"onerror="y', null, 42]) expect(safeAvatar(bad)).toBeNull();
+  });
+  it('a channel shows the picture of any watch of it, including for imported watches', () => {
+    const id = 'UC' + 'z'.repeat(22), pic = 'https://yt3.ggpht.com/a=s88';
+    const s = computeStats([w('r', 'v1', 'Chan', id, { avatar: pic }), w('t', 'v2', 'Chan', id, { source: 'takeout', exact: false, ms: 0 })]);
+    expect(s.topChannels[0]!.pic).toBe(pic);
+  });
+});

@@ -4,6 +4,7 @@
  * unmutes a Short the person did not mute, and starts one that sat still. Every case is reported as an event for diagnostics
  * (names and numbers only).
  */
+import { activeVideo } from './active-video.ts';
 type Ev = Record<string, string | number | boolean>;
 type Player = HTMLElement & { unMute?: () => void; isMuted?: () => boolean; playVideo?: () => void };
 
@@ -52,13 +53,13 @@ export function startShorts(w: Window & typeof globalThis, report: (e: Ev) => vo
   }, true);
 
   doc.addEventListener('pause', (e) => {
-    if ((e.target as HTMLElement)?.tagName !== 'VIDEO') return;
+    if ((e.target as HTMLElement)?.tagName !== 'VIDEO' || e.target !== activeVideo(doc)) return; // a neighbouring Short pausing is not the person pausing
     userPaused = touchedRecently(1200);
   }, true);
 
   doc.addEventListener('playing', (e) => {
     const v = e.target as HTMLVideoElement;
-    if (v?.tagName !== 'VIDEO') return;
+    if (v?.tagName !== 'VIDEO' || v !== activeVideo(doc)) return;
     userPaused = false;
     if (!firstPlayDone && onShorts()) { firstPlayDone = true; report({ e: 'shorts-first-play', ms: Math.round(performance.now() - openedAt), muted: v.muted }); }
     if (onShorts() && (v.muted || v.volume === 0) && !userMuted) unmute(v, v.muted ? 'muted-at-start' : 'volume-zero');
@@ -68,7 +69,7 @@ export function startShorts(w: Window & typeof globalThis, report: (e: Ev) => vo
   let stillSince = 0, nudges = 0; // at most two nudges per Short: a video that stays paused after that is paused on purpose or by YouTube
   w.setInterval(() => {
     if (!onShorts() || doc.visibilityState !== 'visible' || (w as unknown as { __tvHidden?: boolean }).__tvHidden) { stillSince = 0; return; }
-    const v = doc.querySelector<HTMLVideoElement>('video');
+    const v = activeVideo(doc);
     // not in picture in picture, and not right after a pause the person made there (the app's play/pause button): both used to be "rescued" over and over
     const inPip = doc.documentElement.classList.contains('tv-pip'), byApp = Date.now() - ((w as unknown as { __tvPlayPauseAt?: number }).__tvPlayPauseAt ?? 0) < 15000;
     if (!v || v.ended || !v.paused || userPaused || inPip || byApp || nudges >= 2 || touchedRecently(2000)) { stillSince = 0; return; }

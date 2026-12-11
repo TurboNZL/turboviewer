@@ -46,14 +46,27 @@
     nudge(); setTimeout(nudge, 200); setTimeout(nudge, 700);
     if (!on && window.__TV_LOOK && window.__tvLook) setTimeout(function () { window.__tvLook(window.__TV_LOOK); }, 300);
   };
+  // the Short on screen: Shorts keep their neighbours loaded as extra <video>s, and the first one in the page is often not the visible one
+  function activeVideo() {
+    var all = document.querySelectorAll('video');
+    if (all.length < 2) return all[0] || null;
+    var best = null, bs = -1;
+    for (var i = 0; i < all.length; i++) {
+      var r = all[i].getBoundingClientRect();
+      var a = Math.max(0, Math.min(r.right, innerWidth) - Math.max(r.left, 0)) * Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(r.top, 0));
+      var sc = a + (!all[i].paused && !all[i].ended ? 1 : 0);
+      if (sc > bs) { best = all[i]; bs = sc; }
+    }
+    return best;
+  }
   window.__tvPlayPause = function () {
-    var v = document.querySelector('video');
+    var v = activeVideo();
     window.__tvPlayPauseAt = Date.now(); // tells the Shorts script this pause is the person's
     if (v) { if (v.paused) v.play(); else v.pause(); }
   };
   var lastPlayback = '';
   function playback() {
-    var v = document.querySelector('video'), playing = !!v && !v.paused && !v.ended && v.readyState > 2;
+    var v = activeVideo(), playing = !!v && !v.paused && !v.ended && v.readyState > 2;
     var msg = playing + ':' + (v ? v.videoWidth + 'x' + v.videoHeight : '');
     if (msg === lastPlayback) return;
     try { if (window.TVBridge && window.TVBridge.playback) { window.TVBridge.playback(playing, v ? v.videoWidth | 0 : 0, v ? v.videoHeight | 0 : 0); lastPlayback = msg; } } catch (e) { /* try again */ }
@@ -86,7 +99,7 @@
   }
   var lastProbe = '', probes = {};
   function pageKind() { var p = location.pathname; return p === '/' ? 'home' : p.indexOf('/shorts') === 0 ? 'shorts' : p.indexOf('/watch') === 0 ? 'watch' : p.indexOf('/results') === 0 ? 'search' : p.indexOf('/feed/subscriptions') === 0 ? 'subscriptions' : p.indexOf('/feed') === 0 ? 'library' : (p.indexOf('/@') === 0 || p.indexOf('/channel') === 0) ? 'channel' : 'other'; }
-  function busy() { var v = document.querySelector('video'); return document.documentElement.classList.contains('tv-pip') || (!!v && !v.paused && !v.ended); }
+  function busy() { var v = activeVideo(); return document.documentElement.classList.contains('tv-pip') || (!!v && !v.paused && !v.ended); }
   function probe() {
     if (busy()) return; // the probe reads styles across the page, which can make a playing video stutter; it waits for a pause
     try {

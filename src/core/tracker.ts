@@ -1,7 +1,7 @@
 import type { Watch } from './model.ts';
 
 /** What the page says it is playing. Title and channel often arrive a moment after the video starts, so `update` can fill them in. */
-export interface VideoInfo { videoId: string; kind: Watch['kind']; title: string; channel: string; channelId: string | null; length: number | null }
+export interface VideoInfo { videoId: string; kind: Watch['kind']; title: string; channel: string; channelId: string | null; length: number | null; avatar?: string | null }
 
 export interface TrackerOptions {
   now: () => number;
@@ -47,6 +47,7 @@ export class PlayTracker {
     if (p.title) i.title = p.title;
     if (p.channel) i.channel = p.channel;
     if (p.channelId) i.channelId = p.channelId;
+    if (p.avatar) i.avatar = p.avatar;
     if (p.length && p.length > 0 && Number.isFinite(p.length)) i.length = p.length;
   }
 
@@ -94,7 +95,7 @@ export class PlayTracker {
     return {
       id: `ex-${this.startedAt ?? end}-${i.videoId}-${this.o.device ?? 'dev'}`, ts: end, ms: Math.round(ms), exact: true, videoId: i.videoId,
       title: i.title || i.videoId, channel: i.channel || 'Unknown channel', channelId: i.channelId, kind: i.kind, length: i.length,
-      reached: this.reached > 0 ? Math.round(this.reached) : null, source: 'extension', device: this.o.device,
+      reached: this.reached > 0 ? Math.round(this.reached) : null, source: 'extension', device: this.o.device, ...(i.avatar ? { avatar: i.avatar } : {}),
     };
   }
 

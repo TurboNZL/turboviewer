@@ -1,3 +1,5 @@
+import { safeAvatar } from '../core/model.ts';
+import { activeVideo } from './active-video.ts';
 import { applyLook } from './page-look.ts';
 import { PlayTracker, type VideoInfo } from '../core/tracker.ts';
 import type { Watch } from '../core/model.ts';
@@ -34,7 +36,7 @@ export function pageDetails(doc: Document, videoId: string): { title: string; ch
  * Title, channel and channel id for a video, from the best source that has them: the player data (meta.js), then what the page shows,
  * then the player's media session; empty strings when a part is not known yet (the tracker fills it in when it arrives).
  */
-export function readMeta(doc: Document, videoId = ''): { title: string; channel: string; channelId: string | null; length: number | null; live: boolean } {
+export function readMeta(doc: Document, videoId = ''): { title: string; channel: string; channelId: string | null; length: number | null; live: boolean; avatar: string | null } {
   const page = videoId ? pageDetails(doc, videoId) : null;
   const ms = (doc.defaultView?.navigator as Navigator | undefined)?.mediaSession?.metadata;
   // the DOM, desktop first and then the mobile site; best guesses, which is why the player data comes first
@@ -43,20 +45,25 @@ export function readMeta(doc: Document, videoId = ''): { title: string; channel:
   const channel = page?.channel || text(owner) || ms?.artist || '';
   const href = owner?.getAttribute('href') ?? '';
   const channelId = page?.channelId || /\/channel\/(UC[\w-]{22})/.exec(href)?.[1] || null;
-  return { title, channel, channelId, length: page?.length || null, live: !!page?.live };
+  // the channel's picture, from the owner block only (a comment's or a suggestion's picture would be the wrong channel)
+  let avatar: string | null = null;
+  for (const img of doc.querySelectorAll('ytm-slim-owner-renderer img, yt-compact-channel-bar-view-model img, yt-channel-bar-header-view-model img, ytd-watch-metadata #owner img, ytd-reel-video-renderer[is-active] #channel-info img, ytm-reel-player-header-renderer img')) {
+    avatar = safeAvatar((img as HTMLImageElement).src); if (avatar) break;
+  }
+  return { title, channel, channelId, length: page?.length || null, live: !!page?.live, avatar };
 }
 
 export function start(doc: Document, send: (w: Watch) => void, device: string | null = null): { sync: () => void; stop: () => void; tracker: PlayTracker } {
   const win = doc.defaultView!;
   const tracker = new PlayTracker({ now: () => Date.now(), device, onWatch: send });
-  const video = (): HTMLVideoElement | null => doc.querySelector('video.html5-main-video, #movie_player video, video');
+  const video = (): HTMLVideoElement | null => activeVideo(doc);
   const isAd = () => !!doc.querySelector('.html5-video-player.ad-showing, #movie_player.ad-showing');
 
   const sync = () => {
     const v = video(), cur = videoFromUrl(win.location.href);
     if (!cur) { tracker.leave(); return; }
     const m = readMeta(doc, cur.videoId), playerLen = v && Number.isFinite(v.duration) && v.duration > 0 && v.duration < 86_400 ? v.duration : null;
-    const info: VideoInfo = { videoId: cur.videoId, kind: m.live && cur.kind === 'video' ? 'live' : cur.kind, title: m.title, channel: m.channel, channelId: m.channelId, length: playerLen ?? m.length };
+    const info: VideoInfo = { videoId: cur.videoId, kind: m.live && cur.kind === 'video' ? 'live' : cur.kind, title: m.title, channel: m.channel, channelId: m.channelId, length: playerLen ?? m.length, avatar: m.avatar };
     tracker.load(info);
     tracker.update(info);
     tracker.setAd(isAd(), v?.currentTime ?? 0);

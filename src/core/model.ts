@@ -24,6 +24,8 @@ export interface Watch {
   device: string | null;
   /** which imported file this came from (Takeout), so a file can be listed, hidden or removed as a group */
   importId?: string;
+  /** the channel's picture address (yt3.ggpht.com), when the page showed one; only shown if the person turns channel pictures on */
+  avatar?: string;
   /** a label the user gave the Google account this was watched with (never read from Google), so history can be told apart */
   account?: string;
 }
@@ -50,3 +52,6 @@ export const formatDuration = (ms: number): string => {
   const h = Math.floor(m / 60), r = m % 60;
   return h < 48 ? `${h} h${r ? ` ${r} min` : ''}` : `${Math.round(h / 24 * 10) / 10} days`;
 };
+
+/** Only a channel picture from YouTube's own picture hosts is kept (nothing else is ever loaded into the stats page). */
+export const safeAvatar = (u: unknown): string | null => (typeof u === 'string' && u.length <= 300 && /^https:\/\/yt3\.(ggpht|googleusercontent)\.com\/[\w\-./=%~:+,]+$/.test(u) ? u : null);

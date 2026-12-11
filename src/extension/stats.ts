@@ -23,7 +23,7 @@ const TABS: [Tab, string][] = [['overview', 'Overview'], ['top', 'Top'], ['activ
 interface DiagSettings { on: boolean; repo: string; token: string; history: boolean }
 const DEFAULT_DIAG: DiagSettings = { on: false, repo: 'TurboNZL/turbofeedback', token: '', history: false };
 const state = {
-  tab: 'overview' as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], shapes: [] as FileShape[], update: null as UpdateState | null, autoUpdate: true, helper: undefined as HelperInfo | null | undefined, safety: undefined as SafetyCopy | null | undefined, safetyOn: true, persisted: undefined as boolean | undefined, copied: false, updateProblem: '', folder: '', updateMsg: '', updateBusy: false, thumbs: false, diag: DEFAULT_DIAG as DiagSettings, diagShow: false, diagMsg: '', look: normalizeLook(null) as Look, sync: { address: '', code: '', busy: false, msg: '', addrIn: '', codeIn: '', phones: [] as Phone[], finding: false, searched: false, qr: null as null | { link: string; stop: () => void } }, device: 'This browser', account: '', importAccount: '',
+  tab: 'overview' as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], shapes: [] as FileShape[], update: null as UpdateState | null, autoUpdate: true, helper: undefined as HelperInfo | null | undefined, safety: undefined as SafetyCopy | null | undefined, safetyOn: true, persisted: undefined as boolean | undefined, copied: false, updateProblem: '', folder: '', updateMsg: '', updateBusy: false, thumbs: false, channelPics: false, diag: DEFAULT_DIAG as DiagSettings, diagShow: false, diagMsg: '', look: normalizeLook(null) as Look, sync: { address: '', code: '', busy: false, msg: '', addrIn: '', codeIn: '', phones: [] as Phone[], finding: false, searched: false, qr: null as null | { link: string; stop: () => void } }, device: 'This browser', account: '', importAccount: '',
   top: { kind: 'channels' as 'channels' | 'videos', by: 'plays' as 'plays' | 'ms' }, metric: 'auto' as 'auto' | 'plays' | 'ms', historyLimit: 100, notice: null as { kind: 'ok' | 'bad'; text: string } | null,
 };
 
@@ -61,6 +61,7 @@ async function load(): Promise<void> {
   state.updateProblem = await getMeta('updateProblem', '');
   state.update = await lastState(); state.autoUpdate = await autoCheckOn(); state.folder = await storedFolderName();
   state.thumbs = await getMeta('thumbs', false);
+  state.channelPics = await getMeta('channelPics', false);
   state.device = await getMeta('device', 'This browser');
   state.account = await getMeta('account', '');
   state.diag = { ...DEFAULT_DIAG, ...(await getMeta<Partial<DiagSettings>>('diag', {})) };
@@ -85,7 +86,7 @@ function topRows(rows: TopRow[], kind: 'channels' | 'videos', by: 'plays' | 'ms'
   const list = [...rows].sort((a, b) => b[by] - a[by] || b.plays - a.plays).slice(0, n);
   return `<ul class="list">${list.map((r, i) => {
     const href = kind === 'videos' ? `https://www.youtube.com/watch?v=${r.videoId}` : channelUrl(r.channelId) ?? `https://www.youtube.com/results?search_query=${encodeURIComponent(r.label)}`;
-    const pic = kind === 'videos' && state.thumbs && r.videoId ? `<img class="thumb" loading="lazy" referrerpolicy="no-referrer" src="${thumbUrl(r.videoId)}" alt="">` : `<span class="avatar">${initial(r.label)}</span>`;
+    const pic = kind === 'channels' && state.channelPics && r.pic ? `<img class="thumb avatar-img" loading="lazy" referrerpolicy="no-referrer" src="${esc(r.pic)}" alt="">` : kind === 'videos' && state.thumbs && r.videoId ? `<img class="thumb" loading="lazy" referrerpolicy="no-referrer" src="${thumbUrl(r.videoId)}" alt="">` : `<span class="avatar">${initial(r.label)}</span>`;
     return `<li class="row"><span class="rank">${i + 1}</span>${pic}<div class="grow"><div class="t"><a href="${esc(href)}" target="_blank" rel="noreferrer noopener">${esc(r.label)}</a></div>${kind === 'videos' ? `<div class="s">${esc(r.sub)}</div>` : ''}</div><div class="num"><b>${r.plays}</b> watches${r.ms > 0 ? `<br>${dur(r.ms)}` : ''}</div></li>`;
   }).join('')}</ul>`;
 }
@@ -139,7 +140,7 @@ function nowWatching(now: number): string {
 // ---------- tabs ----------
 /** Charts show time when every watch is measured, and watches when some came from Takeout (it has no durations, so those years would look empty). */
 const metricFor = (s: Stats): 'ms' | 'plays' => (state.metric !== 'auto' ? (state.metric === 'ms' && s.ms === 0 ? 'plays' : state.metric) : s.ms > 0 && s.estimatedPlays === 0 ? 'ms' : 'plays');
-const metricToggle = (cur: 'ms' | 'plays', s: Stats) => (s.ms > 0 && s.estimatedPlays > 0 ? `<div class="form"><span class="muted">Show</span><button class="btn${cur === 'plays' ? ' btn-accent' : ''}" data-metric="plays">Watches</button><button class="btn${cur === 'ms' ? ' btn-accent' : ''}" data-metric="ms">Time (measured only)</button></div>` : '');
+const metricToggle = (cur: 'ms' | 'plays', s: Stats) => (s.ms > 0 && s.estimatedPlays > 0 ? `<div class="form"><span class="muted">Show</span><button class="btn${cur === 'plays' ? ' btn-accent' : ''}" data-metric="plays">Watches</button><button class="btn${cur === 'ms' ? ' btn-accent' : ''}" data-metric="ms">Time (measured only) ★</button></div>` : '');
 
 function overview(s: Stats, now: number): string {
   const range = filterRange(state.filter, now);
@@ -190,7 +191,7 @@ function history(now: number): string {
   if (!rows.length) return '<p class="muted">No watches match.</p>';
   return `${nowWatching(now)}<p class="muted">${rows.length} watches</p><div class="card"><ul class="list">${shown.map((w) => {
     const c = completion(w);
-    const pic = state.thumbs ? `<img class="thumb" loading="lazy" referrerpolicy="no-referrer" src="${thumbUrl(w.videoId)}" alt="">` : `<span class="avatar">${initial(w.channel)}</span>`;
+    const pic = state.channelPics && w.avatar ? `<img class="thumb avatar-img" loading="lazy" referrerpolicy="no-referrer" src="${esc(w.avatar)}" alt="">` : state.thumbs ? `<img class="thumb" loading="lazy" referrerpolicy="no-referrer" src="${thumbUrl(w.videoId)}" alt="">` : `<span class="avatar">${initial(w.channel)}</span>`;
     return `<li class="row">${pic}<div class="grow"><div class="t"><a href="${esc(watchUrl(w))}" target="_blank" rel="noreferrer noopener">${esc(w.title)}</a>${w.kind !== 'video' ? `<span class="badge">${w.kind}</span>` : ''}${w.exact ? '' : '<span class="badge" title="From a Takeout import: no watch time">imported</span>'}</div><div class="s">${esc(w.channel)} · ${new Date(w.ts).toLocaleString()}</div></div><div class="num">${w.exact ? `<b>${formatDuration(w.ms)}</b>${c !== null ? `<div class="bar"><i style="width:${Math.round(c * 100)}%"></i></div>` : ''}` : ''}</div><button class="btn" data-del="${esc(w.id)}" title="Delete this watch" aria-label="Delete this watch">✕</button></li>`;
   }).join('')}</ul></div>${rows.length > shown.length ? `<p><button class="btn" id="more">Show ${Math.min(200, rows.length - shown.length)} more</button></p>` : ''}`;
 }
@@ -279,6 +280,7 @@ function appTab(): string {
   const settings = `  <h2>Appearance</h2><div class="card"><turbo-themes-picker sections="ui,theme"></turbo-themes-picker><p class="muted">Looks are built in. Nothing is downloaded and nothing is sent.</p></div>
   <h2>Settings</h2><div class="card">
     <div class="form"><label for="device">This device is called</label><input class="input" type="text" id="device" value="${esc(state.device)}" maxlength="40"></div>
+    ${sw('channelPics', state.channelPics, 'Show channel pictures', 'Loads each channel’s picture from YouTube’s image server, which tells Google which channels you are looking at; off by default. Only channels you have watched with TurboViewer have one (imported history has none of its own).')}
     ${sw('thumbs', state.thumbs, 'Show video thumbnails', 'Loads each picture from YouTube’s image server, which tells Google which videos you are looking at; off by default.')}</div>`;
   return `${state.notice ? `<div class="notice ${state.notice.kind}" role="status">${esc(state.notice.text)}</div>` : ''}${settings}${youtubeLook()}${appOnly()}${updatesCard()}${diagCard()}`;
 }
@@ -439,23 +441,26 @@ function data(): string {
 }
 
 // ---------- rendering ----------
+/** Marks what only TurboViewer can show: measured watch time (Google's own history has none) and profiles (labels you make). */
+const STAR = '★';
 const accountSelect = (opt: (v: string, l: string, cur: string) => string): string => {
   const list = listAccounts(state.all);
   if (list.length < 2 && state.filter.account === 'all') return '';
   const cur = state.filter.account;
-  return `<select class="input" id="account" aria-label="Profile">${opt('all', 'All profiles', cur)}${list.map((a) => a.name ? opt(a.name, esc(a.name), cur) : opt(NO_ACCOUNT, 'No profile', cur)).join('')}</select>`;
+  return `<select class="input" id="account" aria-label="Profile">${opt('all', `${STAR} All profiles`, cur)}${list.map((a) => a.name ? opt(a.name, `${STAR} ${esc(a.name)}`, cur) : opt(NO_ACCOUNT, `${STAR} No profile`, cur)).join('')}</select>`;
 };
 const filtersHtml = () => {
   const f = state.filter, opt = (v: string, l: string, cur: string) => `<option value="${v}"${v === cur ? ' selected' : ''}>${l}</option>`;
   return `<select class="input" id="range" aria-label="Time range">${RANGES.map((r) => opt(r.id, r.label, f.range)).join('')}${opt('custom', 'Custom…', f.range)}</select>
   ${f.range === 'custom' ? `<input class="input" type="date" id="from" value="${f.from}" aria-label="From"><input class="input" type="date" id="to" value="${f.to}" aria-label="To">` : ''}
-  <select class="input" id="minMs" aria-label="Shortest watch that counts">${[[0, 'Any length'], [10_000, '10 s or more'], [30_000, '30 s or more'], [60_000, '1 min or more'], [120_000, '2 min or more']].map(([v, l]) => opt(String(v), String(l), String(f.minMs))).join('')}</select>
+  <select class="input" id="minMs" aria-label="Shortest watch that counts">${[[0, 'Any length'], [10_000, `${STAR} 10 s or more`], [30_000, `${STAR} 30 s or more`], [60_000, `${STAR} 1 min or more`], [120_000, `${STAR} 2 min or more`]].map(([v, l]) => opt(String(v), String(l), String(f.minMs))).join('')}</select>
   <select class="input" id="kind" aria-label="Kind">${opt('all', 'All kinds', f.kind)}${opt('video', 'Videos', f.kind)}${opt('short', 'Shorts', f.kind)}${opt('live', 'Live', f.kind)}</select>
   <select class="input" id="dayPart" aria-label="Time of day">${opt('any', 'Any time of day', f.dayPart)}${opt('morning', 'Morning (5–12)', f.dayPart)}${opt('afternoon', 'Afternoon (12–17)', f.dayPart)}${opt('evening', 'Evening (17–22)', f.dayPart)}${opt('night', 'Night (22–5)', f.dayPart)}</select>
   <select class="input" id="days" aria-label="Days">${opt('all', 'Every day', f.days)}${opt('weekdays', 'Weekdays', f.days)}${opt('weekends', 'Weekends', f.days)}</select>
   ${accountSelect(opt)}
   <input class="input" type="text" id="text" placeholder="Search title or channel" value="${esc(f.text)}" aria-label="Search">
-  ${activeCount(f) ? '<button class="btn" id="clear">Clear filters</button>' : ''}`;
+  ${activeCount(f) ? '<button class="btn" id="clear">Clear filters</button>' : ''}
+  <span class="muted star-note">${STAR} only TurboViewer can show this: it needs watch time it measured itself, or profiles you made.</span>`;
 };
 
 function render(): void {
@@ -467,7 +472,10 @@ function render(): void {
   const view = $('view');
   if (!hasData && state.tab !== 'data' && state.tab !== 'app') { view.innerHTML = empty(); return; }
   const s = state.tab === 'overview' || state.tab === 'top' || state.tab === 'activity' ? computeStats(applyKind(), filterRange(f, now), { minMs: f.minMs, now }) : null;
+  // the engine's picker keeps its own open state and selection: re-creating it on every render (each switch, choice or notice) made a pick on the same row jump back
+  const keepPicker = state.tab === 'app' ? view.querySelector('turbo-themes-picker') : null;
   view.innerHTML = updateBanner() + (state.tab === 'overview' ? overview(s!, now) : state.tab === 'top' ? top(s!) : state.tab === 'activity' ? activity(s!, now) : state.tab === 'insights' ? insightsTab(now) : state.tab === 'history' ? history(now) : state.tab === 'app' ? appTab() : data());
+  if (keepPicker) view.querySelector('turbo-themes-picker')?.replaceWith(keepPicker);
   if (state.tab === 'app' || state.tab === 'data') themeSelects();
 }
 const applyKind = () => filterWatches(visible(), { ...state.filter, range: 'all', minMs: 0 }); // the range and length are applied inside computeStats
@@ -558,6 +566,7 @@ const saveLook = () => setMeta('look', state.look);
 /** A switch was flipped. */
 async function toggled(id: string, on: boolean): Promise<void> {
   if (id === 'autoUpdate') { state.autoUpdate = on; await setMeta('autoUpdate', on); }
+  else if (id === 'channelPics') { state.channelPics = on; await setMeta('channelPics', on); render(); }
   else if (id === 'thumbs') { state.thumbs = on; await setMeta('thumbs', on); }
   else if (id === 'safetyOn') { state.safetyOn = on; await setMeta('safetyCopy', on); }
   else if (id === 'diagHistory') { state.diag.history = on; await setMeta('diag', state.diag); if (state.diagShow) render(); }
@@ -727,6 +736,9 @@ function wire(): void {
     if (!(document.activeElement instanceof HTMLInputElement && document.activeElement.type === 'text')) render();
   };
   // the Android app calls this when it stored a watch and when the stats view is shown (there is no BroadcastChannel between its two WebViews)
+  // the app's native settings changed something the page also keeps (quality, caption size, pictures): read it again; and open a tab on request
+  (window as unknown as { __tvReload?: () => void }).__tvReload = () => { void (async () => { state.look = normalizeLook(await getMeta<unknown>('look', null)); state.thumbs = await getMeta('thumbs', false); state.channelPics = await getMeta('channelPics', false); render(); })(); };
+  (window as unknown as { __tvTab?: (t: string) => void }).__tvTab = (t) => { if (TABS.some(([id]) => id === t)) { state.tab = t as Tab; state.notice = null; render(); } };
   (window as unknown as { __tvPair?: (h: string, p: number, c: string) => void }).__tvPair = (h, p, c) => { void pairFromQr(h, p, c); };
   (window as unknown as { __tvChanged?: () => void }).__tvChanged = () => { void live(); };
   try { new BroadcastChannel('turboviewer').onmessage = () => { void live(); }; } catch { /* the page then refreshes when shown again */ }

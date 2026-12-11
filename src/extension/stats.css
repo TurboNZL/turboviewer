@@ -79,3 +79,5 @@ pre.cmd { white-space: pre-wrap; word-break: break-all; padding: 10px 12px; bord
 details.more > summary { cursor: pointer; padding: 6px 0; font-weight: 600; }
 .row .pick { flex: 0 0 min(11rem, 40%); min-width: 0; }
 .row .grow { min-width: 0; overflow-wrap: anywhere; }
+.star-note { flex-basis: 100%; font-size: .8rem; }
+.avatar-img { border-radius: 50%; width: 40px; height: 40px; object-fit: cover; }

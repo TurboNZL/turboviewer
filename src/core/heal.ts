@@ -5,7 +5,7 @@ export const UNKNOWN_CHANNEL = 'Unknown channel';
 export const isUnknownChannel = (name: string): boolean => !name.trim() || name === UNKNOWN_CHANNEL;
 
 /**
- * Fills in what other watches already know. A watch recorded before the page's player data was read has "Unknown channel" and no channel
+ * Fills in what other watches already know (channels, and which imported "videos" are really Shorts). A watch recorded before the page's player data was read has "Unknown channel" and no channel
  * id; the same video watched later (or imported from Takeout) names its channel, and a channel's name that appears with an id once
  * belongs to that id everywhere. Returns only the changed copies (same ids), so the caller stores them and the history stays an
  * append-only log: nothing is deleted, an empty field is filled. Never guesses: a name that belongs to two different ids, or a video
@@ -24,9 +24,12 @@ export function healChannels(all: Watch[]): Watch[] {
     }
     if (w.channelId) { const k = w.channel.toLowerCase(); (idsOfName.get(k) ?? idsOfName.set(k, new Set()).get(k)!).add(w.channelId); }
   }
+  // Takeout links a Short as a plain watch?v= address, so an imported Short looks like a video; a recorded watch of the same id knows better
+  const shortIds = new Set(all.filter((w) => w.kind === 'short' && w.source !== 'takeout').map((w) => w.videoId));
   const out: Watch[] = [];
   for (const w of all) {
     let { channel, channelId } = w;
+    const kind = w.source === 'takeout' && w.kind === 'video' && shortIds.has(w.videoId) ? 'short' : w.kind;
     if (isUnknownChannel(channel)) {
       const v = byVideo.get(w.videoId);
       if (v) { channel = v.channel; channelId = channelId ?? v.channelId; }
@@ -35,7 +38,7 @@ export function healChannels(all: Watch[]): Watch[] {
       const ids = idsOfName.get(channel.toLowerCase());
       if (ids?.size === 1) channelId = [...ids][0]!;
     }
-    if (channel !== w.channel || channelId !== w.channelId) out.push({ ...w, channel, channelId });
+    if (channel !== w.channel || channelId !== w.channelId || kind !== w.kind) out.push({ ...w, channel, channelId, kind });
   }
   return out;
 }

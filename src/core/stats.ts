@@ -1,7 +1,8 @@
 import { DAY, dayKey, mondayFirst, type Watch } from './model.ts';
+import { isUnknownChannel } from './heal.ts';
 
 /** `id` is the video id or channel key the row stands for. */
-export interface TopRow { key: string; label: string; sub: string; plays: number; ms: number; videoId: string | null; channelId: string | null }
+export interface TopRow { key: string; label: string; sub: string; plays: number; ms: number; videoId: string | null; channelId: string | null; pic?: string }
 export interface Streak { days: number; from: string; to: string; running: boolean }
 export interface Range { from?: number; to?: number }
 
@@ -65,13 +66,17 @@ export function computeStats(all: Watch[], range: Range = {}, o: { minMs?: numbe
   const kinds = { video: { plays: 0, ms: 0 }, short: { plays: 0, ms: 0 }, live: { plays: 0, ms: 0 } };
   // a channel is "new" in a month when no watch before the range (or earlier in it) was of it
   const seenChannel = new Set<string>(all.filter((w) => range.from !== undefined && w.ts < range.from).map(channelKey));
+  // a channel's picture from any watch of it (an imported watch has none of its own, a recorded one of the same channel does)
+  const pics = new Map<string, string>();
+  for (const w of all) if (w.avatar) pics.set(channelKey(w), w.avatar);
   let ms = 0, exactPlays = 0;
   for (const w of rows) {
     ms += w.ms; if (w.exact) exactPlays++;
     const r = videos.get(w.videoId) ?? { key: w.videoId, label: w.title, sub: w.channel, plays: 0, ms: 0, videoId: w.videoId, channelId: w.channelId };
     r.plays++; r.ms += w.ms; videos.set(w.videoId, r);
-    const ck = channelKey(w), c = channels.get(ck) ?? { key: ck, label: w.channel, sub: '', plays: 0, ms: 0, videoId: null, channelId: w.channelId };
-    c.plays++; c.ms += w.ms; if (!c.channelId && w.channelId) c.channelId = w.channelId; channels.set(ck, c);
+    // "Unknown channel" is a gap in the data, not a channel: it is left out of the channel lists and counts
+    const ck = channelKey(w), known = !isUnknownChannel(w.channel);
+    if (known) { const c = channels.get(ck) ?? { key: ck, label: w.channel, sub: '', plays: 0, ms: 0, videoId: null, channelId: w.channelId }; c.plays++; c.ms += w.ms; if (!c.channelId && w.channelId) c.channelId = w.channelId; const pic = pics.get(ck); if (pic) c.pic = pic; channels.set(ck, c); }
     kinds[w.kind].plays++; kinds[w.kind].ms += w.ms;
     const d = new Date(w.ts), wd = mondayFirst(d), h = d.getHours();
     byHour[h] += w.ms; byWeekday[wd]++; clock[wd][h]++;
@@ -79,7 +84,7 @@ export function computeStats(all: Watch[], range: Range = {}, o: { minMs?: numbe
     byDay.set(dk, (byDay.get(dk) ?? 0) + w.ms); playsByDay.set(dk, (playsByDay.get(dk) ?? 0) + 1);
     const mk = dk.slice(0, 7), m = months.get(mk) ?? { ms: 0, plays: 0, newChannels: 0 };
     m.ms += w.ms; m.plays++;
-    if (!seenChannel.has(ck)) { seenChannel.add(ck); m.newChannels++; }
+    if (known && !seenChannel.has(ck)) { seenChannel.add(ck); m.newChannels++; }
     months.set(mk, m);
     const dev = w.device ?? 'Unknown'; devices.set(dev, (devices.get(dev) ?? 0) + 1);
   }
