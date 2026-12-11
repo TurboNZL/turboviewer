@@ -6,10 +6,33 @@
     "svg": "extension/icons/icon.svg",
     "mono": "extension/icons/icon-mono.svg",
     "png": [
-      ["extension/icons/icon-128.png", 128],
-      ["extension/icons/icon-512.png", 512]
+      [
+        "extension/icons/icon-128.png",
+        128
+      ],
+      [
+        "extension/icons/icon-512.png",
+        512
+      ]
     ],
     "symbolSvg": "extension/icons/symbol.svg",
-    "symbolPng": [["extension/icons/icon-16.png", 16], ["extension/icons/icon-32.png", 32], ["extension/icons/icon-48.png", 48]]
+    "symbolPng": [
+      [
+        "extension/icons/icon-16.png",
+        16
+      ],
+      [
+        "extension/icons/icon-32.png",
+        32
+      ],
+      [
+        "extension/icons/icon-48.png",
+        48
+      ]
+    ],
+    "android": {
+      "res": "android/app/src/main/res",
+      "stat": "ic_stat_turboviewer"
+    }
   }
 }

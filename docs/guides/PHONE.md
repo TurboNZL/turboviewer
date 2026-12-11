@@ -1,30 +1,37 @@
-# TurboViewer on your phone (Firefox for Android)
+# TurboViewer on your phone
 
-Chrome on Android cannot run extensions. **Firefox for Android can**, so that is the phone route: the same extension, the same stats page, the same backup file.
-(A native Android wrapper is on the roadmap in `PROJECT_BRIEF.md`; it is only needed if this route is not good enough.)
-
-## What you need
-- **Firefox for Android** (the normal release works with extensions; Mozilla supports Manifest V3 extensions on Android from version 128).
-- A **signed** TurboViewer file. Firefox only installs signed extensions. The release has `turboviewer-<version>-firefox.xpi` once the project's signing keys are set up (see "Setting up signing" below). Unsigned `-firefox.zip` files are for desktop testing only (Firefox desktop: `about:debugging` → Load Temporary Add-on).
+**Chrome and Brave on Android cannot run extensions** (Brave is working on it, but today it is an experimental flag in Nightly builds with no way to manage them). So on Android TurboViewer is its own app: YouTube in a WebView with ad blocking, the same recorder the extension uses, and the same stats page one tap away. It keeps your Google account: you sign in to YouTube as usual.
 
 ## Install
-1. In Firefox on the phone, open the [latest release](https://github.com/TurboNZL/turboviewer/releases/latest) and download `turboviewer-<version>-firefox.xpi` (or download it any way and save it on the phone).
-2. Firefox menu → **Settings** → scroll to **About Firefox** → tap the Firefox logo five times (this unlocks the hidden developer options).
-3. Back in Settings choose **Install extension from file**, pick the `.xpi`, and **Add**.
-4. If recording does not start, open the extension's page in **Add-ons** → TurboViewer → **Permissions** and allow access to youtube.com (Firefox may ask for site access separately).
+1. On the phone, open the [latest release](https://github.com/TurboNZL/turboviewer/releases/latest) and download `turboviewer-<version>-android.apk`.
+2. Open the file. Android asks to allow installs from your browser or file manager: allow it, then install.
+3. Open **TurboViewer**. The bottom bar has **Videos** (YouTube), **Stats**, and **Ads** (blocked / shown).
 
-Open the stats page from the Firefox menu → **Extensions** → TurboViewer. Typing `turboviewer.com` also opens it.
+## Using it
+- **Videos** is the mobile YouTube site. Sign in the way you normally would. Links to YouTube videos from other apps open here (choose TurboViewer when Android asks).
+- Every video you watch is recorded on the phone: real watch time, not counting pauses. It shows up in **Stats** within seconds.
+- **Stats** is the extension's page: Overview, Top, Activity, Insights, History, Data. Tap a video in History to open it in the Videos tab.
+- **Data** has the Takeout import (pick `watch-history.json`, the file chooser works as usual), backup and restore, the look picker, and updates.
+- **Ads: blocked** uses the uBlock Origin and EasyList filter lists, downloaded by the app and refreshed every few days, plus removing the ad data from YouTube's player. Tap it to switch blocking off (the page reloads).
 
 ## Updates
-The signed file includes an update feed, so Firefox checks for new releases by itself about once a day. To update right now: Add-ons → TurboViewer → ⋯ → Check for updates.
+The app checks this project's GitHub releases (Data → Updates; one anonymous request every 12 hours, switchable off). When a newer version exists, **Download and install** downloads the APK and hands it to Android's installer, which asks you to confirm. The APK is always signed with the same key, which is what lets it install over the old one.
 
-## Using the same history on phone and computer
-Each device keeps its own history. Move history between them with **Data → Export backup** on one and **Restore** on the other: restoring merges and never duplicates, so you can do it as often as you like. (Direct device-to-device sync is on the roadmap.)
+## Moving history between phone and computer
+Each device keeps its own history. **Data → Export backup** on one and **Restore** on the other merges them without duplicates, as often as you like. The app's Export asks where to save the file. (Direct device-to-device sync is on the roadmap.)
 
-## Setting up signing (once, by the repository owner)
-1. Sign in at addons.mozilla.org, open the Developer Hub → **Manage API Keys**, and create credentials.
-2. In the GitHub repository → Settings → Secrets and variables → Actions, add `AMO_JWT_ISSUER` (the JWT issuer) and `AMO_JWT_SECRET`.
-3. Push to `main` as usual. The release job signs the build on the **unlisted** channel (no public listing, automated checks only) and attaches `turboviewer-<version>-firefox.xpi` and `updates.json`.
+## Things to know
+- **Google may refuse to sign in inside an app.** The app presents itself as the browser it is (it removes the markers Google looks for), which usually works, but Google can change that. If sign-in is refused you can still use YouTube signed out; recording and stats do not need an account.
+- **No background playback.** The video stops when you leave the app (that is YouTube's rule for the site without Premium).
+- Ad blocking is only as good as the lists and YouTube's cooperation. Ads that slip through are not counted as watch time (the recorder ignores them).
 
 ## Not verified yet
-Nothing in this file has been run on a real phone: the Firefox build passes Mozilla's linter and the same code runs in Chromium tests, but the install steps, the update feed, how the mobile YouTube site (m.youtube.com) exposes the title and channel, and the background script on Android are untested. If the title or channel is missing in History on the phone, that is the first place to look (`readMeta` in `src/extension/content.ts`).
+The Android app has not been run on a phone. The Java compiles against the Android 14 framework, its pure parts have JVM tests, and the web half runs in Chromium against faked app bridges, but the Gradle build on CI is the first real build and the first run on a device is still to come. In particular unproven: Google sign-in, the mobile-site selectors for title and channel (the recorder falls back to the player's media info), full-screen video, the file chooser and save dialog, and the installer hand-off.
+
+## Firefox for Android (the browser route)
+If you use Firefox, the extension itself works there: install the signed `turboviewer-<version>-firefox.xpi` from the release (Firefox menu → Settings → About Firefox → tap the logo five times → Install extension from file). It needs one-time signing keys, see below. This is optional; the app does not need Firefox.
+
+### Setting up signing (once, by the repository owner)
+1. Sign in at addons.mozilla.org, open the Developer Hub → **Manage API Keys**, and create credentials.
+2. In the GitHub repository → Settings → Secrets and variables → Actions, add `AMO_JWT_ISSUER` and `AMO_JWT_SECRET`.
+3. Push to `main` as usual. The release job signs the build on the unlisted channel and attaches `turboviewer-<version>-firefox.xpi` and `updates.json` (Firefox updates itself from it).

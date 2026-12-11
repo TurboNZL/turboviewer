@@ -53,3 +53,35 @@ jobs:
           files=("dist/turboviewer-$v-extension.zip" "dist/turboviewer-$v-firefox.zip")
           [ -f "dist/turboviewer-$v-firefox.xpi" ] && files+=("dist/turboviewer-$v-firefox.xpi" dist/updates.json)
           gh release create "v$v" "${files[@]}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "v$v" --notes "Commit ${GITHUB_SHA::7}. Chrome, Brave and Edge: the -extension.zip. Firefox and Firefox for Android: the signed -firefox.xpi when present. See docs/guides/GETTING_STARTED.md and docs/guides/PHONE.md."
+
+  # The Android app is built in its own job after the release exists: if it fails, the extension release is already out and stays out.
+  android:
+    needs: release
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: pnpm/action-setup@v4
+        with: { version: 10 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+      - id: ver
+        run: |
+          # the version the release job picked: the newest tag
+          echo "version=$(git tag -l 'v*' | sed 's/^v//' | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)" >> "$GITHUB_OUTPUT"
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Build the web half (stats page, recorder, ad-blocking script)
+        run: TV_VERSION="${{ steps.ver.outputs.version }}" node scripts/build.mjs
+      - name: Unit tests and the APK
+        run: ./gradlew -p android :app:testDebugUnitTest :app:assembleRelease -PappVersion="${{ steps.ver.outputs.version }}" --no-daemon
+      - name: Attach the APK to the release
+        run: |
+          v="${{ steps.ver.outputs.version }}"
+          cp android/app/build/outputs/apk/release/app-release.apk "turboviewer-$v-android.apk"
+          gh release upload "v$v" "turboviewer-$v-android.apk" --repo "$GITHUB_REPOSITORY" --clobber

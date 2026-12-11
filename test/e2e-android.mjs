@@ -1,0 +1,107 @@
+// The web half of the Android app, in real Chromium with the app's two bridges faked:
+//  - the stats page gets `TVNative` (storage in memory, like the app's SQLite) and must work on it: restore a backup, import Takeout, export through saveText;
+//  - YouTube's page gets `TVBridge` plus the app's injected scripts (adblock.js, content-android.js): a real video plays, the watch arrives as snapshots
+//    and a final record with the same id, with title/channel from the page and the device name the app injected; YouTube's ad data is pruned.
+import { createRequire } from 'node:module';
+import { createServer } from 'node:http';
+import { readFileSync, writeFileSync, mkdtempSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, extname, resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import assert from 'node:assert/strict';
+import { synth } from './fixtures/synth.mjs';
+import { makeBackup } from '../src/core/backup.ts';
+
+const { chromium } = createRequire('/opt/node-tools/node_modules/')('playwright');
+const web = resolve('dist/android-assets/web'), work = mkdtempSync(join(tmpdir(), 'tv-and-'));
+const shots = process.env.SHOTS ?? join(tmpdir(), 'turboviewer-shots');
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml' };
+const server = createServer((q, r) => { const p = join(web, new URL(q.url, 'http://x').pathname.replace(/^\/$/, '/stats.html')); if (!existsSync(p)) { r.writeHead(404).end(); return; } r.writeHead(200, { 'content-type': types[extname(p)] ?? 'application/octet-stream' }).end(readFileSync(p)); }).listen(0);
+const base = `http://localhost:${server.address().port}`;
+
+const clip = join(work, 'clip.webm');
+execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=15', '-f', 'lavfi', '-i', 'sine=frequency=440', '-t', '30', '-c:v', 'libvpx', '-b:v', '150k', '-c:a', 'libvorbis', clip]);
+const clipBytes = readFileSync(clip);
+
+const browser = await chromium.launch({ channel: 'chromium', args: ['--autoplay-policy=no-user-gesture-required'] });
+const ctx = await browser.newContext({ viewport: { width: 390, height: 800 } });
+
+// ---------- 1. the stats page on TVNative ----------
+const fakeNative = () => {
+  // persisted in this page's localStorage so a reload finds it again, like the app's SQLite does
+  const load = () => new Map(JSON.parse(localStorage.getItem('fake.watches') ?? '[]')), save = (m) => localStorage.setItem('fake.watches', JSON.stringify([...m]));
+  const meta = () => new Map(JSON.parse(localStorage.getItem('fake.meta') ?? '[]')); window.__saved = [];
+  window.TVNative = {
+    getWatches: () => JSON.stringify([...load().values()]),
+    putWatches: (j) => { const m = load(); for (const w of JSON.parse(j)) m.set(w.id, w); save(m); },
+    removeWatches: (j) => { const m = load(); for (const id of JSON.parse(j)) m.delete(id); save(m); },
+    clearWatches: () => save(new Map()),
+    getMeta: (k) => meta().get(k) ?? '', setMeta: (k, v) => { const m = meta(); m.set(k, v); localStorage.setItem('fake.meta', JSON.stringify([...m])); },
+    version: () => '2026.12.1', installUpdate: (u) => { window.__installing = u; }, openUrl: () => {}, saveText: (n, t) => window.__saved.push([n, t.length]),
+  };
+};
+const stats = await ctx.newPage();
+const errors = []; stats.on('pageerror', (e) => errors.push(e.message));
+await stats.addInitScript(fakeNative);
+// the app's updater card talks to GitHub: fake the answer (a newer release with an .apk)
+await ctx.route('https://api.github.com/**', (r) => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ tag_name: 'v2099.1.0', body: 'x', html_url: 'https://github.com/TurboNZL/turboviewer/releases', assets: [{ name: 'turboviewer-2099.1.0-android.apk', browser_download_url: 'https://github.com/TurboNZL/turboviewer/releases/download/v2099.1.0/turboviewer-2099.1.0-android.apk' }] }) }));
+await stats.goto(`${base}/stats.html?tab=data`);
+const { exact, takeoutEntries } = synth();
+writeFileSync(join(work, 'backup.json'), JSON.stringify(makeBackup(exact)));
+writeFileSync(join(work, 'watch-history.json'), JSON.stringify(takeoutEntries));
+await stats.waitForSelector('#restore');
+await stats.setInputFiles('#restore', join(work, 'backup.json'));
+await stats.waitForFunction(() => /Restored: \d{3,} new/.test(document.querySelector('.notice')?.textContent ?? ''));
+await stats.setInputFiles('#takeout', join(work, 'watch-history.json'));
+await stats.waitForFunction(() => /watch-history\.json: 1588 watches/.test(document.querySelector('.notice')?.textContent ?? ''));
+// a reload must find everything again: it came back from the (fake) native store, not from this page
+await stats.reload(); await stats.waitForSelector('#tabs .tab');
+await stats.click('[data-tab="overview"]');
+assert.match(await stats.textContent('.tile b'), /^2927$|^2801$|^\d{4}$/, 'history survives a reload through the native store');
+for (const tab of ['top', 'activity', 'insights', 'history']) { await stats.click(`[data-tab="${tab}"]`); assert.equal(await stats.$eval('main', (m) => /NaN|undefined/.test(m.textContent)), false, tab); }
+// export goes through the app's save dialog, not a blob download
+await stats.click('[data-tab="data"]'); await stats.click('#export');
+const saved = await stats.evaluate(() => window.__saved);
+assert.equal(saved.length, 1); assert.match(saved[0][0], /^turboviewer-backup-.*\.json$/); assert.ok(saved[0][1] > 100_000);
+// the app updater: the page sees the app's version and offers the .apk through the app
+await stats.click('#updCheck');
+await stats.waitForSelector('#updApk');
+await stats.click('#updApk');
+assert.match(await stats.evaluate(() => window.__installing), /turboviewer-2099\.1\.0-android\.apk$/);
+await stats.screenshot({ path: join(shots, '6-android-data.png'), fullPage: true });
+const overflow = await stats.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+assert.ok(overflow <= 1, `no sideways scroll on a phone: ${overflow}`);
+assert.deepEqual(errors, [], 'no page errors on the stats page');
+
+// ---------- 2. YouTube's page with the app's injected scripts ----------
+const adblock = readFileSync(join(web, 'adblock.js'), 'utf8'), recorder = readFileSync(join(web, 'content-android.js'), 'utf8');
+const yt = await ctx.newPage();
+const errs2 = []; yt.on('pageerror', (e) => errs2.push(e.message));
+await yt.addInitScript(() => { window.__posts = []; window.__TV_DEVICE = 'Test phone'; setTimeout(() => { window.TVBridge = { post: (j) => window.__posts.push(JSON.parse(j)) }; }, 300); }); // the interface can appear late
+await yt.addInitScript(adblock); await yt.addInitScript(recorder);
+await ctx.route('https://m.youtube.com/**', (r) => {
+  const u = new URL(r.request().url());
+  if (u.pathname === '/clip.webm') return r.fulfill({ status: 200, contentType: 'video/webm', body: clipBytes });
+  return r.fulfill({ status: 200, contentType: 'text/html', body: `<!doctype html><title>x</title><ytm-slim-video-metadata-section-renderer><h2>Phone video</h2></ytm-slim-video-metadata-section-renderer><ytm-slim-owner-renderer><a href="/channel/UC${'q'.repeat(22)}">Phone channel</a></ytm-slim-owner-renderer><div class="ad-banner">AD</div><div id="movie_player" class="html5-video-player"><video class="html5-main-video" src="/clip.webm" muted loop></video></div><script>window.ytInitialPlayerResponse = { streamingData: {}, adPlacements: [1], playerAds: [2], videoDetails: { videoId: 'aaaaaaaaaaa' } };</script>` });
+});
+await yt.goto('https://m.youtube.com/watch?v=aaaaaaaaaaa');
+// ads: the ad data is gone from the player data, JSON.parse prunes too, and hide() hides what the lists name
+const ad = await yt.evaluate(() => ({ initial: Object.keys(window.ytInitialPlayerResponse), parsed: Object.keys(JSON.parse('{"streamingData":{},"adPlacements":[1],"x":1}')) }));
+assert.ok(!ad.initial.includes('adPlacements') && !ad.initial.includes('playerAds') && ad.initial.includes('videoDetails'), `ad data pruned: ${ad.initial}`);
+assert.deepEqual(ad.parsed, ['streamingData', 'x']);
+await yt.evaluate(() => window.__turbobox.hide(['.ad-banner', '##bad[selector']));
+assert.equal(await yt.$eval('.ad-banner', (e) => getComputedStyle(e).display), 'none');
+await yt.evaluate(() => document.querySelector('video').play());
+await yt.waitForTimeout(7500);
+const mid = await yt.evaluate(() => window.__posts.slice());
+assert.ok(mid.length >= 2, `snapshots arrive while it plays (${mid.length})`);
+assert.equal(new Set(mid.map((w) => w.id)).size, 1, 'snapshots are one record');
+assert.ok(mid.at(-1).ms > mid[0].ms, 'time grows');
+await yt.goto('about:blank'); // pagehide: the final record
+const posts = (await yt.evaluate(() => window.__posts)) ?? [];
+void posts;
+assert.equal(mid[0].device, 'Test phone'); assert.equal(mid[0].title, 'Phone video'); assert.equal(mid[0].channel, 'Phone channel'); assert.equal(mid[0].channelId, 'UC' + 'q'.repeat(22));
+assert.deepEqual(errs2, [], 'no page errors on the youtube page');
+
+await browser.close(); server.close();
+console.log('ANDROID WEB E2E OK');

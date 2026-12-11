@@ -1,0 +1,493 @@
+package app.turboviewer;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.net.Uri;
+import android.os.Bundle;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.webkit.CookieManager;
+import android.webkit.JavascriptInterface;
+import android.webkit.JsPromptResult;
+import android.webkit.JsResult;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.Toast;
+
+import androidx.webkit.WebViewAssetLoader;
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
+
+import org.json.JSONObject;
+import org.json.JSONTokener;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.Collections;
+
+/**
+ * TurboViewer for Android: YouTube in a WebView (the mobile site, signed in as usual), with the filter-list ad blocking from TurboBox and
+ * the same recorder script the browser extension uses, and the stats page (the extension's page, from the app's assets) one tap away.
+ *
+ * Two WebViews on purpose. YouTube's page must not be able to reach the history (it only gets {@code TVBridge.post}, which can add a
+ * watch), and the stats page loads only our own files and gets {@code TVNative}, which reads and writes the history.
+ * The history is in {@link NativeStore}; the web half is built by scripts/build.mjs into assets/web.
+ */
+public class MainActivity extends Activity {
+    private static final String HOME = "https://m.youtube.com/";
+    private static final String STATS_URL = "https://appassets.androidplatform.net/assets/web/stats.html";
+    private static final int REQ_FILE = 1, REQ_SAVE = 2;
+    private static final int ACCENT = 0xFFFF4FB8, DIM = 0xFF9A9AA8, BAR = 0xFF15151A;
+
+    private NativeStore store;
+    private WebView yt, stats;
+    private FrameLayout content, fullscreen;
+    private LinearLayout bar;
+    private Button tabVideo, tabStats, tabAds;
+    private View customView;
+    private WebChromeClient.CustomViewCallback customCallback;
+    private ValueCallback<Uri[]> fileCallback;
+    private String pendingSaveText;
+    private WebViewAssetLoader assets;
+    private volatile String currentUrl = "";
+    private long lastNotify;
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        store = new NativeStore(this);
+        AdBlock.ensure(getApplicationContext());
+        assets = new WebViewAssetLoader.Builder().addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this)).build();
+
+        yt = new WebView(this);
+        stats = new WebView(this);
+        content = new FrameLayout(this);
+        content.addView(yt, new FrameLayout.LayoutParams(-1, -1));
+        content.addView(stats, new FrameLayout.LayoutParams(-1, -1));
+
+        bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setBackgroundColor(BAR);
+        tabVideo = tab("Videos", v -> show(false));
+        tabStats = tab("Stats", v -> show(true));
+        tabAds = tab("", v -> {
+            AdBlock.setEnabled(this, !AdBlock.enabled(this));
+            label();
+            yt.reload();
+        });
+        bar.addView(tabVideo, new LinearLayout.LayoutParams(0, dp(52), 1));
+        bar.addView(tabStats, new LinearLayout.LayoutParams(0, dp(52), 1));
+        bar.addView(tabAds, new LinearLayout.LayoutParams(0, dp(52), 1));
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
+        root.addView(bar, new LinearLayout.LayoutParams(-1, -2));
+        fullscreen = new FrameLayout(this);
+        fullscreen.setBackgroundColor(0xFF000000);
+        fullscreen.setVisibility(View.GONE);
+        FrameLayout frame = new FrameLayout(this);
+        frame.addView(root, new FrameLayout.LayoutParams(-1, -1));
+        frame.addView(fullscreen, new FrameLayout.LayoutParams(-1, -1));
+        setContentView(frame);
+
+        setupYoutube();
+        setupStats();
+        label();
+        show(false);
+
+        Uri start = getIntent() == null ? null : getIntent().getData();
+        yt.loadUrl(start != null && Policy.allowedHost(start.getHost()) ? start.toString() : HOME);
+        stats.loadUrl(STATS_URL);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        Uri u = intent == null ? null : intent.getData();
+        if (u != null && Policy.allowedHost(u.getHost())) {
+            yt.loadUrl(u.toString());
+            show(false);
+        }
+    }
+
+    // ---------------------------------------------------------------- YouTube
+
+    private void setupYoutube() {
+        WebSettings s = yt.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setDatabaseEnabled(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setSupportMultipleWindows(false);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        // Google refuses to sign in inside an embedded WebView and recognises one by "; wv)" in the user agent; present as the browser it is.
+        s.setUserAgentString(Policy.browserUserAgent(s.getUserAgentString()));
+        CookieManager cm = CookieManager.getInstance();
+        cm.setAcceptCookie(true);
+        cm.setAcceptThirdPartyCookies(yt, true);
+        yt.addJavascriptInterface(new RecorderBridge(), "TVBridge");
+        installScripts();
+
+        yt.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                Uri u = r.getUrl();
+                String scheme = u.getScheme() == null ? "" : u.getScheme();
+                if (scheme.equals("http") || scheme.equals("https")) {
+                    if (Policy.allowedHost(u.getHost())) return false;
+                    openExternal(u.toString());
+                }
+                return true; // other apps' schemes (intent:, vnd.youtube:) are dropped, the page stays
+            }
+
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+                String accept = r.getRequestHeaders() == null ? null : r.getRequestHeaders().get("Accept");
+                if (AdBlock.enabled(MainActivity.this) && AdBlock.shouldBlock(r.getUrl().toString(), currentUrl, r.isForMainFrame(), accept)) {
+                    return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
+                }
+                return null;
+            }
+
+            @Override
+            public void onPageStarted(WebView v, String url, Bitmap icon) {
+                currentUrl = url == null ? "" : url;
+                if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) v.evaluateJavascript(pageScripts, null);
+            }
+
+            @Override
+            public void onPageFinished(WebView v, String url) {
+                String hide = AdBlock.enabled(MainActivity.this) ? AdBlock.hidingScript(url) : null;
+                if (hide != null) v.evaluateJavascript(hide, null);
+            }
+        });
+
+        yt.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onShowCustomView(View view, CustomViewCallback callback) {
+                if (customView != null) {
+                    callback.onCustomViewHidden();
+                    return;
+                }
+                customView = view;
+                customCallback = callback;
+                fullscreen.addView(view, new FrameLayout.LayoutParams(-1, -1));
+                fullscreen.setVisibility(View.VISIBLE);
+                getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                        | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+            }
+
+            @Override
+            public void onHideCustomView() {
+                if (customView == null) return;
+                fullscreen.removeView(customView);
+                fullscreen.setVisibility(View.GONE);
+                customView = null;
+                if (customCallback != null) customCallback.onCustomViewHidden();
+                customCallback = null;
+                getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+            }
+        });
+    }
+
+    private String pageScripts = "";
+
+    /** The scripts YouTube's page gets before its own: the ad-blocking half and the recorder, with the device name in front. */
+    private void installScripts() {
+        String device = "This phone";
+        try {
+            String m = store.getMeta("device");
+            if (!m.isEmpty()) {
+                Object v = new JSONTokener(m).nextValue();
+                if (v instanceof String && !((String) v).trim().isEmpty()) device = ((String) v).trim();
+            }
+        } catch (Exception e) {
+            // keep the default
+        }
+        pageScripts = "window.__TV_DEVICE=" + JSONObject.quote(device) + ";\n" + asset("web/adblock.js") + "\n" + asset("web/content-android.js");
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            WebViewCompat.addDocumentStartJavaScript(yt, pageScripts, Collections.singleton("https://*.youtube.com"));
+        }
+    }
+
+    /** What YouTube's page may call: add one watch record. It cannot read the history. */
+    private final class RecorderBridge {
+        @JavascriptInterface
+        public void post(String json) {
+            if (json == null || !store.putOne(json)) return;
+            long now = System.currentTimeMillis();
+            if (now - lastNotify < 2000) return;
+            lastNotify = now;
+            runOnUiThread(MainActivity.this::tellStats);
+        }
+    }
+
+    // ---------------------------------------------------------------- Stats
+
+    private void setupStats() {
+        WebSettings s = stats.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        stats.setBackgroundColor(0xFF0B0B0E);
+        stats.addJavascriptInterface(new StatsBridge(), "TVNative");
+
+        stats.setWebViewClient(new WebViewClient() {
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+                return assets.shouldInterceptRequest(r.getUrl());
+            }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                Uri u = r.getUrl();
+                if ("appassets.androidplatform.net".equals(u.getHost())) return false;
+                String host = u.getHost();
+                if (Policy.allowedHost(host) && (host.equals("youtu.be") || host.equals("youtube.com") || host.endsWith(".youtube.com"))) {
+                    yt.loadUrl(u.toString()); // a video in the history opens in the Videos tab
+                    show(false);
+                } else if ("https".equals(u.getScheme()) || "http".equals(u.getScheme())) {
+                    openExternal(u.toString());
+                }
+                return true;
+            }
+        });
+
+        stats.setWebChromeClient(new WebChromeClient() {
+            // A WebView draws no JavaScript dialogs unless the app does: without these, every confirm() would answer "no".
+            @Override
+            public boolean onJsAlert(WebView v, String url, String message, JsResult r) {
+                new AlertDialog.Builder(MainActivity.this).setMessage(message).setPositiveButton("OK", (d, w) -> r.confirm()).setOnCancelListener(d -> r.confirm()).show();
+                return true;
+            }
+
+            @Override
+            public boolean onJsConfirm(WebView v, String url, String message, JsResult r) {
+                new AlertDialog.Builder(MainActivity.this).setMessage(message)
+                        .setPositiveButton("OK", (d, w) -> r.confirm()).setNegativeButton("Cancel", (d, w) -> r.cancel())
+                        .setOnCancelListener(d -> r.cancel()).show();
+                return true;
+            }
+
+            @Override
+            public boolean onJsPrompt(WebView v, String url, String message, String def, JsPromptResult r) {
+                EditText input = new EditText(MainActivity.this);
+                input.setText(def);
+                new AlertDialog.Builder(MainActivity.this).setMessage(message).setView(input)
+                        .setPositiveButton("OK", (d, w) -> r.confirm(input.getText().toString())).setNegativeButton("Cancel", (d, w) -> r.cancel())
+                        .setOnCancelListener(d -> r.cancel()).show();
+                return true;
+            }
+
+            @Override
+            public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> callback, FileChooserParams params) {
+                if (fileCallback != null) fileCallback.onReceiveValue(null);
+                fileCallback = callback;
+                try {
+                    startActivityForResult(params.createIntent(), REQ_FILE);
+                } catch (ActivityNotFoundException e) {
+                    fileCallback = null;
+                    return false;
+                }
+                return true;
+            }
+        });
+    }
+
+    /** What the stats page may call. It is only ever given our own files (the page cannot navigate anywhere else with this object). */
+    private final class StatsBridge {
+        @JavascriptInterface
+        public String getWatches() {
+            return store.allJson();
+        }
+
+        @JavascriptInterface
+        public void putWatches(String json) {
+            store.putAll(json);
+        }
+
+        @JavascriptInterface
+        public void removeWatches(String idsJson) {
+            store.remove(idsJson);
+        }
+
+        @JavascriptInterface
+        public void clearWatches() {
+            store.clear();
+        }
+
+        @JavascriptInterface
+        public String getMeta(String key) {
+            return store.getMeta(key);
+        }
+
+        @JavascriptInterface
+        public void setMeta(String key, String json) {
+            store.setMeta(key, json);
+        }
+
+        @JavascriptInterface
+        public String version() {
+            return BuildConfig.VERSION_NAME;
+        }
+
+        @JavascriptInterface
+        public void openUrl(String url) {
+            runOnUiThread(() -> openExternal(url));
+        }
+
+        /** The page cannot save a file by itself in a WebView: the app asks Android where to put it. */
+        @JavascriptInterface
+        public void saveText(String name, String text) {
+            runOnUiThread(() -> {
+                pendingSaveText = text;
+                Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json").putExtra(Intent.EXTRA_TITLE, name);
+                try {
+                    startActivityForResult(i, REQ_SAVE);
+                } catch (ActivityNotFoundException e) {
+                    pendingSaveText = null;
+                    Toast.makeText(MainActivity.this, "No app can save files here.", Toast.LENGTH_LONG).show();
+                }
+            });
+        }
+
+        /** Downloads the newest release's .apk and hands it to Android's installer (which asks the person). The address is not trusted: the updater reads the release list itself. */
+        @JavascriptInterface
+        public void installUpdate(String ignoredUrl) {
+            runOnUiThread(() -> {
+                AppUpdater.setListener(st -> {
+                    if (st.status.equals("ready")) {
+                        AppUpdater.setListener(null);
+                        AppUpdater.install(MainActivity.this);
+                    } else if (st.status.equals("error")) {
+                        AppUpdater.setListener(null);
+                        Toast.makeText(MainActivity.this, "Update failed: " + st.message, Toast.LENGTH_LONG).show();
+                    } else if (st.status.equals("none")) {
+                        AppUpdater.setListener(null);
+                        Toast.makeText(MainActivity.this, st.message == null ? "You have the latest version." : st.message, Toast.LENGTH_LONG).show();
+                    }
+                });
+                AppUpdater.check(MainActivity.this);
+            });
+        }
+    }
+
+    // ---------------------------------------------------------------- results, back, helpers
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request == REQ_FILE) {
+            if (fileCallback != null) fileCallback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data));
+            fileCallback = null;
+        } else if (request == REQ_SAVE) {
+            String text = pendingSaveText;
+            pendingSaveText = null;
+            if (result != RESULT_OK || data == null || data.getData() == null || text == null) return;
+            try (OutputStream out = getContentResolver().openOutputStream(data.getData())) {
+                if (out == null) throw new IllegalStateException("no output stream");
+                out.write(text.getBytes(StandardCharsets.UTF_8));
+                Toast.makeText(this, "Saved.", Toast.LENGTH_SHORT).show();
+            } catch (Exception e) {
+                Toast.makeText(this, "Could not save the file.", Toast.LENGTH_LONG).show();
+            }
+        }
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (customView != null) {
+            if (customCallback != null) customCallback.onCustomViewHidden();
+            fullscreen.removeView(customView);
+            fullscreen.setVisibility(View.GONE);
+            customView = null;
+            customCallback = null;
+            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+        } else if (stats.getVisibility() == View.VISIBLE) {
+            show(false);
+        } else if (yt.canGoBack()) {
+            yt.goBack();
+        } else {
+            super.onBackPressed();
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        yt.destroy();
+        stats.destroy();
+        super.onDestroy();
+    }
+
+    private void show(boolean showStats) {
+        stats.setVisibility(showStats ? View.VISIBLE : View.GONE);
+        yt.setVisibility(showStats ? View.GONE : View.VISIBLE);
+        tabVideo.setTextColor(showStats ? DIM : ACCENT);
+        tabStats.setTextColor(showStats ? ACCENT : DIM);
+        if (showStats) tellStats();
+    }
+
+    private void tellStats() {
+        stats.evaluateJavascript("window.__tvChanged&&window.__tvChanged()", null);
+    }
+
+    private void label() {
+        tabAds.setText(AdBlock.enabled(this) ? "Ads: blocked" : "Ads: shown");
+        tabAds.setTextColor(DIM);
+    }
+
+    private Button tab(String text, View.OnClickListener l) {
+        Button t = new Button(this);
+        t.setText(text);
+        t.setAllCaps(false);
+        t.setTextSize(15);
+        t.setBackgroundColor(0);
+        t.setGravity(Gravity.CENTER);
+        t.setOnClickListener(l);
+        return t;
+    }
+
+    private int dp(int v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+
+    private String asset(String name) {
+        try (InputStream in = getAssets().open(name)) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[16 * 1024];
+            for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+            return out.toString("UTF-8");
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private void openExternal(String url) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, "No app can open this link.", Toast.LENGTH_SHORT).show();
+        }
+    }
+}

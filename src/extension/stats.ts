@@ -7,7 +7,7 @@ import { dropTakeoutTwins, parseTakeout } from '../core/takeout.ts';
 import { makeBackup, mergeImports, mergeWatches, parseBackup, seal, unseal, type Sealed } from '../core/backup.ts';
 import { groupImports, importIdFor, removeImport, upsertImport, visibleWatches, type ImportInfo } from '../core/imports.ts';
 import { allWatches, clearWatches, getMeta, putWatches, removeWatches, setMeta } from './db.ts';
-import { autoCheckOn, canUpdateInPlace, checkNow, currentVersion, installUpdate, isUpdate, lastState, pickFolder, storedFolderName, type UpdateState } from './updater.ts';
+import { autoCheckOn, canUpdateInPlace, checkNow, currentVersion, installUpdate, isUpdate, lastState, nativeApp, pickFolder, storedFolderName, type UpdateState } from './updater.ts';
 import { calendar, clockChart, esc, hourChart, series, split, weekdayChart } from './charts.ts';
 
 type Tab = 'overview' | 'top' | 'activity' | 'insights' | 'history' | 'data';
@@ -66,7 +66,10 @@ const isFirefox = () => /Firefox\//.test(navigator.userAgent);
 function updatesCard(): string {
   const u = state.update, newer = isUpdate(u), inPlace = canUpdateInPlace();
   const head = newer ? `<p><b>Version ${esc(u.latest.version)}</b> is available. You have ${esc(currentVersion())}.</p>${u.latest.notes ? `<p class="muted">${esc(u.latest.notes.slice(0, 400))}</p>` : ''}` : `<p>You have the latest version (${esc(currentVersion())}).${u?.checkedAt ? ` <span class="muted">Checked ${new Date(u.checkedAt).toLocaleString()}.</span>` : ''}</p>${u?.error ? `<p class="muted">The last check failed: ${esc(u.error)}</p>` : ''}`;
-  const how = !newer ? '' : inPlace
+  const app = nativeApp();
+  const how = !newer ? '' : app
+    ? (u.latest.apkUrl ? `<div class="form"><button class="btn btn-accent" id="updApk"${state.updateBusy ? ' disabled' : ''}>Download and install ${esc(u.latest.version)}</button></div><p class="muted">The app downloads the update from GitHub; Android then asks you to confirm the install. The first time it may ask to allow installs from TurboViewer.</p>` : `<p class="muted">This release has no Android app file yet.</p>`)
+    : inPlace
     ? `<div class="form"><button class="btn" id="updPick">${state.folder ? `Folder: ${esc(state.folder)} (change)` : 'Choose the extension folder'}</button><button class="btn btn-accent" id="updInstall"${state.folder && !state.updateBusy ? '' : ' disabled'}>Install ${esc(u.latest.version)}</button></div><p class="muted">Pick the folder you loaded as the unpacked extension once; the update is downloaded from GitHub, checked, written into that folder, and the extension reloads itself.</p>`
     : isFirefox() ? `<p class="muted">Firefox updates this extension by itself when it was installed from the signed .xpi from the releases page (it checks about once a day). To update right now: Firefox menu → Add-ons → TurboViewer → ⋯ → Check for updates.</p><div class="form"><a class="btn" style="text-decoration:none" href="${esc(u.latest.page)}" target="_blank" rel="noreferrer noopener">Open the release page</a></div>`
     : `<div class="form"><a class="btn btn-accent" style="text-decoration:none" href="${esc(u.latest.zipUrl ?? u.latest.page)}" target="_blank" rel="noreferrer noopener">Download ${esc(u.latest.version)}</a></div><p class="muted">This browser cannot write to the extension folder. A signed Firefox install updates itself; otherwise download the zip and replace the files.</p>`;
@@ -206,7 +209,10 @@ let queue: Promise<unknown> = Promise.resolve();
 const serial = <T>(fn: () => Promise<T>): Promise<T> => { const p = queue.then(fn, fn); queue = p.catch(() => undefined); return p; };
 
 const notice = (kind: 'ok' | 'bad', text: string) => { state.notice = { kind, text }; render(); };
-const download = (name: string, obj: unknown) => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(obj)], { type: 'application/json' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
+const download = (name: string, obj: unknown) => {
+  const app = (globalThis as unknown as { TVNative?: { saveText?: (n: string, t: string) => void } }).TVNative;
+  if (app?.saveText) { app.saveText(name, JSON.stringify(obj)); return; } // a WebView cannot save a blob: the app opens its own save dialog
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(obj)], { type: 'application/json' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
 
 const importTakeout = (files: FileList) => serial(async () => {
   const lines: string[] = [];
@@ -244,7 +250,7 @@ const restore = (file: File) => serial(async () => {
 
 function wire(): void {
   document.addEventListener('click', async (e) => {
-    const t = (e.target as HTMLElement).closest<HTMLElement>('#updCheck,#updPick,#updInstall,[data-tab],[data-go],[data-kind],[data-by],[data-metric],[data-del],[data-imp-hide],[data-imp-del],#more,#export,#exportEnc,#wipe,#clear');
+    const t = (e.target as HTMLElement).closest<HTMLElement>('#updCheck,#updApk,#updPick,#updInstall,[data-tab],[data-go],[data-kind],[data-by],[data-metric],[data-del],[data-imp-hide],[data-imp-del],#more,#export,#exportEnc,#wipe,#clear');
     if (!t) return;
     const d = t.dataset;
     if (d.tab || d.go) { state.tab = (d.tab ?? d.go) as Tab; state.notice = null; render(); $('view').focus({ preventScroll: true }); }
@@ -259,6 +265,7 @@ function wire(): void {
       }
     }
     else if (t.id === 'updCheck') { state.updateBusy = true; state.updateMsg = 'Checking…'; render(); state.update = await checkNow(); state.updateBusy = false; state.updateMsg = state.update.error ? '' : isUpdate(state.update) ? '' : 'You are up to date.'; render(); }
+    else if (t.id === 'updApk' && isUpdate(state.update) && state.update.latest.apkUrl) { state.updateMsg = 'Downloading… Android will ask you to confirm the install when it is ready.'; render(); nativeApp()!.installUpdate(state.update.latest.apkUrl); }
     else if (t.id === 'updPick') { try { await pickFolder(); state.folder = await storedFolderName(); state.updateMsg = ''; } catch (err) { if ((err as Error).name !== 'AbortError') state.updateMsg = (err as Error).message; } render(); }
     else if (t.id === 'updInstall' && isUpdate(state.update)) {
       state.updateBusy = true; render();
@@ -324,6 +331,8 @@ function wire(): void {
     state.all = dropTakeoutTwins(await allWatches()); last = Date.now(); pending = false;
     if (!(document.activeElement instanceof HTMLInputElement && document.activeElement.type === 'text')) render();
   };
+  // the Android app calls this when it stored a watch and when the stats view is shown (there is no BroadcastChannel between its two WebViews)
+  (window as unknown as { __tvChanged?: () => void }).__tvChanged = () => { void live(); };
   try { new BroadcastChannel('turboviewer').onmessage = () => { void live(); }; } catch { /* the page then refreshes when shown again */ }
   // the "watching now" banner has to go away by itself
   setInterval(() => { if (document.querySelector('.live') && state.tab !== 'data') void live(); }, 5000);

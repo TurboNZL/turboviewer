@@ -4,7 +4,7 @@ import { readZip, type ZipEntry } from './zip.ts';
 export const REPO = 'TurboNZL/turboviewer';
 export const RELEASES_API = `https://api.github.com/repos/${REPO}/releases/latest`;
 
-export interface Release { version: string; zipUrl: string | null; notes: string; page: string; publishedAt: string | null }
+export interface Release { version: string; zipUrl: string | null; apkUrl: string | null; notes: string; page: string; publishedAt: string | null }
 
 export const parseVersion = (v: string): number[] | null => (/^v?\d+(\.\d+){0,3}$/.test(v.trim()) ? v.trim().replace(/^v/, '').split('.').map(Number) : null);
 
@@ -22,7 +22,8 @@ export function parseRelease(json: unknown): Release | null {
   if (!r || typeof r.tag_name !== 'string' || r.draft || r.prerelease || !parseVersion(r.tag_name)) return null;
   const version = r.tag_name.replace(/^v/, '');
   const zip = (r.assets ?? []).find((a) => a.name === `turboviewer-${version}-extension.zip` && typeof a.browser_download_url === 'string' && a.browser_download_url.startsWith('https://github.com/'));
-  return { version, zipUrl: zip?.browser_download_url ?? null, notes: (r.body ?? '').slice(0, 2000), page: r.html_url ?? `https://github.com/${REPO}/releases`, publishedAt: r.published_at ?? null };
+  const apk = (r.assets ?? []).find((a) => a.name === `turboviewer-${version}-android.apk` && typeof a.browser_download_url === 'string' && a.browser_download_url.startsWith('https://github.com/'));
+  return { version, zipUrl: zip?.browser_download_url ?? null, apkUrl: apk?.browser_download_url ?? null, notes: (r.body ?? '').slice(0, 2000), page: r.html_url ?? `https://github.com/${REPO}/releases`, publishedAt: r.published_at ?? null };
 }
 
 export interface PlannedUpdate { files: ZipEntry[]; version: string }

@@ -8,6 +8,18 @@ const version = process.env.TV_VERSION ?? pkg.version;
 const common = { bundle: true, minify: false, target: 'es2022', sourcemap: false, legalComments: 'none', logLevel: 'warning' };
 rmSync('dist', { recursive: true, force: true });
 
+// The Android app's web part: the stats page (same bundle, the app gives it `TVNative`), the recorder for YouTube's WebView, and the ad-blocking script.
+{
+  const out = 'dist/android-assets/web';
+  mkdirSync(out, { recursive: true });
+  await build({ ...common, entryPoints: { stats: 'src/extension/stats.ts' }, outdir: out, format: 'iife' });
+  await build({ ...common, entryPoints: { 'content-android': 'src/extension/content-android.ts' }, outdir: out, format: 'iife' });
+  cpSync('src/extension/stats.html', `${out}/stats.html`);
+  writeFileSync(`${out}/stats.css`, `${readFileSync('node_modules/turbothemes/dist/base.css', 'utf8')}\n${readFileSync('src/extension/stats.css', 'utf8')}`);
+  cpSync('extension/icons', `${out}/icons`, { recursive: true });
+  cpSync('android/app/src/main/assets/adblock.js', `${out}/adblock.js`);
+}
+
 /** The two browsers differ only in the manifest: Chrome wants a service worker and ignores Firefox's keys; Firefox wants background scripts (no service workers), its own id, and says it collects no data. */
 function manifestFor(target) {
   const selfHosted = target === 'firefox-selfhosted';

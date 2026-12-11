@@ -4,7 +4,10 @@ import { getMeta, setMeta } from './db.ts';
 type Api = { runtime: { getManifest: () => { version: string }; reload: () => void }; action?: { setBadgeText: (o: { text: string }) => void; setBadgeBackgroundColor?: (o: { color: string }) => void } };
 const api = ((globalThis as unknown as { browser?: Api }).browser ?? (globalThis as unknown as { chrome: Api }).chrome);
 
-export const currentVersion = () => api.runtime.getManifest().version;
+/** In the Android app the page has no extension API: the app says its own version and installs its own updates. */
+interface NativeApp { version(): string; installUpdate(apkUrl: string): void; openUrl(url: string): void }
+export const nativeApp = (): NativeApp | null => (globalThis as unknown as { TVNative?: NativeApp }).TVNative ?? null;
+export const currentVersion = () => nativeApp()?.version() ?? api.runtime.getManifest().version;
 
 export interface UpdateState { checkedAt: number; latest: Release | null; error?: string }
 
@@ -24,7 +27,7 @@ export async function checkNow(): Promise<UpdateState> {
 export const isUpdate = (s: UpdateState | null | undefined): s is UpdateState & { latest: Release } => !!s?.latest && isNewer(s.latest.version, currentVersion());
 
 export function setBadge(s: UpdateState | null): void {
-  try { api.action?.setBadgeText({ text: isUpdate(s) ? '↑' : '' }); api.action?.setBadgeBackgroundColor?.({ color: '#d6258f' }); } catch { /* no badge in this browser */ }
+  try { api?.action?.setBadgeText({ text: isUpdate(s) ? '↑' : '' }); api?.action?.setBadgeBackgroundColor?.({ color: '#d6258f' }); } catch { /* no badge in this browser */ }
 }
 
 export const autoCheckOn = () => getMeta('autoUpdate', true);
