@@ -11,6 +11,7 @@ await build({ ...common, entryPoints: { background: 'src/extension/background.ts
 await build({ ...common, entryPoints: { content: 'src/extension/content.ts' }, outdir: out, format: 'iife' });
 cpSync('src/extension/stats.html', `${out}/stats.html`);
 cpSync('src/extension/stats.css', `${out}/stats.css`);
+cpSync('extension/rules.json', `${out}/rules.json`);
 cpSync('extension/icons', `${out}/icons`, { recursive: true });
 const manifest = JSON.parse(readFileSync('extension/manifest.json', 'utf8'));
 const pkg = JSON.parse(readFileSync('package.json', 'utf8'));

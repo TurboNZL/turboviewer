@@ -37,6 +37,16 @@ await ctx.route('https://www.youtube.com/**', (route) => {
   return route.fulfill({ status: 200, contentType: 'text/html', body: page_html(v, v === 'aaaaaaaaaaa' ? 'First fake video' : 'Second fake video') });
 });
 
+// 0. typing turboviewer.com (with the extension installed) opens the client: the redirect happens in the browser, before any network
+for (const [url, tab] of [['https://turboviewer.com/', 'overview'], ['https://www.turboviewer.com/history', 'history'], ['http://turboviewer.com/data', 'data']]) {
+  const t = await ctx.newPage();
+  await t.goto(url).catch(() => {});
+  await t.waitForURL(new RegExp(`^chrome-extension://${extId}/stats\\.html\\?tab=${tab}$`), { timeout: 8000 });
+  await t.waitForSelector('#tabs [aria-selected="true"]');
+  assert.equal(await t.getAttribute('#tabs [aria-selected="true"]', 'data-tab'), tab, `${url} opens the ${tab} tab`);
+  await t.close();
+}
+
 // 1. watch video A for ~6 s, pause 3 s (must not count), then SPA-navigate to video B for ~4 s, then leave
 const page = await ctx.newPage();
 const errors = []; page.on('pageerror', (e) => errors.push(e.message));

@@ -3,12 +3,75 @@
   "name": "TurboViewer",
   "description": "Your YouTube history and stats, kept on this device. No account, no server, no tracking.",
   "version": "0.1.0",
-  "icons": { "16": "icons/icon-16.png", "32": "icons/icon-32.png", "48": "icons/icon-48.png", "128": "icons/icon-128.png" },
-  "action": { "default_title": "Open TurboViewer", "default_icon": { "16": "icons/icon-16.png", "32": "icons/icon-32.png" } },
-  "background": { "service_worker": "background.js", "scripts": ["background.js"] },
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "action": {
+    "default_title": "Open TurboViewer",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js",
+    "scripts": [
+      "background.js"
+    ]
+  },
   "content_scripts": [
-    { "matches": ["https://www.youtube.com/*", "https://m.youtube.com/*", "https://music.youtube.com/*"], "js": ["content.js"], "run_at": "document_idle" }
+    {
+      "matches": [
+        "https://www.youtube.com/*",
+        "https://m.youtube.com/*",
+        "https://music.youtube.com/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
   ],
-  "content_security_policy": { "extension_pages": "script-src 'self'; object-src 'self'; img-src 'self' https://i.ytimg.com data:" },
-  "browser_specific_settings": { "gecko": { "id": "turboviewer@turbonzl.invalid", "strict_min_version": "121.0" } }
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'; img-src 'self' https://i.ytimg.com data:"
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "turboviewer@turbonzl.invalid",
+      "strict_min_version": "121.0"
+    }
+  },
+  "permissions": [
+    "declarativeNetRequest"
+  ],
+  "host_permissions": [
+    "*://turboviewer.com/*",
+    "*://www.turboviewer.com/*"
+  ],
+  "declarative_net_request": {
+    "rule_resources": [
+      {
+        "id": "turboviewer_com",
+        "enabled": true,
+        "path": "rules.json"
+      }
+    ]
+  },
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "stats.html",
+        "stats.js",
+        "stats.css",
+        "icons/*"
+      ],
+      "matches": [
+        "*://turboviewer.com/*",
+        "*://www.turboviewer.com/*"
+      ]
+    }
+  ]
 }
