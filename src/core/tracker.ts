@@ -25,6 +25,8 @@ export class PlayTracker {
   private ms = 0;
   private reached = 0;
   private any = false;
+  /** when the first second of this watch played: its id comes from this, so progress snapshots and the final record are one record */
+  private startedAt: number | null = null;
   private ad = false;
   private readonly minMs: number;
   private readonly o: TrackerOptions;
@@ -34,7 +36,7 @@ export class PlayTracker {
   /** A video is now in the player. Finishes the previous watch if it was another video. */
   load(info: VideoInfo): void {
     if (this.info && this.info.videoId !== info.videoId) this.finish();
-    if (!this.info) { this.info = { ...info }; this.last = null; this.ms = 0; this.reached = 0; this.any = false; }
+    if (!this.info) { this.info = { ...info }; this.last = null; this.ms = 0; this.reached = 0; this.any = false; this.startedAt = null; }
     else this.update(info);
   }
 
@@ -56,10 +58,10 @@ export class PlayTracker {
   }
 
   playing(pos: number): void {
-    if (!this.info && this.last) { this.info = { ...this.last }; this.ms = 0; this.reached = 0; this.any = false; }
+    if (!this.info && this.last) { this.info = { ...this.last }; this.ms = 0; this.reached = 0; this.any = false; this.startedAt = null; }
     if (!this.info) return;
     this.note(pos);
-    if (this.playingSince === null && !this.ad) { this.playingSince = this.o.now(); this.any = true; }
+    if (this.playingSince === null && !this.ad) { this.playingSince = this.o.now(); this.any = true; if (this.startedAt === null) this.startedAt = this.playingSince; }
   }
 
   paused(pos: number): void { this.note(pos); this.stop(pos); }
@@ -78,18 +80,31 @@ export class PlayTracker {
     this.note(pos);
   }
 
+  /**
+   * The watch so far, or null when there is nothing worth recording yet. Called on a timer while a video plays, so a watch shows up in the
+   * stats within seconds instead of after the video is closed; the record has the same id as the final one, so each snapshot replaces the last.
+   */
+  snapshot(): Watch | null {
+    if (!this.info || !this.any) return null;
+    const now = this.o.now(), ms = this.ms + (this.playingSince !== null ? Math.max(0, now - this.playingSince) : 0);
+    return ms < this.minMs ? null : this.build(this.info, now, ms);
+  }
+
+  private build(i: VideoInfo, end: number, ms: number): Watch {
+    return {
+      id: `ex-${this.startedAt ?? end}-${i.videoId}-${this.o.device ?? 'dev'}`, ts: end, ms: Math.round(ms), exact: true, videoId: i.videoId,
+      title: i.title || i.videoId, channel: i.channel || 'Unknown channel', channelId: i.channelId, kind: i.kind, length: i.length,
+      reached: this.reached > 0 ? Math.round(this.reached) : null, source: 'extension', device: this.o.device,
+    };
+  }
+
   private finish(): void {
     if (!this.info) return;
     this.stop(this.reached);
     const i = this.info, end = this.o.now();
     this.info = null; this.last = i;
-    if (!this.any || this.ms < this.minMs) { this.ms = 0; this.reached = 0; this.any = false; return; }
-    const w: Watch = {
-      id: `ex-${end}-${i.videoId}-${this.o.device ?? 'dev'}`, ts: end, ms: Math.round(this.ms), exact: true, videoId: i.videoId,
-      title: i.title || i.videoId, channel: i.channel || 'Unknown channel', channelId: i.channelId, kind: i.kind, length: i.length,
-      reached: this.reached > 0 ? Math.round(this.reached) : null, source: 'extension', device: this.o.device,
-    };
-    this.ms = 0; this.reached = 0; this.any = false;
-    this.o.onWatch(w);
+    const keep = this.any && this.ms >= this.minMs, w = keep ? this.build(i, end, this.ms) : null;
+    this.ms = 0; this.reached = 0; this.any = false; this.startedAt = null;
+    if (w) this.o.onWatch(w);
   }
 }

@@ -55,3 +55,4 @@ a { color: inherit; text-decoration: none; } a:hover { color: var(--accent); }
 label.check { display: flex; gap: 8px; align-items: center; }
 .foot { text-align: center; color: var(--muted); font-size: 12px; padding: 20px; }
 @media (max-width: 640px) { main, .filters, .top { padding-left: 12px; padding-right: 12px; } .tile b { font-size: 20px; } }
+.notice.live b { color: var(--good); }

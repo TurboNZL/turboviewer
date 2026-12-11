@@ -67,7 +67,14 @@ export function start(doc: Document, send: (w: Watch) => void, device: string | 
   };
   const types = ['playing', 'pause', 'waiting', 'ended', 'timeupdate', 'seeked'];
   for (const t of types) doc.addEventListener(t, onEvent, true);
-  const timer = win.setInterval(sync, 1000);
+  // Every second: reconcile with the page. Every 3rd second: send the watch so far, so it appears in the stats while the video is still playing.
+  let ticks = 0, lastSent = '';
+  const timer = win.setInterval(() => {
+    sync();
+    if (++ticks % 3 !== 0) return;
+    const w = tracker.snapshot();
+    if (w && `${w.id}:${w.ms}` !== lastSent) { lastSent = `${w.id}:${w.ms}`; send(w); }
+  }, 1000);
   const bye = () => tracker.leave();
   win.addEventListener('pagehide', bye);
   win.addEventListener('beforeunload', bye);

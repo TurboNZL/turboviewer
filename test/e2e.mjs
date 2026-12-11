@@ -43,6 +43,15 @@ const errors = []; page.on('pageerror', (e) => errors.push(e.message));
 await page.goto('https://www.youtube.com/watch?v=aaaaaaaaaaa');
 await page.evaluate(() => document.querySelector('video').play());
 await page.waitForTimeout(6000);
+// LIVE: the watch must already be in the stats while the video is still open and playing (it used to appear only after leaving the page)
+const live = await ctx.newPage();
+await live.goto(`chrome-extension://${extId}/stats.html?tab=history`);
+await live.waitForSelector('#minMs'); await live.selectOption('#minMs', '0');
+await live.waitForSelector('.row', { timeout: 8000 });
+assert.match(await live.textContent('main'), /First fake video/, 'watch visible while still playing');
+assert.match(await live.textContent('.live'), /Watching now/, 'live banner shown');
+await live.close();
+await page.bringToFront();
 await page.evaluate(() => document.querySelector('video').pause());
 await page.waitForTimeout(3000);
 await page.evaluate(() => { history.pushState({}, '', '/watch?v=bbbbbbbbbbb'); document.querySelector('h1').textContent = 'Second fake video'; });

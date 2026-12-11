@@ -8,7 +8,7 @@ const api = ((globalThis as unknown as { browser?: Api }).browser ?? (globalThis
 api.runtime.onMessage.addListener((m, _sender, send) => {
   const msg = m as { type?: string; watch?: Watch };
   if (msg?.type === 'watch' && msg.watch) {
-    putWatches([msg.watch]).then(() => send({ ok: true }), (e) => send({ ok: false, error: String(e) }));
+    putWatches([msg.watch]).then(() => { try { new BroadcastChannel('turboviewer').postMessage('changed'); } catch { /* no BroadcastChannel: the page refreshes when shown */ } send({ ok: true }); }, (e) => send({ ok: false, error: String(e) }));
     return true; // answer asynchronously
   }
   if (msg?.type === 'device') { getMeta('device', 'This browser').then((d) => send({ device: d })); return true; }

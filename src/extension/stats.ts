@@ -48,6 +48,13 @@ function empty(): string {
   return `<div class="empty"><h2>No history yet</h2><p class="muted">Watch something on YouTube with this extension on, and it appears here. To bring in your past,<br>import your Google Takeout watch history.</p><p><button class="btn primary" data-go="data">Import history</button></p></div>`;
 }
 
+/** "Watching now": the newest measured watch was updated in the last 15 seconds. */
+function nowWatching(now: number): string {
+  const w = [...state.all].reverse().find((x) => x.exact);
+  if (!w || now - w.ts > 15_000) return '';
+  return `<div class="notice ok live" role="status"><b>● Watching now</b> · ${esc(w.title)} <span class="muted">· ${esc(w.channel)} · ${formatDuration(w.ms)} so far</span></div>`;
+}
+
 // ---------- tabs ----------
 /** Charts show time when every watch is measured, and watches when some came from Takeout (it has no durations, so those years would look empty). */
 const metricFor = (s: Stats): 'ms' | 'plays' => (state.metric !== 'auto' ? (state.metric === 'ms' && s.ms === 0 ? 'plays' : state.metric) : s.ms > 0 && s.estimatedPlays === 0 ? 'ms' : 'plays');
@@ -57,7 +64,7 @@ function overview(s: Stats, now: number): string {
   const range = filterRange(state.filter, now);
   const by = metricFor(s), ts = timeSeries(s, range, now, by);
   const k = s.kinds, total = k.video.plays + k.short.plays + k.live.plays;
-  return `${tiles(s)}
+  return `${nowWatching(now)}${tiles(s)}
   <h2>${by === 'ms' ? 'Time watched' : 'Watches'} over time</h2>${metricToggle(by, s)}<div class="card">${series(ts.points, by)}</div>
   <div class="two">
     <div><h2>Top channels</h2><div class="card">${topRows(s.topChannels, 'channels', 'plays', 5)}</div></div>
@@ -100,7 +107,7 @@ function history(now: number): string {
   const rows = filterWatches(state.all, state.filter, now).sort((a, b) => b.ts - a.ts);
   const shown = rows.slice(0, state.historyLimit);
   if (!rows.length) return '<p class="muted">No watches match.</p>';
-  return `<p class="muted">${rows.length} watches</p><div class="card"><ul class="list">${shown.map((w) => {
+  return `${nowWatching(now)}<p class="muted">${rows.length} watches</p><div class="card"><ul class="list">${shown.map((w) => {
     const c = completion(w);
     const pic = state.thumbs ? `<img class="thumb" loading="lazy" referrerpolicy="no-referrer" src="${thumbUrl(w.videoId)}" alt="">` : `<span class="avatar">${initial(w.channel)}</span>`;
     return `<li class="row">${pic}<div class="grow"><div class="t"><a href="${esc(watchUrl(w))}" target="_blank" rel="noreferrer noopener">${esc(w.title)}</a>${w.kind !== 'video' ? `<span class="badge">${w.kind}</span>` : ''}${w.exact ? '' : '<span class="badge" title="From a Takeout import: no watch time">imported</span>'}</div><div class="s">${esc(w.channel)} · ${new Date(w.ts).toLocaleString()}</div></div><div class="num">${w.exact ? `<b>${formatDuration(w.ms)}</b>${c !== null ? `<div class="bar"><i style="width:${Math.round(c * 100)}%"></i></div>` : ''}` : ''}</div><button class="btn" data-del="${esc(w.id)}" title="Delete this watch" aria-label="Delete this watch">✕</button></li>`;
@@ -240,6 +247,19 @@ function wire(): void {
   if (q && TABS.some(([id]) => id === q)) state.tab = q;
   render();
   // the extension may record while this page is open: pick up new watches when the tab is shown again
+  // live: the background tells every open stats page when it stored something; refresh at most every 3 seconds, and not while a text box has focus
+  let pending = false, last = 0;
+  const live = async () => {
+    if (pending || document.visibilityState !== 'visible' || state.tab === 'data') return;
+    pending = true;
+    const wait = Math.max(0, 3000 - (Date.now() - last));
+    await new Promise((r) => setTimeout(r, wait));
+    state.all = dropTakeoutTwins(await allWatches()); last = Date.now(); pending = false;
+    if (!(document.activeElement instanceof HTMLInputElement && document.activeElement.type === 'text')) render();
+  };
+  try { new BroadcastChannel('turboviewer').onmessage = () => { void live(); }; } catch { /* the page then refreshes when shown again */ }
+  // the "watching now" banner has to go away by itself
+  setInterval(() => { if (document.querySelector('.live') && state.tab !== 'data') void live(); }, 5000);
   document.addEventListener('visibilitychange', async () => { if (document.visibilityState === 'visible') { state.all = dropTakeoutTwins(await allWatches()); render(); } });
   void DAY;
 })();

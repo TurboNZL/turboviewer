@@ -56,6 +56,24 @@ describe('PlayTracker', () => {
     expect(out[0].channel).toBe('Late channel');
   });
 
+  it('sends progress snapshots with the same id as the final watch, so a watch shows up while it plays', () => {
+    const { tr, out, adv } = rig();
+    tr.load(info('aaaaaaaaaaa'));
+    expect(tr.snapshot()).toBeNull(); // nothing played yet
+    tr.playing(0); adv(5_000);
+    const a = tr.snapshot()!;
+    expect(a.ms).toBe(5_000); expect(a.exact).toBe(true);
+    adv(5_000);
+    const b = tr.snapshot()!;
+    expect(b.id).toBe(a.id); expect(b.ms).toBe(10_000);
+    tr.leave();
+    expect(out).toHaveLength(1);
+    expect(out[0].id).toBe(a.id); expect(out[0].ms).toBe(10_000);
+    // a replay of the same video is a different watch
+    tr.load(info('aaaaaaaaaaa')); tr.playing(0); adv(2_000);
+    expect(tr.snapshot()!.id).not.toBe(a.id);
+  });
+
   it('does not record a video that never played', () => {
     const { tr, out, adv } = rig();
     tr.load(info('aaaaaaaaaaa')); adv(60_000); tr.leave();
