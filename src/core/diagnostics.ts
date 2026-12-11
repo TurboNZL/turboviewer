@@ -1,0 +1,65 @@
+/**
+ * Opt-in diagnostics: one markdown report sent to a private repository (TurboNZL/turbofeedback, `turboviewer/<date-time>/diagnostics.md`) so a
+ * coding session can see what the app does on a real device. The report holds counts, versions, timings and the SHAPE of pages and links only:
+ * never a title, a channel, a video id or a search. `parseRepo`, `folderName` and `toBase64` follow the engine's feedback-toolbar module.
+ */
+
+export interface AppFacts {
+  app?: string; version?: string; sdk?: number; webview?: string; screen?: string; timings?: Record<string, number>; nav?: string[];
+  /** latest probe of the YouTube page: what exists in its DOM, by selector/tag name only */
+  probe?: { path?: string; counts?: Record<string, number>; tags?: string[]; flags?: Record<string, boolean> } | null;
+}
+export interface DiagInput { facts: AppFacts; watches: number; exact: number; untitled: number; unknownChannel: number; accounts: number; imports: number; settings: Record<string, string | number | boolean> }
+
+const p2 = (n: number) => String(n).padStart(2, '0');
+export const folderName = (d: Date) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}`;
+export const toBase64 = (text: string): string => { const bytes = new TextEncoder().encode(text); let bin = ''; for (const b of bytes) bin += String.fromCharCode(b); return btoa(bin); };
+export const parseRepo = (v: string): { owner: string; repo: string } | null => {
+  const m = /^\s*([\w.-]+)\/([\w.-]+)\s*$/.exec(v.replace(/^https?:\/\/github\.com\//, '').replace(/\.git$/, ''));
+  return m ? { owner: m[1]!, repo: m[2]! } : null;
+};
+
+/** Only short tag-like words survive: a probe cannot smuggle page text into the report. */
+const safeWord = (s: string) => /^[a-z][a-z0-9-]{0,40}$/i.test(s);
+
+export function buildReport(i: DiagInput, now = new Date()): string {
+  const f = i.facts, L: string[] = [];
+  L.push(`# TurboViewer diagnostics ${folderName(now)}`, '');
+  L.push(`App ${f.version ?? '?'}${f.sdk ? ` · Android API ${f.sdk}` : ''}${f.webview ? ` · WebView ${f.webview}` : ''}${f.screen ? ` · screen ${f.screen}` : ''}`, '');
+  L.push('## History (counts only)', `- watches: ${i.watches} (${i.exact} measured, ${i.watches - i.exact} imported)`, `- watches with no real title (title is the video id or empty): ${i.untitled}`, `- watches with an unknown channel: ${i.unknownChannel}`, `- accounts: ${i.accounts}, imported files: ${i.imports}`, '');
+  const st = Object.entries(i.settings).map(([k, v]) => `- ${k}: ${v}`);
+  if (st.length) L.push('## Settings', ...st, '');
+  const t = Object.entries(f.timings ?? {}).filter(([k, v]) => safeWord(k) && Number.isFinite(v));
+  if (t.length) L.push('## Startup (ms since the app started)', ...t.map(([k, v]) => `- ${k}: ${Math.round(v)}`), '');
+  if (f.nav?.length) L.push('## Recent link decisions (host and masked path)', ...f.nav.slice(-40).map((n) => `- ${n.replace(/[`\r\n]/g, ' ').slice(0, 160)}`), '');
+  if (f.probe) {
+    const c = Object.entries(f.probe.counts ?? {}).filter(([k, v]) => k.length < 80 && Number.isFinite(v));
+    L.push('## YouTube page probe', `- page: ${(f.probe.path ?? '').replace(/[^\w/*#.-]/g, '?').slice(0, 80)}`);
+    for (const [k, v] of c) L.push(`- \`${k.replace(/`/g, '')}\`: ${v}`);
+    for (const [k, v] of Object.entries(f.probe.flags ?? {})) if (safeWord(k)) L.push(`- ${k}: ${v ? 'yes' : 'no'}`);
+    const tags = (f.probe.tags ?? []).filter(safeWord).slice(0, 60);
+    if (tags.length) L.push(`- custom elements seen: ${tags.join(', ')}`);
+    L.push('');
+  }
+  L.push('_Nothing in this report names a video, channel, search, account or person._', '');
+  return L.join('\n');
+}
+
+export const reportPath = (when: Date) => `turboviewer/${folderName(when)}/diagnostics.md`;
+
+/** Sends the report with one contents-API call. Throws a plain-language error. */
+export async function sendReport(repoText: string, token: string, report: string, when = new Date(), fetchFn: typeof fetch = fetch): Promise<string> {
+  const r = parseRepo(repoText);
+  if (!r) throw new Error('The repository must look like owner/name.');
+  if (!token.trim()) throw new Error('Add a token first.');
+  const path = reportPath(when);
+  const res = await fetchFn(`https://api.github.com/repos/${r.owner}/${r.repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}`, {
+    method: 'PUT', headers: { Authorization: `Bearer ${token.trim()}`, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message: `diagnostics: turboviewer ${folderName(when)}`, content: toBase64(report) }),
+  });
+  if (!res.ok) {
+    if ([401, 403, 404].includes(res.status)) throw new Error(`GitHub says ${res.status}: the token cannot write to ${r.owner}/${r.repo}. Use a fine-grained token for that one repository with Contents: Read and write.`);
+    throw new Error(`GitHub says ${res.status}.`);
+  }
+  return path;
+}

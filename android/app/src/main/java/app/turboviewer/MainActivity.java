@@ -129,10 +129,12 @@ public class MainActivity extends Activity {
         frame.addView(fullscreen, new FrameLayout.LayoutParams(-1, -1));
         setContentView(frame);
 
+        mark("onCreate");
         setupYoutube();
         setupStats();
         show(false);
         AdBlock.ready = () -> runOnUiThread(() -> {
+            mark("filtersReady");
             String hide = AdBlock.enabled(this) ? AdBlock.hidingScript(currentUrl) : null;
             if (hide != null) yt.evaluateJavascript(hide, null);
         });
@@ -146,6 +148,7 @@ public class MainActivity extends Activity {
     private void loadStatsOnce() {
         if (statsLoaded) return;
         statsLoaded = true;
+        mark("statsPageLoadStarted");
         stats.loadUrl(STATS_URL);
     }
 
@@ -213,6 +216,7 @@ public class MainActivity extends Activity {
 
             @Override
             public void onPageFinished(WebView v, String url) {
+                mark("firstPageFinished");
                 String hide = AdBlock.enabled(MainActivity.this) ? AdBlock.hidingScript(url) : null;
                 if (hide != null) v.evaluateJavascript(hide, null);
             }
@@ -370,7 +374,51 @@ public class MainActivity extends Activity {
         }
     }
 
+    // ---------------------------------------------------------------- Diagnostics (only ever read by the stats page when the person sends a report)
+
+    private final long startedAt = android.os.SystemClock.elapsedRealtime();
+    private final java.util.LinkedHashMap<String, Long> timings = new java.util.LinkedHashMap<>();
+    private volatile String lastProbe = "";
+
+    private synchronized void mark(String what) {
+        if (!timings.containsKey(what)) timings.put(what, android.os.SystemClock.elapsedRealtime() - startedAt);
+    }
+
+    private synchronized String diagnosticsJson() {
+        try {
+            JSONObject o = new JSONObject();
+            o.put("app", "TurboViewer");
+            o.put("version", BuildConfig.VERSION_NAME);
+            o.put("sdk", Build.VERSION.SDK_INT);
+            try {
+                android.content.pm.PackageInfo wv = WebView.getCurrentWebViewPackage();
+                if (wv != null) o.put("webview", wv.versionName);
+            } catch (RuntimeException ignored) {
+                // unknown
+            }
+            android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+            o.put("screen", dm.widthPixels + "x" + dm.heightPixels + "@" + dm.density);
+            JSONObject t = new JSONObject();
+            for (java.util.Map.Entry<String, Long> e : timings.entrySet()) t.put(e.getKey(), e.getValue());
+            o.put("timings", t);
+            org.json.JSONArray nav = new org.json.JSONArray();
+            synchronized (MainActivity.class) {
+                for (String n : navLog) nav.put(n);
+            }
+            o.put("nav", nav);
+            if (!lastProbe.isEmpty()) o.put("probe", new JSONObject(lastProbe));
+            return o.toString();
+        } catch (Exception e) {
+            return "{}";
+        }
+    }
+
     private final class RecorderBridge {
+        @JavascriptInterface
+        public void probe(String json) {
+            if (json != null && json.length() < 8000) lastProbe = json;
+        }
+
         @JavascriptInterface
         public void playback(boolean isPlaying, int w, int h) {
             playing = isPlaying;
@@ -383,6 +431,7 @@ public class MainActivity extends Activity {
         public void nav(String path) {
             if (path == null || path.length() > 200) return;
             runOnUiThread(() -> highlight(path));
+            mark("firstNav");
         }
 
         @JavascriptInterface
@@ -506,6 +555,11 @@ public class MainActivity extends Activity {
                     yt.evaluateJavascript("window.__TV_LOOK=" + lookJson() + ";window.__tvLook&&__tvLook(window.__TV_LOOK);window.__TV_ACCOUNT=" + JSONObject.quote(acct) + ";window.__TV_DEVICE=" + JSONObject.quote(metaString("device", "This phone")) + ";", null);
                 });
             }
+        }
+
+        @JavascriptInterface
+        public String diagnostics() {
+            return diagnosticsJson();
         }
 
         @JavascriptInterface

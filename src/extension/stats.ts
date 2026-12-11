@@ -5,6 +5,7 @@ import { computeInsights } from '../core/insights.ts';
 import { DEFAULT_FILTER, activeCount, filterRange, filterWatches, type Filter } from '../core/filter.ts';
 import { dropTakeoutTwins, parseTakeout } from '../core/takeout.ts';
 import { makeBackup, mergeImports, mergeWatches, parseBackup, seal, unseal, type Sealed } from '../core/backup.ts';
+import { buildReport, sendReport, type AppFacts } from '../core/diagnostics.ts';
 import { NO_ACCOUNT, cleanAccount, listAccounts, reassign } from '../core/accounts.ts';
 import { groupImports, importIdFor, removeImport, upsertImport, visibleWatches, type ImportInfo } from '../core/imports.ts';
 import { allWatches, clearWatches, getMeta, putWatches, removeWatches, setMeta } from './db.ts';
@@ -16,8 +17,10 @@ const TABS: [Tab, string][] = [['overview', 'Overview'], ['top', 'Top'], ['activ
 
 interface Look { captions: { size: number; color: string; bg: string; bgOpacity: number; edge: string; font: string }; page: { mode: string; accent: string } }
 const DEFAULT_LOOK: Look = { captions: { size: 100, color: '#ffffff', bg: '#000000', bgOpacity: 75, edge: 'none', font: 'default' }, page: { mode: 'off', accent: '#ff4fb8' } };
+interface DiagSettings { on: boolean; repo: string; token: string }
+const DEFAULT_DIAG: DiagSettings = { on: false, repo: 'TurboNZL/turbofeedback', token: '' };
 const state = {
-  tab: 'overview' as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], update: null as UpdateState | null, autoUpdate: true, folder: '', updateMsg: '', updateBusy: false, thumbs: false, look: DEFAULT_LOOK as Look, device: 'This browser', account: '', importAccount: '',
+  tab: 'overview' as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], update: null as UpdateState | null, autoUpdate: true, folder: '', updateMsg: '', updateBusy: false, thumbs: false, diag: DEFAULT_DIAG as DiagSettings, diagShow: false, diagMsg: '', look: DEFAULT_LOOK as Look, device: 'This browser', account: '', importAccount: '',
   top: { kind: 'channels' as 'channels' | 'videos', by: 'plays' as 'plays' | 'ms' }, metric: 'auto' as 'auto' | 'plays' | 'ms', historyLimit: 100, notice: null as { kind: 'ok' | 'bad'; text: string } | null,
 };
 
@@ -32,6 +35,7 @@ async function load(): Promise<void> {
   state.thumbs = await getMeta('thumbs', false);
   state.device = await getMeta('device', 'This browser');
   state.account = await getMeta('account', '');
+  state.diag = { ...DEFAULT_DIAG, ...(await getMeta<Partial<DiagSettings>>('diag', {})) };
   { const l = await getMeta<Partial<Look>>('look', {}); state.look = { captions: { ...DEFAULT_LOOK.captions, ...l.captions }, page: { ...DEFAULT_LOOK.page, ...l.page } }; }
   state.importAccount = await getMeta('importAccount', '');
   state.filter = { ...DEFAULT_FILTER, ...(await getMeta<Partial<Filter>>('filter', {})) };
@@ -188,12 +192,37 @@ function appOnly(): string {
   <h2>Picture in picture</h2><div class="card"><label class="check"><input type="checkbox" id="pipOn" ${n.pipAuto?.() ?? true ? 'checked' : ''}> Keep a video playing in a small window when I leave the app <span class="muted">(there is also a PiP button in the dock while a video plays)</span></label></div>`;
 }
 
+/** What this device can tell about itself: the app's facts (in the Android app) plus counts from the stored history, never any of its text. */
+function diagInput() {
+  let facts: AppFacts = { app: 'TurboViewer', version: currentVersion() };
+  const n = (globalThis as unknown as { TVNative?: { diagnostics?: () => string } }).TVNative;
+  try { if (n?.diagnostics) facts = { ...facts, ...(JSON.parse(n.diagnostics()) as AppFacts) }; } catch { /* keep the basics */ }
+  const w = state.all, l = state.look;
+  return {
+    facts, watches: w.length, exact: w.filter((x) => x.exact).length,
+    untitled: w.filter((x) => !x.title.trim() || x.title === x.videoId || x.title === 'Untitled').length,
+    unknownChannel: w.filter((x) => x.channel === 'Unknown channel' || !x.channel.trim()).length,
+    accounts: listAccounts(w).filter((a) => a.name).length, imports: state.imports.length,
+    settings: { thumbnails: state.thumbs, captionStyle: l.captions.size !== 100 || l.captions.edge !== 'none' || l.captions.font !== 'default', pageTheme: l.page.mode, autoUpdate: state.autoUpdate },
+  };
+}
+
+function diagCard(): string {
+  const d = state.diag;
+  return `<h2>Diagnostics</h2><div class="card"><label class="check"><input type="checkbox" id="diagOn" ${d.on ? 'checked' : ''}> Let me send a diagnostics report <span class="muted">(off by default; nothing is ever sent by itself)</span></label>
+    ${d.on ? `<div class="form"><label for="diagRepo">Send to</label><input class="input" type="text" id="diagRepo" value="${esc(d.repo)}"><label for="diagToken">Token</label><input class="input" type="password" id="diagToken" value="${esc(d.token)}" placeholder="fine-grained token, Contents: read and write" autocomplete="off"></div>
+    <div class="form"><button class="btn" id="diagShow">${state.diagShow ? 'Hide the report' : 'Show exactly what would be sent'}</button><button class="btn btn-accent" id="diagSend"${d.token.trim() ? '' : ' disabled'}>Send now</button></div>
+    ${state.diagMsg ? `<div class="notice" role="status">${esc(state.diagMsg)}</div>` : ''}
+    ${state.diagShow ? `<pre class="muted" style="white-space:pre-wrap;overflow:auto">${esc(buildReport(diagInput()))}</pre>` : ''}
+    <p class="muted">The report has counts, versions, startup timings, the shape of recent links and which parts of YouTube's page exist. It never has a video, channel, search or account name. The token stays on this device.</p>` : ''}</div>`;
+}
+
 function appTab(): string {
   const settings = `  <h2>Appearance</h2><div class="card"><turbo-themes-picker></turbo-themes-picker><p class="muted">Looks are built in. Nothing is downloaded and nothing is sent.</p></div>
   <h2>Settings</h2><div class="card">
     <div class="form"><label for="device">This device is called</label><input class="input" type="text" id="device" value="${esc(state.device)}" maxlength="40"></div>
     <label class="check"><input type="checkbox" id="thumbs" ${state.thumbs ? 'checked' : ''}> Show video thumbnails <span class="muted">(loads each picture from YouTube's image server, which tells Google which videos you are looking at; off by default)</span></label></div>`;
-  return `${state.notice ? `<div class="notice ${state.notice.kind}" role="status">${esc(state.notice.text)}</div>` : ''}${updatesCard()}${appOnly()}${settings}`;
+  return `${state.notice ? `<div class="notice ${state.notice.kind}" role="status">${esc(state.notice.text)}</div>` : ''}${updatesCard()}${appOnly()}${diagCard()}${settings}`;
 }
 
 /** Who the history belongs to: labels the user chose (never read from Google), counted from the watches that carry them. */
@@ -328,7 +357,7 @@ const restore = (file: File) => serial(async () => {
 
 function wire(): void {
   document.addEventListener('click', async (e) => {
-    const t = (e.target as HTMLElement).closest<HTMLElement>('#updCheck,#updApk,#updPick,#updInstall,[data-tab],[data-go],[data-kind],[data-by],[data-metric],[data-del],[data-imp-hide],[data-imp-del],[data-acctdel],#lk-reset-cap,#more,#export,#exportEnc,#wipe,#clear');
+    const t = (e.target as HTMLElement).closest<HTMLElement>('#updCheck,#updApk,#updPick,#updInstall,[data-tab],[data-go],[data-kind],[data-by],[data-metric],[data-del],[data-imp-hide],[data-imp-del],[data-acctdel],#lk-reset-cap,#diagShow,#diagSend,#more,#export,#exportEnc,#wipe,#clear');
     if (!t) return;
     const d = t.dataset;
     if (d.tab || d.go) { state.tab = (d.tab ?? d.go) as Tab; state.notice = null; render(); $('view').focus({ preventScroll: true }); }
@@ -341,6 +370,12 @@ function wire(): void {
         await serial(async () => { await removeWatches(state.all.filter((w) => (w.account ?? '') === d.acctdel).map((w) => w.id)); state.all = state.all.filter((w) => (w.account ?? '') !== d.acctdel); if (state.filter.account === d.acctdel) state.filter.account = 'all'; });
         notice('ok', `Deleted the account "${d.acctdel}" and its ${n} watches.`);
       }
+    }
+    else if (t.id === 'diagShow') { state.diagShow = !state.diagShow; render(); }
+    else if (t.id === 'diagSend') {
+      state.diagMsg = 'Sending…'; render();
+      try { const path = await sendReport(state.diag.repo, state.diag.token, buildReport(diagInput())); state.diagMsg = `Sent: ${path}`; } catch (err) { state.diagMsg = `Not sent: ${(err as Error).message}`; }
+      render();
     }
     else if (t.id === 'lk-reset-cap') { state.look.captions = { ...DEFAULT_LOOK.captions }; await setMeta('look', state.look); render(); }
     else if (d.impDel) {
@@ -388,6 +423,9 @@ function wire(): void {
       else (l.captions as Record<string, string | number>)[k] = el.value;
       await setMeta('look', l); render(); return;
     }
+    if (id === 'diagOn') { state.diag.on = el.checked; await setMeta('diag', state.diag); render(); return; }
+    if (id === 'diagRepo') { state.diag.repo = el.value.trim(); await setMeta('diag', state.diag); return; }
+    if (id === 'diagToken') { state.diag.token = el.value.trim(); await setMeta('diag', state.diag); render(); return; }
     if (id === 'pipOn') { appNative()?.setPipAuto?.(el.checked); return; }
     if (id === 'adsOn') { appNative()?.setAdsBlocked?.(el.checked); return; }
     if (id === 'acctLabel') { state.account = cleanAccount(el.value); await setMeta('account', state.account); return; }

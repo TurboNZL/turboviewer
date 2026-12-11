@@ -37,7 +37,7 @@ const fakeNative = () => {
     removeWatches: (j) => { const m = load(); for (const id of JSON.parse(j)) m.delete(id); save(m); },
     clearWatches: () => save(new Map()),
     getMeta: (k) => meta().get(k) ?? '', setMeta: (k, v) => { const m = meta(); m.set(k, v); localStorage.setItem('fake.meta', JSON.stringify([...m])); },
-    adsBlocked: () => localStorage.getItem('fake.ads') !== 'off', setAdsBlocked: (on) => localStorage.setItem('fake.ads', on ? 'on' : 'off'), pipAuto: () => true, setPipAuto: () => {},
+    adsBlocked: () => localStorage.getItem('fake.ads') !== 'off', setAdsBlocked: (on) => localStorage.setItem('fake.ads', on ? 'on' : 'off'), diagnostics: () => JSON.stringify({ version: '2026.12.9', sdk: 34, timings: { firstPageFinished: 900 }, nav: ['external https://example.com/*'], probe: { path: '/watch', counts: { video: 1 }, tags: ['ytm-app'], flags: { ytInitialPlayerResponse: true } } }), pipAuto: () => true, setPipAuto: () => {},
     version: () => '2026.12.1', installUpdate: (u) => { window.__installing = u; }, openUrl: () => {}, saveText: (n, t) => window.__saved.push([n, t.length]),
   };
 };
@@ -82,6 +82,17 @@ await stats.screenshot({ path: join(shots, '6-android-data.png'), fullPage: true
 const overflow = await stats.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 assert.ok(overflow <= 1, `no sideways scroll on a phone: ${overflow}`);
 assert.deepEqual(errors, [], 'no page errors on the stats page');
+
+// diagnostics: off until switched on, shows exactly what would go, sends one PUT to the repo contents API
+await stats.click('[data-tab="app"]');
+assert.equal(await stats.$('#diagSend'), null, 'nothing to send while the switch is off');
+await stats.check('#diagOn'); await stats.fill('#diagToken', 'ghp_faketoken'); await stats.dispatchEvent('#diagToken', 'change'); await stats.waitForSelector('#diagSend:not([disabled])');
+await stats.click('#diagShow');
+const report = await stats.textContent('pre');
+assert.match(report, /firstPageFinished: 900/); assert.match(report, /watches: \d+/); assert.doesNotMatch(report, /Phone video|Fake Channel|Phone channel/, 'no titles or channels in the report');
+const puts = []; await ctx.route('https://api.github.com/repos/TurboNZL/turbofeedback/**', (r) => { puts.push([r.request().method(), r.request().headers().authorization, r.request().url()]); r.fulfill({ status: 201, contentType: 'application/json', body: '{}' }); });
+await stats.click('#diagSend'); await stats.waitForFunction(() => /Sent: turboviewer\//.test(document.querySelector('main').textContent));
+assert.equal(puts.length, 1); assert.equal(puts[0][0], 'PUT'); assert.equal(puts[0][1], 'Bearer ghp_faketoken'); assert.match(puts[0][2], /contents\/turboviewer\/\d{4}-\d{2}-\d{2}-\d{4}\/diagnostics\.md$/);
 
 // ---------- 2. YouTube's page with the app's injected scripts ----------
 const adblock = readFileSync(join(web, 'adblock.js'), 'utf8'), meta = readFileSync(join(web, 'meta.js'), 'utf8'), nativeJs = readFileSync(join(web, 'native.js'), 'utf8'), recorder = readFileSync(join(web, 'content-android.js'), 'utf8');

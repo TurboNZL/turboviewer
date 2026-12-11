@@ -84,6 +84,24 @@
     document.addEventListener('DOMContentLoaded', function () { window.__tvLook(window.__TV_LOOK); });
   }
 
+  // What the page's DOM looks like, as counts and tag names only (no text), for the opt-in diagnostics report.
+  var PROBE = ['ytm-pivot-bar-renderer', 'video', 'ytm-reel-player-renderer', '.ytp-caption-segment', 'ytm-slim-video-metadata-section-renderer', 'ytm-slim-owner-renderer', 'ytm-video-with-context-renderer', 'ytm-rich-item-renderer', '.ytp-fullscreen-button', 'ytm-compact-video-renderer', '.ad-showing', 'ytm-promoted-sparkles-web-renderer'];
+  var lastProbe = '';
+  function probe() {
+    try {
+      var counts = {}, i;
+      for (i = 0; i < PROBE.length; i++) counts[PROBE[i]] = document.querySelectorAll(PROBE[i]).length;
+      var tags = {}, all = document.body ? document.body.getElementsByTagName('*') : [], n = 0;
+      for (i = 0; i < all.length && n < 60; i++) { var t = all[i].tagName.toLowerCase(); if ((t.indexOf('ytm-') === 0 || t.indexOf('ytd-') === 0) && !tags[t]) { tags[t] = 1; n++; } }
+      var path = location.pathname.replace(/[A-Za-z0-9_-]{8,}/g, '*');
+      var out = JSON.stringify({ path: path, counts: counts, tags: Object.keys(tags), flags: { ytInitialPlayerResponse: !!window.ytInitialPlayerResponse, tvVideos: !!(document.documentElement && document.documentElement.getAttribute('data-tv-videos')), tvNative: true } });
+      if (out === lastProbe) return;
+      if (window.TVBridge && window.TVBridge.probe) { window.TVBridge.probe(out); lastProbe = out; }
+    } catch (e) { /* diagnostics must never break the page */ }
+  }
+  setInterval(probe, 8000);
+  window.addEventListener('load', function () { setTimeout(probe, 2500); });
+
   var last = '';
   function report() {
     var p = location.pathname;
