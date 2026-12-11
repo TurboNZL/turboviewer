@@ -3,6 +3,7 @@
   "name": "TurboViewer",
   "description": "Your YouTube history and stats, kept on this device. No account, no server, no tracking.",
   "version": "0.1.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAttz1eofkyjb/5wcI1cch/2iVBFDbYIYRBYWPY5De8Fs/Q3My1MhakhiM/JM2idi8VkjKv9WDA5+RmNca3EiVf18NyOpVJSUlxZh9JHg4fjznM2KHMkUyRGFYwmr5rNDIokHN7Sn5nTtz1dqOxz2/tHbL6ihYaPtyVKPJUjHGwJZ7TqXOBStuR8EIKa8NamJCw+mvFaeZ2n0JhL5YrmvlW0ArUnJeVnp8Ceu7eQUz3Kqt3o+656lrWZfzZQA+x7u0UDOVSNOaNe7zNcYAOGBxDFYL7+floBy+nZs8Hu5tvkdnLnoVptJORx1T1PTDFdmaI0cQ1/2eBjX0v15IUQUqAwIDAQAB",
   "icons": {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",
@@ -55,7 +56,7 @@
   "permissions": [
     "declarativeNetRequest",
     "alarms",
-    "downloads"
+    "nativeMessaging"
   ],
   "host_permissions": [
     "*://turboviewer.com/*",

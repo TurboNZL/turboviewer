@@ -65,12 +65,6 @@ export async function writeFiles(dir: Dir, files: ZipEntry[]): Promise<void> {
   }
 }
 
-/** The files in the order they are written through the downloads API, as paths under `TurboViewer/` in the Downloads folder: manifest last. */
-export function downloadNames(files: ZipEntry[]): { path: string; filename: string }[] {
-  const ordered = [...files.filter((f) => f.path !== 'manifest.json'), ...files.filter((f) => f.path === 'manifest.json')];
-  return ordered.map((f) => ({ path: f.path, filename: `${DOWNLOAD_DIR}/${f.path}` }));
-}
-export const DOWNLOAD_DIR = 'TurboViewer';
 
 /** The picked folder must be this extension's folder: it holds a manifest.json with our name. Returns its version. */
 export async function checkFolder(dir: Dir, extensionName = 'TurboViewer'): Promise<string> {

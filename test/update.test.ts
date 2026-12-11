@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { spawnSync } from 'node:child_process';
 import { deflateRawSync, crc32 } from 'node:zlib';
 import { readZip, safePath } from '../src/core/zip.ts';
-import { checkFolder, downloadNames, isNewer, parseRelease, planUpdate, writeFiles, type Dir } from '../src/core/update.ts';
+import { checkFolder, isNewer, parseRelease, planUpdate, writeFiles, type Dir } from '../src/core/update.ts';
 
 /** A zip writer for tests: some entries deflated, some stored. */
 function makeZip(files: Record<string, string>, stored = false): Uint8Array {
@@ -92,10 +93,14 @@ describe('writing the update', () => {
   });
 });
 
-describe('downloads route', () => {
-  it('writes the manifest last and under TurboViewer/', () => {
-    const f = (path: string) => ({ path, data: new Uint8Array(1) });
-    expect(downloadNames([f('manifest.json'), f('background.js'), f('icons/a.png')])).toEqual([
-      { path: 'background.js', filename: 'TurboViewer/background.js' }, { path: 'icons/a.png', filename: 'TurboViewer/icons/a.png' }, { path: 'manifest.json', filename: 'TurboViewer/manifest.json' }]);
+describe('updater helper (extension/native)', () => {
+  it('passes its Python tests', () => {
+    const r = spawnSync('python3', ['-I', 'test/helper_test.py'], { encoding: 'utf8' });
+    expect(r.stderr).toMatch(/OK/);
+    expect(r.status).toBe(0);
+  });
+  it('agrees with the manifest key on the extension ID', () => {
+    const r = spawnSync('python3', ['-I', 'extension/native/turboviewer-updater.py', '--id', 'extension'], { encoding: 'utf8' });
+    expect(r.stdout.trim()).toMatch(/^[a-p]{32}$/);
   });
 });

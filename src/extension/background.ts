@@ -1,5 +1,5 @@
 import { putWatches, getMeta, setMeta } from './db.ts';
-import { autoCheckOn, autoInstallOn, canUpdateViaDownloads, checkInstalled, checkNow, installViaDownloads, isUpdate, lastState, setBadge } from './updater.ts';
+import { autoCheckOn, checkInstalled, checkNow, lastState, setBadge } from './updater.ts';
 import type { Watch } from '../core/model.ts';
 
 /** Writes the watches the content script sends, and opens the stats page from the toolbar button. Nothing leaves the browser. */
@@ -38,9 +38,7 @@ api.action?.onClicked.addListener(() => { void openStats(); });
 
 // Updates: a check every 12 hours (when switched on in Data > Updates) puts an arrow on the toolbar button when a newer release exists.
 api.alarms?.create('update-check', { periodInMinutes: 720, delayInMinutes: 5 });
-api.alarms?.onAlarm.addListener(async (a) => { if (a.name !== 'update-check' || !(await autoCheckOn())) return;
-  const s = await checkNow();
-  if (isUpdate(s) && canUpdateViaDownloads() && (await autoInstallOn())) await installViaDownloads(s.latest).catch(async (e) => { await setMeta('updateProblem', (e as Error).message); });
-});
+// Installing is always your choice: the Update now button in "This extension" (no automatic installs).
+api.alarms?.onAlarm.addListener(async (a) => { if (a.name === 'update-check' && (await autoCheckOn())) await checkNow(); });
 void checkInstalled();
 lastState().then(setBadge);

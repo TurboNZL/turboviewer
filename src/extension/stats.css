@@ -71,3 +71,6 @@ label.check { display: flex; gap: 8px; align-items: center; }
 .file-btn { cursor: pointer; }
 .sync-big { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; align-items: baseline; margin: 10px 0; }
 .sync-big b { font-size: 1.35rem; letter-spacing: .04em; font-family: ui-monospace, monospace; }
+
+/* the helper's one-time install command */
+pre.cmd { white-space: pre-wrap; word-break: break-all; padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, currentColor 8%, transparent); font-size: 12.5px; user-select: all; }

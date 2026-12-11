@@ -1,7 +1,8 @@
-import { DOWNLOAD_DIR, RELEASES_API, downloadNames, checkFolder, isNewer, parseRelease, planUpdate, writeFiles, type Dir, type Release } from '../core/update.ts';
+import { RELEASES_API, checkFolder, isNewer, parseRelease, planUpdate, writeFiles, type Dir, type Release } from '../core/update.ts';
 import { getMeta, setMeta } from './db.ts';
 
-type Api = { downloads?: { download: (o: { url: string; filename: string; conflictAction: string; saveAs: boolean }) => Promise<number>; search: (q: { id: number }) => Promise<{ state: string; error?: string }[]> }; runtime: { getManifest: () => { version: string }; reload: () => void }; action?: { setBadgeText: (o: { text: string }) => void; setBadgeBackgroundColor?: (o: { color: string }) => void } };
+type Port = { postMessage: (m: unknown) => void; disconnect: () => void; onMessage: { addListener: (f: (m: unknown) => void) => void }; onDisconnect: { addListener: (f: () => void) => void } };
+type Api = { runtime: { getManifest: () => { version: string }; reload: () => void; id?: string; connectNative?: (host: string) => Port; lastError?: { message?: string } }; action?: { setBadgeText: (o: { text: string }) => void; setBadgeBackgroundColor?: (o: { color: string }) => void } };
 const api = ((globalThis as unknown as { browser?: Api }).browser ?? (globalThis as unknown as { chrome: Api }).chrome);
 
 /** In the Android app the page has no extension API: the app says its own version and installs its own updates. */
@@ -46,48 +47,56 @@ export async function pickFolder(): Promise<string> {
   return version;
 }
 
-/** Browsers without the folder picker (Brave switches it off) can still replace their files: the downloads API can overwrite files in the Downloads folder, so an extension loaded from Downloads/TurboViewer updates itself. */
-export const canUpdateViaDownloads = () => typeof api.downloads?.download === 'function';
-export const autoInstallOn = () => getMeta('autoInstall', false);
+/**
+ * The updater helper outside the browser (extension/native, Linux): the browser starts it through native messaging when asked,
+ * it downloads the latest release from GitHub itself, checks it, and writes it into ~/.local/share/turboviewer/extension.
+ * Nothing is written through the browser's downloads, so no save boxes.
+ */
+export const NATIVE_HOST = 'com.turbonzl.turboviewer';
+export interface HelperInfo { helper: number; folder: string; version: string }
+export const canUseHelper = () => !nativeApp() && typeof api.runtime.connectNative === 'function';
 
-const dataUrl = (b: Uint8Array) => { let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); return `data:application/octet-stream;base64,${btoa(s)}`; };
-
-async function downloaded(id: number): Promise<void> {
-  for (let i = 0; i < 100; i++) {
-    const [d] = await api.downloads!.search({ id });
-    if (d?.state === 'complete') return;
-    if (d?.state === 'interrupted') throw new Error(`The browser stopped a download (${d.error ?? 'interrupted'}).`);
-    await new Promise((r) => setTimeout(r, 100));
-  }
-  throw new Error('A download took too long.');
+/** Talks to the helper; `onStep` gets progress lines; resolves with the helper's final answer. */
+function askHelper(req: { type: string }, onStep: (m: string) => void, timeoutMs: number): Promise<Record<string, unknown>> {
+  return new Promise((resolve, reject) => {
+    let port: Port, done = false;
+    const finish = (f: () => void) => { if (done) return; done = true; clearTimeout(t); try { port.disconnect(); } catch { /* already closed */ } f(); };
+    const t = setTimeout(() => finish(() => reject(new Error('The updater helper did not answer.'))), timeoutMs);
+    try { port = api.runtime.connectNative!(NATIVE_HOST); } catch (e) { clearTimeout(t); reject(e as Error); return; }
+    port.onMessage.addListener((m) => {
+      const msg = m as Record<string, unknown>;
+      if (msg.type === 'step') onStep(String(msg.msg ?? ''));
+      else if (msg.type === 'error') finish(() => reject(new Error(String(msg.msg ?? 'The updater helper failed.'))));
+      else finish(() => resolve(msg));
+    });
+    port.onDisconnect.addListener(() => finish(() => reject(new Error(api.runtime.lastError?.message || 'The updater helper stopped.'))));
+    port.postMessage(req);
+  });
 }
 
-/** Downloads the release, checks it, overwrites the files in Downloads/TurboViewer, and reloads. Works from the service worker too (no page needed). */
-export async function installViaDownloads(rel: Release, step: (msg: string) => void = () => undefined): Promise<void> {
-  if (!rel.zipUrl) throw new Error('This release has no extension zip to install.');
-  step(`Downloading ${rel.version}…`);
-  const res = await fetch(rel.zipUrl, { credentials: 'omit' });
-  if (!res.ok) throw new Error(`The download failed (${res.status}).`);
-  const bytes = new Uint8Array(await res.arrayBuffer());
-  if (bytes.length > 20_000_000) throw new Error('The download is larger than expected.');
-  const plan = await planUpdate(bytes, rel.version);
-  const data = new Map(plan.files.map((f) => [f.path, f.data]));
-  await setMeta('pendingVersion', plan.version);
-  step(`Writing ${plan.files.length} files to Downloads/${DOWNLOAD_DIR}…`);
-  for (const n of downloadNames(plan.files)) {
-    const id = await api.downloads!.download({ url: dataUrl(data.get(n.path)!), filename: n.filename, conflictAction: 'overwrite', saveAs: false });
-    await downloaded(id);
-  }
-  step(`Updated to ${plan.version}. Reloading…`);
-  setTimeout(() => api.runtime.reload(), 1500);
+/** null when the helper is not installed (the browser cannot find it). */
+export async function helperInfo(): Promise<HelperInfo | null> {
+  if (!canUseHelper()) return null;
+  try { const r = await askHelper({ type: 'hello' }, () => undefined, 5000); return { helper: Number(r.helper), folder: String(r.folder ?? ''), version: String(r.version ?? '') }; } catch { return null; }
 }
 
-/** After a reload: if the version did not change, the extension is not loaded from Downloads/TurboViewer and the new files went somewhere it does not read. */
+/** "Update now": the helper installs the latest release into its folder; then the extension reloads to pick up the new files. */
+export async function installViaHelper(step: (msg: string) => void): Promise<void> {
+  const r = await askHelper({ type: 'install' }, step, 180_000);
+  const version = String(r.version ?? '');
+  if (version === currentVersion()) { step(`You have the latest version (${version}).`); return; }
+  await setMeta('pendingVersion', version); await setMeta('pendingFolder', String(r.folder ?? ''));
+  step(`Updated to ${version}. Reloading…`);
+  setTimeout(() => api.runtime.reload(), 1200);
+}
+
+/** After a reload: if the version did not change, the browser loads TurboViewer from another folder than the one the helper updates. */
 export async function checkInstalled(): Promise<void> {
   const want = await getMeta<string>('pendingVersion', '');
   if (!want) return;
+  const folder = await getMeta<string>('pendingFolder', '');
   await setMeta('pendingVersion', '');
-  await setMeta('updateProblem', want === currentVersion() ? '' : `The new files (version ${want}) were written to Downloads/${DOWNLOAD_DIR}, but this extension is still ${currentVersion()}: it is not loaded from that folder. Remove it and load the folder Downloads/${DOWNLOAD_DIR} once ("Load unpacked"); after that updates are automatic.`);
+  await setMeta('updateProblem', want === currentVersion() ? '' : `The helper installed ${want} into ${folder || 'its folder'}, but this copy of TurboViewer is still ${currentVersion()}: the browser loads it from another folder. Load ${folder || 'that folder'} with "Load unpacked" (Ctrl+H shows hidden folders) and remove this copy.`);
 }
 
 export const storedFolderName = () => getMeta<string>('updateDirName', '');

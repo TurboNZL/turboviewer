@@ -17,8 +17,8 @@ and if you ever leave, your history comes with you.
 - **Backup and restore**: one file, optionally encrypted (AES-GCM, key from a passphrase). Restoring merges and never duplicates, so the same file, or one from another device, can be imported any number of times.
 - **Accounts and files**: every imported file stays its own group (hide, remove) and can be assigned to an account label you choose; the stats can be filtered by account.
 - **This App** tab: updates, ad blocking, picture in picture, caption styling, an optional page theme and opt-in diagnostics (Android app).
-- **Updates itself (Brave and other browsers without the folder picker)**: load the extension once from `Downloads/TurboViewer`, switch on *Install updates automatically* in This extension, and every release replaces its own files and reloads.
-- **Updates itself**: checks this project's GitHub releases (one anonymous request every 12 hours, switchable off) and, in Chrome-family browsers, installs the update into the folder you loaded it from; Firefox updates a signed install on its own.
+- **Update now, no save boxes (Linux: Brave, Chrome, Chromium, Edge)**: run the one-time install command (below) and the extension lives in `~/.local/share/turboviewer/extension` like a normal program; the *Update now* button asks a small helper outside the browser to download, check and install the release, then the extension reloads.
+- **Update checks**: one anonymous request to this project's GitHub releases every 12 hours (switchable off) puts an arrow on the toolbar button. Installing is always your press of *Update now*; Firefox updates a signed install on its own.
 - **`turboviewer.com`** typed in the address bar opens the stats page (the browser redirects it; the site is never contacted).
 - **Themes** from the TurboNZL engine (Liquid Glass and friends), built in; nothing downloaded.
 - **Private by construction**: it only contacts GitHub for update checks (off switch), has no analytics, and thumbnails are off by default (they would be fetched from YouTube).
@@ -58,3 +58,11 @@ Built on [TurboNZL/turboengine](https://github.com/TurboNZL/turboengine) (`.turb
 
 ## License
 PolyForm Noncommercial 1.0.0, see `LICENSE`.
+
+## Install on Linux (Brave, Chrome, Chromium, Edge)
+
+```sh
+cd "$(mktemp -d)" && curl -fsSLO https://github.com/TurboNZL/turboviewer/releases/download/vVERSION/turboviewer-VERSION-extension.zip && unzip -q turboviewer-*-extension.zip && bash native/install.sh
+```
+
+Replace VERSION with the latest release (the extension's *This extension* tab shows the exact command). Then in `brave://extensions` turn on Developer mode, *Load unpacked*, and pick `~/.local/share/turboviewer/extension` (Ctrl+H shows hidden folders). The manifest pins a key, so the extension ID is the same on every computer and in every folder. Moving from an older copy (for example `Downloads/TurboViewer`): export a backup in its Data tab first, load the new folder, restore the backup there, remove the old copy. `bash ~/.local/share/turboviewer/extension/native/uninstall.sh` removes the helper (`--all` also removes the folder). Python 3 is needed (Kubuntu has it). Flatpak or Snap browsers cannot start the helper.

@@ -24,7 +24,8 @@ const page_html = (id, title) => `<!doctype html><html><head><title>${title} - Y
 <ytd-watch-metadata><h1>${title}</h1><div id="owner"><ytd-channel-name><a href="/channel/UC${'z'.repeat(22)}">Fake Channel</a></ytd-channel-name></div></ytd-watch-metadata>
 <div id="movie_player" class="html5-video-player"><video class="html5-main-video" src="/clip.webm" muted loop></video></div></body></html>`;
 
-const ctx = await chromium.launchPersistentContext(mkdtempSync(join(work, 'profile-')), {
+const profile = mkdtempSync(join(work, 'profile-'));
+const ctx = await chromium.launchPersistentContext(profile, {
   channel: 'chromium', headless: true, viewport: { width: 1100, height: 900 }, deviceScaleFactor: 1,
   args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, '--autoplay-policy=no-user-gesture-required'],
 });
@@ -209,24 +210,51 @@ await up.waitForFunction(() => /Updated to 9999\.1\.0/.test(document.querySelect
 const written = await up.evaluate(async () => { const d = await navigator.storage.getDirectory(); const m = JSON.parse(await (await (await d.getFileHandle('manifest.json')).getFile()).text()); const i = await (await d.getDirectoryHandle('icons')).getFileHandle('icon-128.png'); return { version: m.version, hasBg: !!(await d.getFileHandle('background.js')), icon: (await i.getFile()).size }; });
 assert.equal(written.version, '9999.1.0'); assert.ok(written.hasBg && written.icon > 1000, 'files were written, nested ones too');
 console.log('updater wrote', JSON.stringify(written));
-// a browser without the folder picker (Brave): updates go through the downloads API into Downloads/TurboViewer, manifest last
+// Brave (no folder picker): "Update now" asks the updater helper through native messaging. The real helper runs, started by
+// Chromium from the profile's NativeMessagingHosts; a wrapper swaps its network `get` for the fake release and its folder for a temp one.
 {
-  const dl = await ctx.newPage();
-  await dl.addInitScript(() => {
-    window.showDirectoryPicker = undefined; window.__dl = [];
-    const d = chrome.downloads; d.download = async (o) => { window.__dl.push([o.filename, o.conflictAction, o.saveAs, o.url.slice(0, 12)]); return window.__dl.length; };
-    d.search = async () => [{ state: 'complete' }];
-    chrome.runtime.reload = () => { window.__reloaded = true; };
-  });
-  await dl.goto(`chrome-extension://${extId}/stats.html?tab=app`);
-  await dl.click('#updCheck');
-  await dl.waitForSelector('#updDl'); await dl.waitForSelector('#autoInstall');
-  await dl.click('#updDl');
-  await dl.waitForFunction(() => /Updated to 9999\.1\.0/.test(document.querySelector('main')?.textContent ?? ''), null, { timeout: 20000 });
-  const got = await dl.evaluate(() => window.__dl);
-  assert.ok(got.length > 5 && got.every((g) => g[0].startsWith('TurboViewer/') && g[1] === 'overwrite' && g[2] === false && g[3].startsWith('data:')), 'files go to Downloads/TurboViewer, overwriting');
-  assert.equal(got.at(-1)[0], 'TurboViewer/manifest.json', 'the manifest is written last');
-  await dl.close();
+  const hostDir = join(work, 'host'), folder = join(hostDir, 'extension');
+  mkdirSync(join(profile, 'NativeMessagingHosts'), { recursive: true }); mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, 'manifest.json'), JSON.stringify({ name: 'TurboViewer', version: '0.1.0' }));
+  const wrapper = join(hostDir, 'host.py');
+  writeFileSync(wrapper, `#!/usr/bin/env python3
+import importlib.util, json, sys
+spec = importlib.util.spec_from_file_location('h', ${JSON.stringify(join(process.cwd(), 'extension/native/turboviewer-updater.py'))})
+h = importlib.util.module_from_spec(spec); spec.loader.exec_module(h)
+zipb = open(${JSON.stringify(newZip)}, 'rb').read()
+api = json.dumps({'tag_name': 'v9999.1.0', 'assets': [{'name': 'turboviewer-9999.1.0-extension.zip', 'browser_download_url': 'https://github.com/TurboNZL/turboviewer/releases/download/v9999.1.0/z.zip'}]}).encode()
+h.get = lambda url, limit=h.MAX_BYTES: api if url == h.API else zipb
+h.EXT_DIR = ${JSON.stringify(folder)}
+h.update_self = lambda folder: None
+sys.exit(h.main(sys.argv[1:]))
+`, { mode: 0o755 });
+  writeFileSync(join(profile, 'NativeMessagingHosts', 'com.turbonzl.turboviewer.json'), JSON.stringify({ name: 'com.turbonzl.turboviewer', description: 'test', path: wrapper, type: 'stdio', allowed_origins: [`chrome-extension://${extId}/`] }));
+  const nm = await ctx.newPage();
+  await nm.addInitScript(() => { window.showDirectoryPicker = undefined; chrome.runtime.reload = () => { window.__reloaded = true; }; });
+  await nm.goto(`chrome-extension://${extId}/stats.html?tab=app`);
+  await nm.click('#updCheck');
+  await nm.waitForSelector('#updNow', { timeout: 15000 });
+  await nm.screenshot({ path: join(shots, '5b-update-now.png'), fullPage: true });
+  await nm.click('#updNow');
+  await nm.waitForFunction(() => /Updated to 9999\.1\.0/.test(document.querySelector('main')?.textContent ?? ''), null, { timeout: 30000 });
+  const wrote = JSON.parse((await import('node:fs')).readFileSync(join(folder, 'manifest.json'), 'utf8'));
+  assert.equal(wrote.version, '9999.1.0', 'the helper wrote the release into its folder');
+  assert.ok(existsSync(join(folder, 'icons', 'icon-128.png')) && existsSync(join(folder, 'native', 'install.sh')), 'nested files and the helper itself came along');
+  await nm.waitForFunction(() => window.__reloaded === true, null, { timeout: 5000 });
+  console.log('helper update OK');
+  await nm.close();
+}
+// with no helper installed, the card shows the one-time install command instead of failing
+{
+  (await import('node:fs')).rmSync(join(profile, 'NativeMessagingHosts', 'com.turbonzl.turboviewer.json'));
+  const no = await ctx.newPage();
+  await no.addInitScript(() => { window.showDirectoryPicker = undefined; });
+  await no.goto(`chrome-extension://${extId}/stats.html?tab=app`);
+  await no.click('#updCheck');
+  await no.waitForSelector('#updCmd', { timeout: 15000 });
+  assert.match(await no.textContent('#updCmd'), /curl -fsSLO https:\/\/github\.com\/TurboNZL\/turboviewer\/releases\/download\/v9999\.1\.0\/turboviewer-9999\.1\.0-extension\.zip .*bash native\/install\.sh/);
+  await no.screenshot({ path: join(shots, '5c-helper-steps.png'), fullPage: true });
+  await no.close();
 }
 
 assert.deepEqual(errors, [], 'no page errors on the fake youtube page');
