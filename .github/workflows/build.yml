@@ -79,7 +79,7 @@ jobs:
       - name: Build the web half (stats page, recorder, ad-blocking script)
         run: TV_VERSION="${{ steps.ver.outputs.version }}" node scripts/build.mjs
       - name: Unit tests and the APK
-        run: ./gradlew -p android :app:testDebugUnitTest :app:assembleRelease -PappVersion="${{ steps.ver.outputs.version }}" --no-daemon
+        run: ./android/gradlew -p android :app:testDebugUnitTest :app:assembleRelease -PappVersion="${{ steps.ver.outputs.version }}" --no-daemon
       - name: Attach the APK to the release
         run: |
           v="${{ steps.ver.outputs.version }}"
