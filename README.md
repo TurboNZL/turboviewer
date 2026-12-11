@@ -17,6 +17,7 @@ and if you ever leave, your history comes with you.
 - **Backup and restore**: one file, optionally encrypted (AES-GCM, key from a passphrase). Restoring merges and never duplicates, so the same file, or one from another device, can be imported any number of times.
 - **Accounts and files**: every imported file stays its own group (hide, remove) and can be assigned to an account label you choose; the stats can be filtered by account.
 - **This App** tab: updates, ad blocking, picture in picture, caption styling, an optional page theme and opt-in diagnostics (Android app).
+- **Updates itself (Brave and other browsers without the folder picker)**: load the extension once from `Downloads/TurboViewer`, switch on *Install updates automatically* in This extension, and every release replaces its own files and reloads.
 - **Updates itself**: checks this project's GitHub releases (one anonymous request every 12 hours, switchable off) and, in Chrome-family browsers, installs the update into the folder you loaded it from; Firefox updates a signed install on its own.
 - **`turboviewer.com`** typed in the address bar opens the stats page (the browser redirects it; the site is never contacted).
 - **Themes** from the TurboNZL engine (Liquid Glass and friends), built in; nothing downloaded.

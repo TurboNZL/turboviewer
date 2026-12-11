@@ -54,7 +54,8 @@
   },
   "permissions": [
     "declarativeNetRequest",
-    "alarms"
+    "alarms",
+    "downloads"
   ],
   "host_permissions": [
     "*://turboviewer.com/*",

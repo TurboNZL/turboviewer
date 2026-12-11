@@ -1,7 +1,7 @@
-import { RELEASES_API, checkFolder, isNewer, parseRelease, planUpdate, writeFiles, type Dir, type Release } from '../core/update.ts';
+import { DOWNLOAD_DIR, RELEASES_API, downloadNames, checkFolder, isNewer, parseRelease, planUpdate, writeFiles, type Dir, type Release } from '../core/update.ts';
 import { getMeta, setMeta } from './db.ts';
 
-type Api = { runtime: { getManifest: () => { version: string }; reload: () => void }; action?: { setBadgeText: (o: { text: string }) => void; setBadgeBackgroundColor?: (o: { color: string }) => void } };
+type Api = { downloads?: { download: (o: { url: string; filename: string; conflictAction: string; saveAs: boolean }) => Promise<number>; search: (q: { id: number }) => Promise<{ state: string; error?: string }[]> }; runtime: { getManifest: () => { version: string }; reload: () => void }; action?: { setBadgeText: (o: { text: string }) => void; setBadgeBackgroundColor?: (o: { color: string }) => void } };
 const api = ((globalThis as unknown as { browser?: Api }).browser ?? (globalThis as unknown as { chrome: Api }).chrome);
 
 /** In the Android app the page has no extension API: the app says its own version and installs its own updates. */
@@ -44,6 +44,50 @@ export async function pickFolder(): Promise<string> {
   await setMeta('updateDir', dir);
   await setMeta('updateDirName', dir.name || 'the chosen folder');
   return version;
+}
+
+/** Browsers without the folder picker (Brave switches it off) can still replace their files: the downloads API can overwrite files in the Downloads folder, so an extension loaded from Downloads/TurboViewer updates itself. */
+export const canUpdateViaDownloads = () => typeof api.downloads?.download === 'function';
+export const autoInstallOn = () => getMeta('autoInstall', false);
+
+const dataUrl = (b: Uint8Array) => { let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); return `data:application/octet-stream;base64,${btoa(s)}`; };
+
+async function downloaded(id: number): Promise<void> {
+  for (let i = 0; i < 100; i++) {
+    const [d] = await api.downloads!.search({ id });
+    if (d?.state === 'complete') return;
+    if (d?.state === 'interrupted') throw new Error(`The browser stopped a download (${d.error ?? 'interrupted'}).`);
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error('A download took too long.');
+}
+
+/** Downloads the release, checks it, overwrites the files in Downloads/TurboViewer, and reloads. Works from the service worker too (no page needed). */
+export async function installViaDownloads(rel: Release, step: (msg: string) => void = () => undefined): Promise<void> {
+  if (!rel.zipUrl) throw new Error('This release has no extension zip to install.');
+  step(`Downloading ${rel.version}…`);
+  const res = await fetch(rel.zipUrl, { credentials: 'omit' });
+  if (!res.ok) throw new Error(`The download failed (${res.status}).`);
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  if (bytes.length > 20_000_000) throw new Error('The download is larger than expected.');
+  const plan = await planUpdate(bytes, rel.version);
+  const data = new Map(plan.files.map((f) => [f.path, f.data]));
+  await setMeta('pendingVersion', plan.version);
+  step(`Writing ${plan.files.length} files to Downloads/${DOWNLOAD_DIR}…`);
+  for (const n of downloadNames(plan.files)) {
+    const id = await api.downloads!.download({ url: dataUrl(data.get(n.path)!), filename: n.filename, conflictAction: 'overwrite', saveAs: false });
+    await downloaded(id);
+  }
+  step(`Updated to ${plan.version}. Reloading…`);
+  setTimeout(() => api.runtime.reload(), 1500);
+}
+
+/** After a reload: if the version did not change, the extension is not loaded from Downloads/TurboViewer and the new files went somewhere it does not read. */
+export async function checkInstalled(): Promise<void> {
+  const want = await getMeta<string>('pendingVersion', '');
+  if (!want) return;
+  await setMeta('pendingVersion', '');
+  await setMeta('updateProblem', want === currentVersion() ? '' : `The new files (version ${want}) were written to Downloads/${DOWNLOAD_DIR}, but this extension is still ${currentVersion()}: it is not loaded from that folder. Remove it and load the folder Downloads/${DOWNLOAD_DIR} once ("Load unpacked"); after that updates are automatic.`);
 }
 
 export const storedFolderName = () => getMeta<string>('updateDirName', '');

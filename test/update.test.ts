@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { deflateRawSync, crc32 } from 'node:zlib';
 import { readZip, safePath } from '../src/core/zip.ts';
-import { checkFolder, isNewer, parseRelease, planUpdate, writeFiles, type Dir } from '../src/core/update.ts';
+import { checkFolder, downloadNames, isNewer, parseRelease, planUpdate, writeFiles, type Dir } from '../src/core/update.ts';
 
 /** A zip writer for tests: some entries deflated, some stored. */
 function makeZip(files: Record<string, string>, stored = false): Uint8Array {
@@ -89,5 +89,13 @@ describe('writing the update', () => {
     expect(await checkFolder(memDir({ 'manifest.json': manifest('2026.12.3') }))).toBe('2026.12.3');
     await expect(checkFolder(memDir({}))).rejects.toThrow(/no manifest/);
     await expect(checkFolder(memDir({ 'manifest.json': manifest('1', 'Some Other Extension') }))).rejects.toThrow(/not TurboViewer/);
+  });
+});
+
+describe('downloads route', () => {
+  it('writes the manifest last and under TurboViewer/', () => {
+    const f = (path: string) => ({ path, data: new Uint8Array(1) });
+    expect(downloadNames([f('manifest.json'), f('background.js'), f('icons/a.png')])).toEqual([
+      { path: 'background.js', filename: 'TurboViewer/background.js' }, { path: 'icons/a.png', filename: 'TurboViewer/icons/a.png' }, { path: 'manifest.json', filename: 'TurboViewer/manifest.json' }]);
   });
 });

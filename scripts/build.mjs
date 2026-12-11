@@ -29,6 +29,7 @@ function manifestFor(target) {
   m.version = version;
   const gecko = m.browser_specific_settings; delete m.browser_specific_settings;
   if (target.startsWith('firefox')) {
+    m.permissions = m.permissions.filter((p) => p !== 'downloads'); // Firefox updates a signed install itself
     m.background = { scripts: ['background.js'] };
     m.browser_specific_settings = { gecko: { ...gecko.gecko, strict_min_version: '128.0', data_collection_permissions: { required: ['none'] }, ...(selfHosted ? { update_url: 'https://github.com/TurboNZL/turboviewer/releases/latest/download/updates.json' } : {}) }, gecko_android: { strict_min_version: '128.0' } };
   } else m.background = { service_worker: 'background.js' };

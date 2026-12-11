@@ -9,7 +9,7 @@ import { buildReport, sendReport, type AppFacts } from '../core/diagnostics.ts';
 import { NO_ACCOUNT, cleanAccount, listAccounts, reassign } from '../core/accounts.ts';
 import { groupImports, importIdFor, removeImport, upsertImport, visibleWatches, type ImportInfo } from '../core/imports.ts';
 import { allWatches, clearWatches, getMeta, putWatches, removeWatches, setMeta } from './db.ts';
-import { autoCheckOn, canUpdateInPlace, checkNow, currentVersion, installUpdate, isUpdate, lastState, nativeApp, pickFolder, storedFolderName, type UpdateState } from './updater.ts';
+import { autoCheckOn, autoInstallOn, canUpdateViaDownloads, installViaDownloads, canUpdateInPlace, checkNow, currentVersion, installUpdate, isUpdate, lastState, nativeApp, pickFolder, storedFolderName, type UpdateState } from './updater.ts';
 import { calendar, clockChart, esc, hourChart, series, split, weekdayChart } from './charts.ts';
 
 type Tab = 'overview' | 'top' | 'activity' | 'insights' | 'history' | 'data' | 'app';
@@ -20,7 +20,7 @@ const DEFAULT_LOOK: Look = { captions: { size: 100, color: '#ffffff', bg: '#0000
 interface DiagSettings { on: boolean; repo: string; token: string }
 const DEFAULT_DIAG: DiagSettings = { on: false, repo: 'TurboNZL/turbofeedback', token: '' };
 const state = {
-  tab: 'overview' as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], update: null as UpdateState | null, autoUpdate: true, folder: '', updateMsg: '', updateBusy: false, thumbs: false, diag: DEFAULT_DIAG as DiagSettings, diagShow: false, diagMsg: '', look: DEFAULT_LOOK as Look, device: 'This browser', account: '', importAccount: '',
+  tab: 'overview' as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], update: null as UpdateState | null, autoUpdate: true, autoInstall: false, updateProblem: '', folder: '', updateMsg: '', updateBusy: false, thumbs: false, diag: DEFAULT_DIAG as DiagSettings, diagShow: false, diagMsg: '', look: DEFAULT_LOOK as Look, device: 'This browser', account: '', importAccount: '',
   top: { kind: 'channels' as 'channels' | 'videos', by: 'plays' as 'plays' | 'ms' }, metric: 'auto' as 'auto' | 'plays' | 'ms', historyLimit: 100, notice: null as { kind: 'ok' | 'bad'; text: string } | null,
 };
 
@@ -31,6 +31,7 @@ const dur = (ms: number) => (ms > 0 ? formatDuration(ms) : '—');
 async function load(): Promise<void> {
   state.all = dropTakeoutTwins(await allWatches());
   state.imports = await getMeta<ImportInfo[]>('imports', []);
+  state.autoInstall = await autoInstallOn(); state.updateProblem = await getMeta('updateProblem', '');
   state.update = await lastState(); state.autoUpdate = await autoCheckOn(); state.folder = await storedFolderName();
   state.thumbs = await getMeta('thumbs', false);
   state.device = await getMeta('device', 'This browser');
@@ -81,9 +82,12 @@ function updatesCard(): string {
     ? (u.latest.apkUrl ? `<div class="form"><button class="btn btn-accent" id="updApk"${state.updateBusy ? ' disabled' : ''}>Download and install ${esc(u.latest.version)}</button></div><p class="muted">The app downloads the update from GitHub; Android then asks you to confirm the install. The first time it may ask to allow installs from TurboViewer.</p>` : `<p class="muted">This release has no Android app file yet.</p>`)
     : inPlace
     ? `<div class="form"><button class="btn" id="updPick">${state.folder ? `Folder: ${esc(state.folder)} (change)` : 'Choose the extension folder'}</button><button class="btn btn-accent" id="updInstall"${state.folder && !state.updateBusy ? '' : ' disabled'}>Install ${esc(u.latest.version)}</button></div><p class="muted">Pick the folder you loaded as the unpacked extension once; the update is downloaded from GitHub, checked, written into that folder, and the extension reloads itself.</p>`
+    : canUpdateViaDownloads() && !isFirefox()
+    ? `<div class="form"><button class="btn btn-accent" id="updDl"${state.updateBusy ? ' disabled' : ''}>Install ${esc(u.latest.version)} now</button></div><p class="muted">This browser cannot write to the extension folder directly, so updates are written through the browser's downloads into <b>Downloads/TurboViewer</b>. That works when you load the extension from that folder (Load unpacked).</p>`
     : isFirefox() ? `<p class="muted">Firefox updates this extension by itself when it was installed from the signed .xpi from the releases page (it checks about once a day). To update right now: Firefox menu → Add-ons → TurboViewer → ⋯ → Check for updates.</p><div class="form"><a class="btn" style="text-decoration:none" href="${esc(u.latest.page)}" target="_blank" rel="noreferrer noopener">Open the release page</a></div>`
     : `<div class="form"><a class="btn btn-accent" style="text-decoration:none" href="${esc(u.latest.zipUrl ?? u.latest.page)}" target="_blank" rel="noreferrer noopener">Download ${esc(u.latest.version)}</a></div><p class="muted">This browser cannot write to the extension folder. A signed Firefox install updates itself; otherwise download the zip and replace the files.</p>`;
   return `<h2>Updates</h2><div class="card">${head}${how}${state.updateMsg ? `<div class="notice" role="status">${esc(state.updateMsg)}</div>` : ''}
+    ${canUpdateViaDownloads() && !inPlace && !nativeApp() && !isFirefox() ? `<label class="check"><input type="checkbox" id="autoInstall" ${state.autoInstall ? 'checked' : ''}> Install updates automatically <span class="muted">(when a check finds one, the files are replaced and the extension reloads)</span></label>${state.updateProblem ? `<div class="notice bad" role="status">${esc(state.updateProblem)}</div>` : ''}` : ''}
     <div class="form"><button class="btn" id="updCheck"${state.updateBusy ? ' disabled' : ''}>Check now</button><label class="check"><input type="checkbox" id="autoUpdate" ${state.autoUpdate ? 'checked' : ''}> Check for updates every 12 hours</label></div>
     <p class="muted">A check is one anonymous request to this project's GitHub releases page, with nothing about you in it. Turn it off and nothing is ever sent.</p></div>`;
 }
@@ -357,7 +361,7 @@ const restore = (file: File) => serial(async () => {
 
 function wire(): void {
   document.addEventListener('click', async (e) => {
-    const t = (e.target as HTMLElement).closest<HTMLElement>('#updCheck,#updApk,#updPick,#updInstall,[data-tab],[data-go],[data-kind],[data-by],[data-metric],[data-del],[data-imp-hide],[data-imp-del],[data-acctdel],#lk-reset-cap,#diagShow,#diagSend,#more,#export,#exportEnc,#wipe,#clear');
+    const t = (e.target as HTMLElement).closest<HTMLElement>('#updCheck,#updDl,#updApk,#updPick,#updInstall,[data-tab],[data-go],[data-kind],[data-by],[data-metric],[data-del],[data-imp-hide],[data-imp-del],[data-acctdel],#lk-reset-cap,#diagShow,#diagSend,#more,#export,#exportEnc,#wipe,#clear');
     if (!t) return;
     const d = t.dataset;
     if (d.tab || d.go) { state.tab = (d.tab ?? d.go) as Tab; state.notice = null; render(); $('view').focus({ preventScroll: true }); }
@@ -386,6 +390,7 @@ function wire(): void {
       }
     }
     else if (t.id === 'updCheck') { state.updateBusy = true; state.updateMsg = 'Checking…'; render(); state.update = await checkNow(); state.updateBusy = false; state.updateMsg = state.update.error ? '' : isUpdate(state.update) ? '' : 'You are up to date.'; render(); }
+    else if (t.id === 'updDl' && isUpdate(state.update)) { state.updateBusy = true; render(); try { await installViaDownloads(state.update.latest, (m) => { state.updateMsg = m; render(); }); } catch (err) { state.updateMsg = (err as Error).message; } state.updateBusy = false; render(); }
     else if (t.id === 'updApk' && isUpdate(state.update) && state.update.latest.apkUrl) { state.updateMsg = 'Downloading… Android will ask you to confirm the install when it is ready.'; render(); nativeApp()!.installUpdate(state.update.latest.apkUrl); }
     else if (t.id === 'updPick') { try { await pickFolder(); state.folder = await storedFolderName(); state.updateMsg = ''; } catch (err) { if ((err as Error).name !== 'AbortError') state.updateMsg = (err as Error).message; } render(); }
     else if (t.id === 'updInstall' && isUpdate(state.update)) {
@@ -413,6 +418,7 @@ function wire(): void {
     const el = e.target as HTMLInputElement & HTMLSelectElement, id = el.id, f = state.filter;
     if (id === 'takeout' && el.files?.length) { await importTakeout(el.files); el.value = ''; return; }
     if (id === 'restore' && el.files?.[0]) { await restore(el.files[0]); el.value = ''; return; }
+    if (id === 'autoInstall') { state.autoInstall = el.checked; await setMeta('autoInstall', el.checked); if (el.checked) await setMeta('autoUpdate', true); render(); return; }
     if (id === 'autoUpdate') { state.autoUpdate = el.checked; await setMeta('autoUpdate', el.checked); return; }
     if (id === 'thumbs') { state.thumbs = el.checked; await setMeta('thumbs', el.checked); return; }
     if (id === 'account' && el.closest('#filters')) { f.account = el.value; await saveFilter(); refreshFilters(); render(); return; }

@@ -209,6 +209,25 @@ await up.waitForFunction(() => /Updated to 9999\.1\.0/.test(document.querySelect
 const written = await up.evaluate(async () => { const d = await navigator.storage.getDirectory(); const m = JSON.parse(await (await (await d.getFileHandle('manifest.json')).getFile()).text()); const i = await (await d.getDirectoryHandle('icons')).getFileHandle('icon-128.png'); return { version: m.version, hasBg: !!(await d.getFileHandle('background.js')), icon: (await i.getFile()).size }; });
 assert.equal(written.version, '9999.1.0'); assert.ok(written.hasBg && written.icon > 1000, 'files were written, nested ones too');
 console.log('updater wrote', JSON.stringify(written));
+// a browser without the folder picker (Brave): updates go through the downloads API into Downloads/TurboViewer, manifest last
+{
+  const dl = await ctx.newPage();
+  await dl.addInitScript(() => {
+    window.showDirectoryPicker = undefined; window.__dl = [];
+    const d = chrome.downloads; d.download = async (o) => { window.__dl.push([o.filename, o.conflictAction, o.saveAs, o.url.slice(0, 12)]); return window.__dl.length; };
+    d.search = async () => [{ state: 'complete' }];
+    chrome.runtime.reload = () => { window.__reloaded = true; };
+  });
+  await dl.goto(`chrome-extension://${extId}/stats.html?tab=app`);
+  await dl.click('#updCheck');
+  await dl.waitForSelector('#updDl'); await dl.waitForSelector('#autoInstall');
+  await dl.click('#updDl');
+  await dl.waitForFunction(() => /Updated to 9999\.1\.0/.test(document.querySelector('main')?.textContent ?? ''), null, { timeout: 20000 });
+  const got = await dl.evaluate(() => window.__dl);
+  assert.ok(got.length > 5 && got.every((g) => g[0].startsWith('TurboViewer/') && g[1] === 'overwrite' && g[2] === false && g[3].startsWith('data:')), 'files go to Downloads/TurboViewer, overwriting');
+  assert.equal(got.at(-1)[0], 'TurboViewer/manifest.json', 'the manifest is written last');
+  await dl.close();
+}
 
 assert.deepEqual(errors, [], 'no page errors on the fake youtube page');
 await ctx.close();
