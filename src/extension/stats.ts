@@ -1,5 +1,5 @@
 import { themeSelects, watchThemeTokens } from './appearance.ts';
-import { CAPTION_BG_COLOURS, CAPTION_FONTS, CAPTION_SIZES, CAPTION_TEXT_COLOURS, DEFAULT_CAPTIONS, captionFamily, captionShadow, normalizeLook, rgba, type Look, type ThemeTokens } from '../core/look.ts';
+import { QUALITIES, CAPTION_BG_COLOURS, CAPTION_FONTS, CAPTION_SIZES, CAPTION_TEXT_COLOURS, DEFAULT_CAPTIONS, captionFamily, captionShadow, normalizeLook, rgba, type Look, type ThemeTokens } from '../core/look.ts';
 import { DAY, channelUrl, completion, formatDuration, thumbUrl, watchUrl, type Watch } from '../core/model.ts';
 import { RANGES, computeStats, timeSeries, type Stats, type TopRow } from '../core/stats.ts';
 import { computeInsights } from '../core/insights.ts';
@@ -226,6 +226,7 @@ function youtubeLook(): string {
   const lk = state.look, c = lk.captions, pct = Math.round(((c.size - CAPTION_SIZES.min) / (CAPTION_SIZES.max - CAPTION_SIZES.min)) * 100);
   const sample = `<div class="cap-stage"><span id="capSample" style="color:${c.color};background:${rgba(c.bg, c.bgOpacity / 100)};text-shadow:${captionShadow(c.edge)};font-family:${captionFamily(c.font)};font-size:${Math.round(16 * c.size / 100)}px">This is how captions look</span></div>`;
   return `<h2>YouTube</h2><div class="card">${sw('lk-page', lk.page === 'app', 'Use this app’s look on YouTube', 'Recolours YouTube’s page, buttons and chips with the theme chosen under Appearance. Best effort: parts YouTube paints itself keep their colours.')}</div>
+  <h2>Video quality</h2><div class="card">${choices('quality', 'Quality', QUALITIES, lk.quality)}<p class="muted">Asks YouTube’s player for this quality when a video starts (mobile YouTube hides its own quality menu). If a video does not offer it, the next lower one is used. Auto lets YouTube decide.</p></div>
   <h2>Captions</h2><div class="card">${sample}
     <div class="form"><label class="lbl" for="lk-size">Size</label><input class="bt-range grow" type="range" id="lk-size" min="${CAPTION_SIZES.min}" max="${CAPTION_SIZES.max}" step="${CAPTION_SIZES.step}" value="${c.size}" style="--p:${pct}%" aria-valuetext="${c.size}%"><b id="lk-size-v">${c.size}%</b></div>
     ${choices('font', 'Font', CAPTION_FONTS, c.font)}
@@ -569,6 +570,7 @@ async function toggled(id: string, on: boolean): Promise<void> {
 /** A caption choice (font, edge, colours, opacity, size). */
 async function setCaption(k: string, v: string): Promise<void> {
   const c = state.look.captions;
+  if (k === 'quality') { state.look.quality = v; await saveLook(); render(); return; }
   if (k === 'size' || k === 'bgOpacity') (c as unknown as Record<string, number>)[k] = Number(v);
   else if (k === 'font' || k === 'edge' || k === 'color' || k === 'bg') (c as unknown as Record<string, string>)[k] = v;
   else return;

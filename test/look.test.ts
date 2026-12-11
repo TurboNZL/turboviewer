@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hslToHex, lookCss, normalizeLook, normalizeTokens, scaledCaptionPx } from '../src/core/look.ts';
+import { pickQuality, hslToHex, lookCss, normalizeLook, normalizeTokens, scaledCaptionPx } from '../src/core/look.ts';
 import { buildReport } from '../src/core/diagnostics.ts';
 
 const tokens = { bg: '#101014', surface: '#18181d', raised: '#202027', fg: '#f2f2f5', muted: '#a8a8b4', accent: '#8b5cf6', accentFg: '#ffffff', line: '#2a2a33', ctlR: 8, cardR: 12, chipR: 9999, dark: true };
@@ -64,5 +64,15 @@ describe('LAN sync pairing', () => {
     expect(normalizeAddress('8.8.8.8')).toBeNull();
     expect(normalizeAddress('example.com')).toBeNull();
     expect(normalizeAddress('192.168.1.300')).toBeNull();
+  });
+});
+
+describe('video quality', () => {
+  it('is kept when valid, auto otherwise', () => { expect(normalizeLook({ quality: 'hd1080' }).quality).toBe('hd1080'); expect(normalizeLook({ quality: 'nope' }).quality).toBe('auto'); expect(normalizeLook(null).quality).toBe('auto'); });
+  it('picks the wanted level or the best one below it', () => {
+    expect(pickQuality('hd1080', ['hd1080', 'hd720', 'auto'])).toBe('hd1080');
+    expect(pickQuality('hd1080', ['hd720', 'large', 'auto'])).toBe('hd720');
+    expect(pickQuality('large', ['hd1080', 'hd720'])).toBeNull();
+    expect(pickQuality('auto', ['hd720'])).toBeNull();
   });
 });

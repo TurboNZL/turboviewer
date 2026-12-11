@@ -8,11 +8,21 @@ export interface Captions { size: number; color: string; bg: string; bgOpacity: 
 /** The engine theme's colours as #rrggbb, plus the corner radius of controls and cards in px. */
 export interface ThemeTokens { bg: string; surface: string; raised: string; fg: string; muted: string; accent: string; accentFg: string; line: string; ctlR: number; cardR: number; chipR: number; dark: boolean }
 /** `page: 'app'` recolours YouTube with the app's theme; `'off'` leaves YouTube's own colours. */
-export interface Look { captions: Captions; page: 'app' | 'off'; theme: ThemeTokens | null }
+export interface Look { captions: Captions; page: 'app' | 'off'; theme: ThemeTokens | null; quality: Quality }
+/** YouTube's own names for playback quality, best first; 'auto' leaves the choice to YouTube. */
+export const QUALITIES: [string, string][] = [['auto', 'Auto'], ['hd2160', '4K'], ['hd1440', '1440p'], ['hd1080', '1080p'], ['hd720', '720p'], ['large', '480p'], ['medium', '360p'], ['small', '240p'], ['tiny', '144p']];
+export type Quality = string;
+/** The wanted level, or the best one at or below it that the player offers (levels as the player lists them); null when none fits. */
+export function pickQuality(want: string, offered: string[]): string | null {
+  if (want === 'auto') return null;
+  const order = QUALITIES.map(([v]) => v).filter((v) => v !== 'auto'), i = order.indexOf(want);
+  if (i < 0) return null;
+  return order.slice(i).find((q) => offered.includes(q)) ?? null;
+}
 
 export const CAPTION_SIZES = { min: 50, max: 300, step: 10 } as const;
 export const DEFAULT_CAPTIONS: Captions = { size: 100, color: '#ffffff', bg: '#000000', bgOpacity: 75, edge: 'none', font: 'default' };
-export const DEFAULT_LOOK: Look = { captions: { ...DEFAULT_CAPTIONS }, page: 'app', theme: null };
+export const DEFAULT_LOOK: Look = { captions: { ...DEFAULT_CAPTIONS }, page: 'app', theme: null, quality: 'auto' };
 /** Caption colours offered as swatches (no colour wheel: a native colour input is the OS's control, not the theme's). */
 export const CAPTION_TEXT_COLOURS = ['#ffffff', '#ffff00', '#00ffff', '#00ff00', '#ff79c6', '#000000'];
 export const CAPTION_BG_COLOURS = ['#000000', '#1f1f26', '#ffffff', '#003366', '#4a0033'];
@@ -24,7 +34,7 @@ const clamp = (n: number, a: number, b: number) => Math.max(a, Math.min(b, n));
 
 /** Reads a saved look, including the round-4 shape (`page: { mode, accent }`), into the current one. A page theme is on unless switched off. */
 export function normalizeLook(raw: unknown): Look {
-  const r = (raw && typeof raw === 'object' ? raw : {}) as { captions?: Partial<Captions>; page?: unknown; theme?: unknown };
+  const r = (raw && typeof raw === 'object' ? raw : {}) as { captions?: Partial<Captions>; page?: unknown; theme?: unknown; quality?: unknown };
   const c = r.captions ?? {};
   const size = Number(c.size);
   const captions: Captions = {
@@ -34,7 +44,7 @@ export function normalizeLook(raw: unknown): Look {
     edge: c.edge === 'shadow' || c.edge === 'outline' ? c.edge : 'none',
     font: CAPTION_FONTS.some(([v]) => v === c.font) ? c.font! : 'default',
   };
-  return { captions, page: r.page === 'off' ? 'off' : 'app', theme: normalizeTokens(r.theme) };
+  return { captions, page: r.page === 'off' ? 'off' : 'app', theme: normalizeTokens(r.theme), quality: QUALITIES.some(([v]) => v === r.quality) ? (r.quality as string) : 'auto' };
 }
 
 export function normalizeTokens(raw: unknown): ThemeTokens | null {
@@ -95,7 +105,7 @@ export function pageCss(t: ThemeTokens): string {
   };
   const vars = Object.entries(v).map(([k, x]) => `--yt-spec-${k}:${x}!important`).join(';');
   const r = (n: number) => `${Math.round(n)}px`;
-  return `html,html[dark],html[darker-dark-theme],:root{${vars};color-scheme:${t.dark ? 'dark' : 'light'}}`
+  return `html,html[dark],html[darker-dark-theme],:root,body,ytm-app,ytd-app,#app,[dark],[system-icons]{${vars};color-scheme:${t.dark ? 'dark' : 'light'}}`
     + `body,ytm-app,ytd-app,#page-manager,ytm-mobile-topbar-renderer,#masthead-container,ytd-masthead{background-color:${t.bg}!important}`
     + `.yt-spec-button-shape-next,ytm-button-renderer button,.yt-spec-button-shape-next--size-m{border-radius:${r(t.ctlR)}!important}`
     + `.yt-spec-button-shape-next--filled.yt-spec-button-shape-next--call-to-action,.yt-spec-button-shape-next--filled.yt-spec-button-shape-next--overlay-dark{background-color:${t.accent}!important;color:${t.accentFg}!important}`

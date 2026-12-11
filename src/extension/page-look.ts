@@ -1,4 +1,4 @@
-import { lookCss, normalizeLook, scaledCaptionPx, type Look } from '../core/look.ts';
+import { lookCss, normalizeLook, pickQuality, scaledCaptionPx, type Look } from '../core/look.ts';
 
 /**
  * Puts the app's look on YouTube's page (both the Android app's WebViews and youtube.com with the extension): one style element for colours
@@ -7,7 +7,26 @@ import { lookCss, normalizeLook, scaledCaptionPx, type Look } from '../core/look
  */
 let current: Look = normalizeLook(null);
 let observer: MutationObserver | null = null;
-const info = { seen: 0, scaled: 0, lastPx: 0 };
+const info = { seen: 0, scaled: 0, lastPx: 0, qualityTried: 0, qualitySet: 0, qualityLevels: 0, qualityNoApi: 0 };
+type Player = { getAvailableQualityLevels?: () => string[]; setPlaybackQualityRange?: (a: string, b?: string) => void; setPlaybackQuality?: (q: string) => void };
+
+/**
+ * Applies the chosen video quality through the player's own API (the same calls YouTube's quality menu makes). Mobile YouTube hides the
+ * menu, so this is the only control. Tried when a video starts playing and when the setting changes; does nothing on 'auto'.
+ * Diagnostics count tries, successes, levels offered and "no API found", so a device report shows whether the player answers.
+ */
+export function applyQuality(doc: Document = document): void {
+  if (current.quality === 'auto') return;
+  const player = doc.querySelector<HTMLElement & Player>('#movie_player, .html5-video-player');
+  if (!player || typeof player.getAvailableQualityLevels !== 'function') { info.qualityNoApi++; return; }
+  info.qualityTried++;
+  const levels = player.getAvailableQualityLevels() ?? [];
+  info.qualityLevels = levels.length;
+  const q = pickQuality(current.quality, levels);
+  if (!q) return;
+  try { player.setPlaybackQualityRange?.(q, q); player.setPlaybackQuality?.(q); info.qualitySet++; } catch { /* the player was not ready: the next play event tries again */ }
+}
+let qualityHooked = false;
 
 function styleEl(doc: Document): HTMLStyleElement | null {
   const host = doc.head || doc.documentElement;
@@ -40,6 +59,8 @@ export function applyLook(raw: unknown, doc: Document = document): void {
   const st = styleEl(doc);
   if (st) st.textContent = lookCss(current);
   scaleAll(doc);
+  applyQuality(doc);
+  if (!qualityHooked && doc.addEventListener) { qualityHooked = true; for (const ev of ['playing', 'loadeddata']) doc.addEventListener(ev, () => { applyQuality(doc); setTimeout(() => applyQuality(doc), 1500); }, true); }
   if (!observer && typeof MutationObserver !== 'undefined' && doc.documentElement) {
     let queued = false;
     observer = new MutationObserver((muts) => {
@@ -60,6 +81,6 @@ export function captionInfo(doc: Document = document): Record<string, number | b
   const n = want ? parseInt(want.slice(1), 16) : 0;
   return {
     captionSegments: doc.querySelectorAll('.ytp-caption-segment').length, captionsSeen: info.seen, captionsScaled: info.scaled, captionPx: info.lastPx,
-    captionSize: current.captions.size, themeOn: !!want, themeOnBody: !!want && body.replace(/\s/g, '') === `rgb(${n >> 16},${(n >> 8) & 255},${n & 255})`,
+    captionSize: current.captions.size, qualityWanted: current.quality !== 'auto', qualityTried: info.qualityTried, qualitySet: info.qualitySet, qualityLevels: info.qualityLevels, qualityNoApi: info.qualityNoApi, themeOn: !!want, themeOnBody: !!want && body.replace(/\s/g, '') === `rgb(${n >> 16},${(n >> 8) & 255},${n & 255})`,
   };
 }

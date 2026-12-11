@@ -796,9 +796,17 @@ public class MainActivity extends Activity {
     private String lastHighlight;
 
     /** Colours the dock, the system bars and the page backgrounds from the engine theme the settings page stored (look.theme, #rrggbb values). */
+    private String lastThemeKey = "";
+
     private void applyDockTheme() {
         try {
             String m = store.getMeta("look");
+            // the stats page saves the look whenever the theme changes, often with the same colours (a caption or quality choice, a radius):
+            // repainting the window, the system bars and the WebView background for nothing makes the screen flash, so only a real change does it
+            JSONObject th = m.isEmpty() ? null : new JSONObject(m).optJSONObject("theme");
+            String key = th == null ? "" : th.toString();
+            if (key.equals(lastThemeKey) && !key.isEmpty()) return;
+            lastThemeKey = key;
             JSONObject t = m.isEmpty() ? null : new JSONObject(m).optJSONObject("theme");
             if (t != null) {
                 barBg = color(t.optString("surface"), barBg);
