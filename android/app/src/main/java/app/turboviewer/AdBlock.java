@@ -96,6 +96,9 @@ final class AdBlock {
         if (System.currentTimeMillis() - last > REFRESH_MS) update(c, null);
     }
 
+    /** Told (on the build thread) when the filter engine has finished building, so the page can hide what the first load missed. */
+    static volatile Runnable ready;
+
     static void rebuild(Context c) {
         final Context app = c.getApplicationContext();
         if (building) return;
@@ -125,6 +128,8 @@ final class AdBlock {
                     }
                 }
                 engine = e;
+                Runnable r = ready;
+                if (r != null) r.run();
                 status = e.networkRules() + " blocking rules, " + e.cosmeticRules() + " hiding rules from " + (lists == 0 ? "the built-in list" : lists + " list" + (lists == 1 ? "" : "s"));
             } catch (IOException | RuntimeException | OutOfMemoryError e) {
                 status = "Could not read the lists: " + e.getMessage();

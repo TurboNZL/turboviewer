@@ -158,12 +158,22 @@ function importedFiles(): string {
     ${groups.length ? '<p class="muted">Each file you import stays a group. <b>Hide</b> leaves its watches out of every stat without deleting them; <b>Remove</b> deletes the watches that came from that file. A watch that two files both contain belongs to the one imported first.</p>' : '<p class="muted">Nothing imported yet.</p>'}</div>`;
 }
 
+interface AppNative { adsBlocked?: () => boolean; setAdsBlocked?: (on: boolean) => void }
+const appNative = () => (globalThis as unknown as { TVNative?: AppNative }).TVNative;
+
+/** Settings that only exist in the Android app (the extension leaves them to the browser). */
+function appOnly(): string {
+  const n = appNative();
+  if (!n?.adsBlocked) return '';
+  return `<h2>Ad blocking</h2><div class="card"><label class="check"><input type="checkbox" id="adsOn" ${n.adsBlocked() ? 'checked' : ''}> Block ads and trackers on YouTube <span class="muted">(filter lists run inside the app; turning it off reloads the page)</span></label></div>`;
+}
+
 function appTab(): string {
   const settings = `  <h2>Appearance</h2><div class="card"><turbo-themes-picker></turbo-themes-picker><p class="muted">Looks are built in. Nothing is downloaded and nothing is sent.</p></div>
   <h2>Settings</h2><div class="card">
     <div class="form"><label for="device">This device is called</label><input class="input" type="text" id="device" value="${esc(state.device)}" maxlength="40"></div>
     <label class="check"><input type="checkbox" id="thumbs" ${state.thumbs ? 'checked' : ''}> Show video thumbnails <span class="muted">(loads each picture from YouTube's image server, which tells Google which videos you are looking at; off by default)</span></label></div>`;
-  return `${state.notice ? `<div class="notice ${state.notice.kind}" role="status">${esc(state.notice.text)}</div>` : ''}${updatesCard()}${settings}`;
+  return `${state.notice ? `<div class="notice ${state.notice.kind}" role="status">${esc(state.notice.text)}</div>` : ''}${updatesCard()}${appOnly()}${settings}`;
 }
 
 /** Who the history belongs to: labels the user chose (never read from Google), counted from the watches that carry them. */
@@ -349,6 +359,7 @@ function wire(): void {
     if (id === 'autoUpdate') { state.autoUpdate = el.checked; await setMeta('autoUpdate', el.checked); return; }
     if (id === 'thumbs') { state.thumbs = el.checked; await setMeta('thumbs', el.checked); return; }
     if (id === 'account' && el.closest('#filters')) { f.account = el.value; await saveFilter(); refreshFilters(); render(); return; }
+    if (id === 'adsOn') { appNative()?.setAdsBlocked?.(el.checked); return; }
     if (id === 'acctLabel') { state.account = cleanAccount(el.value); await setMeta('account', state.account); return; }
     if (id === 'importAccount') { state.importAccount = cleanAccount(el.value); await setMeta('importAccount', state.importAccount); return; }
     if (el.dataset?.acct !== undefined) { await renameAccount(el.dataset.acct, el.value); return; }

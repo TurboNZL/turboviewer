@@ -74,11 +74,11 @@ assert.ok(overflow <= 1, `no sideways scroll on a phone: ${overflow}`);
 assert.deepEqual(errors, [], 'no page errors on the stats page');
 
 // ---------- 2. YouTube's page with the app's injected scripts ----------
-const adblock = readFileSync(join(web, 'adblock.js'), 'utf8'), meta = readFileSync(join(web, 'meta.js'), 'utf8'), recorder = readFileSync(join(web, 'content-android.js'), 'utf8');
+const adblock = readFileSync(join(web, 'adblock.js'), 'utf8'), meta = readFileSync(join(web, 'meta.js'), 'utf8'), nativeJs = readFileSync(join(web, 'native.js'), 'utf8'), recorder = readFileSync(join(web, 'content-android.js'), 'utf8');
 const yt = await ctx.newPage();
 const errs2 = []; yt.on('pageerror', (e) => errs2.push(e.message));
-await yt.addInitScript(() => { window.__posts = []; window.__TV_DEVICE = 'Test phone'; setTimeout(() => { window.TVBridge = { post: (j) => window.__posts.push(JSON.parse(j)) }; }, 300); }); // the interface can appear late
-await yt.addInitScript(adblock); await yt.addInitScript(meta); await yt.addInitScript(recorder);
+await yt.addInitScript(() => { window.__posts = []; window.__navs = []; window.__TV_DEVICE = 'Test phone'; setTimeout(() => { window.TVBridge = { post: (j) => window.__posts.push(JSON.parse(j)), nav: (p) => window.__navs.push(p) }; }, 300); }); // the interface can appear late
+await yt.addInitScript(adblock); await yt.addInitScript(meta); await yt.addInitScript(nativeJs); await yt.addInitScript(recorder);
 const details = (id, title) => ({ videoDetails: { videoId: id, title, author: 'Phone channel', channelId: 'UC' + 'q'.repeat(22), lengthSeconds: '30', isLive: false }, streamingData: {}, adPlacements: [1] });
 await ctx.route('https://m.youtube.com/**', (r) => {
   const u = new URL(r.request().url());
@@ -113,6 +113,12 @@ await yt.waitForTimeout(6500);
 const shortPosts = await yt.evaluate(() => window.__posts.slice());
 assert.ok(shortPosts.length >= 1, 'the short was recorded');
 assert.equal(shortPosts.at(-1).kind, 'short'); assert.equal(shortPosts.at(-1).title, 'A short thing', 'a short has its title, not its id'); assert.equal(shortPosts.at(-1).channel, 'Phone channel');
+// one dock: YouTube's own bar is hidden, the dock can drive the page, and the page says where it is
+await yt.waitForTimeout(1200);
+assert.ok((await yt.evaluate(() => window.__navs)).includes('/shorts/bbbbbbbbbbb'), 'the app is told which page shows');
+await yt.evaluate(() => { document.body.insertAdjacentHTML('beforeend', '<ytm-pivot-bar-renderer id="pv"><ytm-pivot-bar-item-renderer><a href="/feed/subscriptions" id="subs">Subs</a></ytm-pivot-bar-item-renderer></ytm-pivot-bar-renderer>'); window.__clicked = 0; document.getElementById('subs').addEventListener('click', (e) => { e.preventDefault(); window.__clicked++; }); });
+assert.equal(await yt.$eval('#pv', (e) => getComputedStyle(e).display), 'none', "YouTube's own bottom bar is hidden");
+assert.equal(await yt.evaluate(() => window.__tvGo('/feed/subscriptions')), 'click'); assert.equal(await yt.evaluate(() => window.__clicked), 1, "the dock goes through YouTube's own link");
 assert.deepEqual(errs2, [], 'no page errors on the youtube page');
 
 await browser.close(); server.close();

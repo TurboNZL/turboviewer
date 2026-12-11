@@ -59,7 +59,8 @@ public class MainActivity extends Activity {
     private WebView yt, stats;
     private FrameLayout content, fullscreen;
     private LinearLayout bar;
-    private Button tabVideo, tabStats, tabAds;
+    private Button tabHome, tabShorts, tabSubs, tabYou, tabStats;
+    private boolean statsLoaded, showingStats;
     private View customView;
     private WebChromeClient.CustomViewCallback customCallback;
     private ValueCallback<Uri[]> fileCallback;
@@ -84,16 +85,16 @@ public class MainActivity extends Activity {
         bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setBackgroundColor(BAR);
-        tabVideo = tab("Videos", v -> show(false));
+        tabHome = tab("Home", v -> goYoutube("/"));
+        tabShorts = tab("Shorts", v -> goYoutube("/shorts"));
+        tabSubs = tab("Subs", v -> goYoutube("/feed/subscriptions"));
+        tabYou = tab("You", v -> goYoutube("/feed/library"));
         tabStats = tab("Stats", v -> show(true));
-        tabAds = tab("", v -> {
-            AdBlock.setEnabled(this, !AdBlock.enabled(this));
-            label();
-            yt.reload();
-        });
-        bar.addView(tabVideo, new LinearLayout.LayoutParams(0, dp(52), 1));
-        bar.addView(tabStats, new LinearLayout.LayoutParams(0, dp(52), 1));
-        bar.addView(tabAds, new LinearLayout.LayoutParams(0, dp(52), 1));
+        for (Button t : new Button[]{tabHome, tabShorts, tabSubs, tabYou, tabStats}) {
+            t.setTextSize(13);
+            t.setPadding(0, 0, 0, 0);
+            bar.addView(t, new LinearLayout.LayoutParams(0, dp(52), 1));
+        }
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -109,12 +110,32 @@ public class MainActivity extends Activity {
 
         setupYoutube();
         setupStats();
-        label();
         show(false);
+        AdBlock.ready = () -> runOnUiThread(() -> {
+            String hide = AdBlock.enabled(this) ? AdBlock.hidingScript(currentUrl) : null;
+            if (hide != null) yt.evaluateJavascript(hide, null);
+        });
 
         Uri start = getIntent() == null ? null : getIntent().getData();
         yt.loadUrl(start != null && Policy.allowedHost(start.getHost()) ? start.toString() : HOME);
+        // The stats page is only needed when it is opened (or a little after the first page is up), so it does not compete with YouTube at start.
+        yt.postDelayed(this::loadStatsOnce, 6000);
+    }
+
+    private void loadStatsOnce() {
+        if (statsLoaded) return;
+        statsLoaded = true;
         stats.loadUrl(STATS_URL);
+    }
+
+    private void goYoutube(String path) {
+        show(false);
+        String cur = Uri.parse(currentUrl).getPath();
+        if (path.equals(cur == null ? "" : cur) && yt.getScrollY() > 0) {
+            yt.scrollTo(0, 0);
+            return;
+        }
+        yt.evaluateJavascript("window.__tvGo?__tvGo(" + JSONObject.quote(path) + "):location.assign(" + JSONObject.quote(path) + ")", null);
     }
 
     @Override
@@ -255,7 +276,7 @@ public class MainActivity extends Activity {
             scriptHandler.remove();
             scriptHandler = null;
         }
-        pageScripts = "window.__TV_DEVICE=" + JSONObject.quote(device) + ";window.__TV_ACCOUNT=" + JSONObject.quote(account) + ";\n" + asset("web/adblock.js") + "\n" + asset("web/meta.js") + "\n" + asset("web/content-android.js");
+        pageScripts = "window.__TV_DEVICE=" + JSONObject.quote(device) + ";window.__TV_ACCOUNT=" + JSONObject.quote(account) + ";\n" + asset("web/adblock.js") + "\n" + asset("web/meta.js") + "\n" + asset("web/native.js") + "\n" + asset("web/content-android.js");
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             scriptHandler = WebViewCompat.addDocumentStartJavaScript(yt, pageScripts, Collections.singleton("https://*.youtube.com"));
         }
@@ -263,6 +284,12 @@ public class MainActivity extends Activity {
 
     /** What YouTube's page may call: add one watch record. It cannot read the history. */
     private final class RecorderBridge {
+        @JavascriptInterface
+        public void nav(String path) {
+            if (path == null || path.length() > 200) return;
+            runOnUiThread(() -> highlight(path));
+        }
+
         @JavascriptInterface
         public void post(String json) {
             if (json == null || !store.putOne(json)) return;
@@ -387,6 +414,20 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public boolean adsBlocked() {
+            return AdBlock.enabled(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public void setAdsBlocked(boolean on) {
+            AdBlock.setEnabled(MainActivity.this, on);
+            runOnUiThread(() -> {
+                if (on) AdBlock.ensure(getApplicationContext());
+                yt.reload();
+            });
+        }
+
+        @JavascriptInterface
         public String version() {
             return BuildConfig.VERSION_NAME;
         }
@@ -480,20 +521,27 @@ public class MainActivity extends Activity {
     }
 
     private void show(boolean showStats) {
+        showingStats = showStats;
+        if (showStats) loadStatsOnce();
         stats.setVisibility(showStats ? View.VISIBLE : View.GONE);
         yt.setVisibility(showStats ? View.GONE : View.VISIBLE);
-        tabVideo.setTextColor(showStats ? DIM : ACCENT);
-        tabStats.setTextColor(showStats ? ACCENT : DIM);
+        highlight(showStats ? null : Uri.parse(currentUrl).getPath());
         if (showStats) tellStats();
+    }
+
+    /** Lights the dock item for the page that is showing (null: the stats page). */
+    private void highlight(String path) {
+        if (showingStats && path != null) return;
+        String p = path == null ? "" : path;
+        tabHome.setTextColor(!showingStats && (p.equals("/") || p.equals("") || p.equals("/results") || p.startsWith("/watch")) ? ACCENT : DIM);
+        tabShorts.setTextColor(!showingStats && p.startsWith("/shorts") ? ACCENT : DIM);
+        tabSubs.setTextColor(!showingStats && p.startsWith("/feed/subscriptions") ? ACCENT : DIM);
+        tabYou.setTextColor(!showingStats && (p.startsWith("/feed/library") || p.startsWith("/feed/history") || p.startsWith("/playlist") || p.startsWith("/channel") || p.startsWith("/@")) ? ACCENT : DIM);
+        tabStats.setTextColor(showingStats ? ACCENT : DIM);
     }
 
     private void tellStats() {
         stats.evaluateJavascript("window.__tvChanged&&window.__tvChanged()", null);
-    }
-
-    private void label() {
-        tabAds.setText(AdBlock.enabled(this) ? "Ads: blocked" : "Ads: shown");
-        tabAds.setTextColor(DIM);
     }
 
     private Button tab(String text, View.OnClickListener l) {

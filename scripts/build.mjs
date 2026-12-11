@@ -19,6 +19,7 @@ rmSync('dist', { recursive: true, force: true });
   cpSync('extension/icons', `${out}/icons`, { recursive: true });
   cpSync('android/app/src/main/assets/adblock.js', `${out}/adblock.js`);
   cpSync('extension/meta.js', `${out}/meta.js`);
+  cpSync('extension/native.js', `${out}/native.js`);
 }
 
 /** The two browsers differ only in the manifest: Chrome wants a service worker and ignores Firefox's keys; Firefox wants background scripts (no service workers), its own id, and says it collects no data. */
