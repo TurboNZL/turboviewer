@@ -140,6 +140,31 @@ const overflow = await stats.evaluate(() => document.documentElement.scrollWidth
 assert.ok(overflow <= 1, `horizontal overflow at 390px: ${overflow}`);
 await stats.screenshot({ path: join(shots, '4-phone-overview.png'), fullPage: true });
 
+// 3. the updater: a fake GitHub release (a newer build of this very extension) is found, downloaded, checked and written into a folder the
+// user "picked" (the browser's own private file system stands in for the native folder picker, which cannot be driven), then the extension reloads.
+const newZip = join(work, 'turboviewer-9999.1.0-extension.zip'), staged = join(work, 'staged');
+execFileSync('cp', ['-r', ext, staged]);
+const mf = JSON.parse((await import('node:fs')).readFileSync(join(staged, 'manifest.json'), 'utf8')); mf.version = '9999.1.0';
+writeFileSync(join(staged, 'manifest.json'), JSON.stringify(mf));
+execFileSync('zip', ['-qr', newZip, '.'], { cwd: staged });
+const zipBytes = (await import('node:fs')).readFileSync(newZip);
+await ctx.route('https://api.github.com/**', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ tag_name: 'v9999.1.0', body: 'Fake release for the test', html_url: 'https://github.com/TurboNZL/turboviewer/releases/tag/v9999.1.0', assets: [{ name: 'turboviewer-9999.1.0-extension.zip', browser_download_url: 'https://github.com/TurboNZL/turboviewer/releases/download/v9999.1.0/turboviewer-9999.1.0-extension.zip' }] }) }));
+await ctx.route('https://github.com/TurboNZL/turboviewer/releases/download/**', (r) => r.fulfill({ status: 200, contentType: 'application/zip', body: zipBytes }));
+const up = await ctx.newPage();
+await up.addInitScript(() => { window.showDirectoryPicker = async () => navigator.storage.getDirectory(); });
+await up.goto(`chrome-extension://${extId}/stats.html?tab=data`);
+await up.evaluate(async (v) => { const d = await navigator.storage.getDirectory(); const w = await (await d.getFileHandle('manifest.json', { create: true })).createWritable(); await w.write(JSON.stringify({ name: 'TurboViewer', version: v })); await w.close(); }, mf.version === '9999.1.0' ? '0.1.0' : '0.1.0');
+await up.click('#updCheck');
+await up.waitForFunction(() => /Version 9999\.1\.0/.test(document.querySelector('main')?.textContent ?? ''));
+await up.screenshot({ path: join(shots, '5-update-available.png'), fullPage: true });
+await up.click('#updPick');
+await up.waitForSelector('#updInstall:not([disabled])');
+await up.click('#updInstall');
+await up.waitForFunction(() => /Updated to 9999\.1\.0/.test(document.querySelector('main')?.textContent ?? ''), null, { timeout: 20000 });
+const written = await up.evaluate(async () => { const d = await navigator.storage.getDirectory(); const m = JSON.parse(await (await (await d.getFileHandle('manifest.json')).getFile()).text()); const i = await (await d.getDirectoryHandle('icons')).getFileHandle('icon-128.png'); return { version: m.version, hasBg: !!(await d.getFileHandle('background.js')), icon: (await i.getFile()).size }; });
+assert.equal(written.version, '9999.1.0'); assert.ok(written.hasBg && written.icon > 1000, 'files were written, nested ones too');
+console.log('updater wrote', JSON.stringify(written));
+
 assert.deepEqual(errors, [], 'no page errors on the fake youtube page');
 await ctx.close();
 console.log('E2E OK. screenshots in', shots);

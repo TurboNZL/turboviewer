@@ -1,8 +1,9 @@
 import { putWatches, getMeta } from './db.ts';
+import { autoCheckOn, checkNow, lastState, setBadge } from './updater.ts';
 import type { Watch } from '../core/model.ts';
 
 /** Writes the watches the content script sends, and opens the stats page from the toolbar button. Nothing leaves the browser. */
-type Api = { runtime: { onMessage: { addListener: (f: (m: unknown, s: unknown, send: (r: unknown) => void) => boolean | void) => void }; getURL: (p: string) => string }; tabs: { create: (o: { url: string }) => void }; action?: { onClicked: { addListener: (f: () => void) => void } } };
+type Api = { alarms?: { create: (n: string, o: { periodInMinutes: number; delayInMinutes?: number }) => void; onAlarm: { addListener: (f: (a: { name: string }) => void) => void } }; runtime: { onMessage: { addListener: (f: (m: unknown, s: unknown, send: (r: unknown) => void) => boolean | void) => void }; getURL: (p: string) => string }; tabs: { create: (o: { url: string }) => void }; action?: { onClicked: { addListener: (f: () => void) => void } } };
 const api = ((globalThis as unknown as { browser?: Api }).browser ?? (globalThis as unknown as { chrome: Api }).chrome);
 
 api.runtime.onMessage.addListener((m, _sender, send) => {
@@ -16,3 +17,8 @@ api.runtime.onMessage.addListener((m, _sender, send) => {
 });
 
 api.action?.onClicked.addListener(() => api.tabs.create({ url: api.runtime.getURL('stats.html') }));
+
+// Updates: a check every 12 hours (when switched on in Data > Updates) puts an arrow on the toolbar button when a newer release exists.
+api.alarms?.create('update-check', { periodInMinutes: 720, delayInMinutes: 5 });
+api.alarms?.onAlarm.addListener(async (a) => { if (a.name === 'update-check' && (await autoCheckOn())) await checkNow(); });
+lastState().then(setBadge);

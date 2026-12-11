@@ -6,13 +6,14 @@ import { dropTakeoutTwins, parseTakeout } from '../core/takeout.ts';
 import { makeBackup, mergeImports, mergeWatches, parseBackup, seal, unseal, type Sealed } from '../core/backup.ts';
 import { groupImports, importIdFor, removeImport, upsertImport, visibleWatches, type ImportInfo } from '../core/imports.ts';
 import { allWatches, clearWatches, getMeta, putWatches, removeWatches, setMeta } from './db.ts';
+import { autoCheckOn, canUpdateInPlace, checkNow, currentVersion, installUpdate, isUpdate, lastState, pickFolder, storedFolderName, type UpdateState } from './updater.ts';
 import { calendar, clockChart, esc, hourChart, series, split, weekdayChart } from './charts.ts';
 
 type Tab = 'overview' | 'top' | 'activity' | 'insights' | 'history' | 'data';
 const TABS: [Tab, string][] = [['overview', 'Overview'], ['top', 'Top'], ['activity', 'Activity'], ['insights', 'Insights'], ['history', 'History'], ['data', 'Data']];
 
 const state = {
-  tab: 'overview' as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], thumbs: false, device: 'This browser',
+  tab: 'overview' as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], update: null as UpdateState | null, autoUpdate: true, folder: '', updateMsg: '', updateBusy: false, thumbs: false, device: 'This browser',
   top: { kind: 'channels' as 'channels' | 'videos', by: 'plays' as 'plays' | 'ms' }, metric: 'auto' as 'auto' | 'plays' | 'ms', historyLimit: 100, notice: null as { kind: 'ok' | 'bad'; text: string } | null,
 };
 
@@ -23,6 +24,7 @@ const dur = (ms: number) => (ms > 0 ? formatDuration(ms) : '—');
 async function load(): Promise<void> {
   state.all = dropTakeoutTwins(await allWatches());
   state.imports = await getMeta<ImportInfo[]>('imports', []);
+  state.update = await lastState(); state.autoUpdate = await autoCheckOn(); state.folder = await storedFolderName();
   state.thumbs = await getMeta('thumbs', false);
   state.device = await getMeta('device', 'This browser');
   state.filter = { ...DEFAULT_FILTER, ...(await getMeta<Partial<Filter>>('filter', {})) };
@@ -51,6 +53,22 @@ function topRows(rows: TopRow[], kind: 'channels' | 'videos', by: 'plays' | 'ms'
 
 function empty(): string {
   return `<div class="empty"><h2>No history yet</h2><p class="muted">Watch something on YouTube with this extension on, and it appears here. To bring in your past,<br>import your Google Takeout watch history.</p><p><button class="btn primary" data-go="data">Import history</button></p></div>`;
+}
+
+/** A small notice on every tab when a newer release is out; the Data tab has the controls. */
+function updateBanner(): string {
+  return isUpdate(state.update) && state.tab !== 'data' ? `<div class="notice" role="status">TurboViewer ${esc(state.update.latest.version)} is available (you have ${esc(currentVersion())}). <button class="btn" data-go="data">Update</button></div>` : '';
+}
+
+function updatesCard(): string {
+  const u = state.update, newer = isUpdate(u), inPlace = canUpdateInPlace();
+  const head = newer ? `<p><b>Version ${esc(u.latest.version)}</b> is available. You have ${esc(currentVersion())}.</p>${u.latest.notes ? `<p class="muted">${esc(u.latest.notes.slice(0, 400))}</p>` : ''}` : `<p>You have the latest version (${esc(currentVersion())}).${u?.checkedAt ? ` <span class="muted">Checked ${new Date(u.checkedAt).toLocaleString()}.</span>` : ''}</p>${u?.error ? `<p class="muted">The last check failed: ${esc(u.error)}</p>` : ''}`;
+  const how = !newer ? '' : inPlace
+    ? `<div class="form"><button class="btn" id="updPick">${state.folder ? `Folder: ${esc(state.folder)} (change)` : 'Choose the extension folder'}</button><button class="btn primary" id="updInstall"${state.folder && !state.updateBusy ? '' : ' disabled'}>Install ${esc(u.latest.version)}</button></div><p class="muted">Pick the folder you loaded as the unpacked extension once; the update is downloaded from GitHub, checked, written into that folder, and the extension reloads itself.</p>`
+    : `<div class="form"><a class="btn primary" style="text-decoration:none" href="${esc(u.latest.zipUrl ?? u.latest.page)}" target="_blank" rel="noreferrer noopener">Download ${esc(u.latest.version)}</a></div><p class="muted">This browser cannot write to the extension folder. A signed Firefox install updates itself; otherwise download the zip and replace the files.</p>`;
+  return `<h2>Updates</h2><div class="card">${head}${how}${state.updateMsg ? `<div class="notice" role="status">${esc(state.updateMsg)}</div>` : ''}
+    <div class="form"><button class="btn" id="updCheck"${state.updateBusy ? ' disabled' : ''}>Check now</button><label class="check"><input type="checkbox" id="autoUpdate" ${state.autoUpdate ? 'checked' : ''}> Check for updates every 12 hours</label></div>
+    <p class="muted">A check is one anonymous request to this project's GitHub releases page, with nothing about you in it. Turn it off and nothing is ever sent.</p></div>`;
 }
 
 /** "Watching now": the newest measured watch was updated in the last 15 seconds. */
@@ -134,6 +152,7 @@ function data(): string {
   const exact = state.all.filter((w) => w.exact).length, est = state.all.length - exact;
   const first = state.all[0]?.ts, last = state.all[state.all.length - 1]?.ts;
   return `${state.notice ? `<div class="notice ${state.notice.kind}" role="status">${esc(state.notice.text)}</div>` : ''}
+  ${updatesCard()}
   <h2>Your data</h2><div class="card"><p><b>${state.all.length}</b> watches stored on this device: ${exact} measured by the extension, ${est} imported.${first ? ` From ${new Date(first).toDateString()} to ${new Date(last!).toDateString()}.` : ''}</p></div>
   <h2>Import Google Takeout</h2><div class="card"><p class="muted">In <a href="https://takeout.google.com" target="_blank" rel="noreferrer noopener"><u>takeout.google.com</u></a> choose only YouTube → History, with History in <b>JSON</b> format, then pick <code>watch-history.json</code> here (you can pick several). It is read on this device and never uploaded.</p>
   <div class="form"><input type="file" id="takeout" accept=".json,application/json" multiple></div></div>
@@ -170,7 +189,7 @@ function render(): void {
   const view = $('view');
   if (!hasData && state.tab !== 'data') { view.innerHTML = empty(); return; }
   const s = state.tab === 'overview' || state.tab === 'top' || state.tab === 'activity' ? computeStats(applyKind(), filterRange(f, now), { minMs: f.minMs, now }) : null;
-  view.innerHTML = state.tab === 'overview' ? overview(s!, now) : state.tab === 'top' ? top(s!) : state.tab === 'activity' ? activity(s!, now) : state.tab === 'insights' ? insightsTab(now) : state.tab === 'history' ? history(now) : data();
+  view.innerHTML = updateBanner() + (state.tab === 'overview' ? overview(s!, now) : state.tab === 'top' ? top(s!) : state.tab === 'activity' ? activity(s!, now) : state.tab === 'insights' ? insightsTab(now) : state.tab === 'history' ? history(now) : data());
 }
 const applyKind = () => filterWatches(visible(), { ...state.filter, range: 'all', minMs: 0 }); // the range and length are applied inside computeStats
 
@@ -220,7 +239,7 @@ const restore = (file: File) => serial(async () => {
 
 function wire(): void {
   document.addEventListener('click', async (e) => {
-    const t = (e.target as HTMLElement).closest<HTMLElement>('[data-tab],[data-go],[data-kind],[data-by],[data-metric],[data-del],[data-imp-hide],[data-imp-del],#more,#export,#exportEnc,#wipe,#clear');
+    const t = (e.target as HTMLElement).closest<HTMLElement>('#updCheck,#updPick,#updInstall,[data-tab],[data-go],[data-kind],[data-by],[data-metric],[data-del],[data-imp-hide],[data-imp-del],#more,#export,#exportEnc,#wipe,#clear');
     if (!t) return;
     const d = t.dataset;
     if (d.tab || d.go) { state.tab = (d.tab ?? d.go) as Tab; state.notice = null; render(); $('view').focus({ preventScroll: true }); }
@@ -233,6 +252,12 @@ function wire(): void {
         await serial(async () => { const r = removeImport(state.all, state.imports, d.impDel!); await removeWatches(state.all.filter((w) => w.importId === d.impDel).map((w) => w.id)); state.all = r.watches; state.imports = r.infos; await saveImports(); });
         notice('ok', `Removed the file "${g.name}" and its ${g.count} watches.`);
       }
+    }
+    else if (t.id === 'updCheck') { state.updateBusy = true; state.updateMsg = 'Checking…'; render(); state.update = await checkNow(); state.updateBusy = false; state.updateMsg = state.update.error ? '' : isUpdate(state.update) ? '' : 'You are up to date.'; render(); }
+    else if (t.id === 'updPick') { try { await pickFolder(); state.folder = await storedFolderName(); state.updateMsg = ''; } catch (err) { if ((err as Error).name !== 'AbortError') state.updateMsg = (err as Error).message; } render(); }
+    else if (t.id === 'updInstall' && isUpdate(state.update)) {
+      state.updateBusy = true; render();
+      try { await installUpdate(state.update.latest, (m) => { state.updateMsg = m; render(); }); } catch (err) { state.updateMsg = (err as Error).message; state.updateBusy = false; render(); }
     }
     else if (d.metric) { state.metric = d.metric as 'plays' | 'ms'; render(); }
     else if (d.del) { await serial(async () => { await removeWatches([d.del!]); state.all = state.all.filter((w) => w.id !== d.del); }); render(); }
@@ -251,6 +276,7 @@ function wire(): void {
     const el = e.target as HTMLInputElement & HTMLSelectElement, id = el.id, f = state.filter;
     if (id === 'takeout' && el.files?.length) { await importTakeout(el.files); el.value = ''; return; }
     if (id === 'restore' && el.files?.[0]) { await restore(el.files[0]); el.value = ''; return; }
+    if (id === 'autoUpdate') { state.autoUpdate = el.checked; await setMeta('autoUpdate', el.checked); return; }
     if (id === 'thumbs') { state.thumbs = el.checked; await setMeta('thumbs', el.checked); return; }
     if (id === 'device') { state.device = el.value.trim() || 'This browser'; await setMeta('device', state.device); return; }
     if (id === 'range') f.range = el.value as Filter['range'];
@@ -276,6 +302,8 @@ function wire(): void {
   const q = new URLSearchParams(location.search).get('tab') as Tab | null;
   if (q && TABS.some(([id]) => id === q)) state.tab = q;
   render();
+  // an update check when the page opens, at most every 12 hours, only if it is switched on
+  if (state.autoUpdate && (!state.update || Date.now() - state.update.checkedAt > 12 * 3_600_000)) checkNow().then((u) => { state.update = u; render(); }).catch(() => undefined);
   // the extension may record while this page is open: pick up new watches when the tab is shown again
   // live: the background tells every open stats page when it stored something; refresh at most every 3 seconds, and not while a text box has focus
   let pending = false, last = 0;

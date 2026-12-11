@@ -40,16 +40,21 @@
   },
   "browser_specific_settings": {
     "gecko": {
-      "id": "turboviewer@turbonzl.invalid",
+      "id": "turboviewer@turbonzl",
       "strict_min_version": "121.0"
     }
   },
   "permissions": [
-    "declarativeNetRequest"
+    "declarativeNetRequest",
+    "alarms"
   ],
   "host_permissions": [
     "*://turboviewer.com/*",
-    "*://www.turboviewer.com/*"
+    "*://www.turboviewer.com/*",
+    "https://api.github.com/repos/TurboNZL/turboviewer/*",
+    "https://github.com/TurboNZL/turboviewer/*",
+    "https://objects.githubusercontent.com/*",
+    "https://release-assets.githubusercontent.com/*"
   ],
   "declarative_net_request": {
     "rule_resources": [
