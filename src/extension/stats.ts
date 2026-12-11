@@ -3,7 +3,8 @@ import { RANGES, computeStats, timeSeries, type Stats, type TopRow } from '../co
 import { computeInsights } from '../core/insights.ts';
 import { DEFAULT_FILTER, activeCount, filterRange, filterWatches, type Filter } from '../core/filter.ts';
 import { dropTakeoutTwins, parseTakeout } from '../core/takeout.ts';
-import { makeBackup, mergeWatches, parseBackup, seal, unseal, type Sealed } from '../core/backup.ts';
+import { makeBackup, mergeImports, mergeWatches, parseBackup, seal, unseal, type Sealed } from '../core/backup.ts';
+import { groupImports, importIdFor, removeImport, upsertImport, visibleWatches, type ImportInfo } from '../core/imports.ts';
 import { allWatches, clearWatches, getMeta, putWatches, removeWatches, setMeta } from './db.ts';
 import { calendar, clockChart, esc, hourChart, series, split, weekdayChart } from './charts.ts';
 
@@ -11,7 +12,7 @@ type Tab = 'overview' | 'top' | 'activity' | 'insights' | 'history' | 'data';
 const TABS: [Tab, string][] = [['overview', 'Overview'], ['top', 'Top'], ['activity', 'Activity'], ['insights', 'Insights'], ['history', 'History'], ['data', 'Data']];
 
 const state = {
-  tab: 'overview' as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], thumbs: false, device: 'This browser',
+  tab: 'overview' as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], thumbs: false, device: 'This browser',
   top: { kind: 'channels' as 'channels' | 'videos', by: 'plays' as 'plays' | 'ms' }, metric: 'auto' as 'auto' | 'plays' | 'ms', historyLimit: 100, notice: null as { kind: 'ok' | 'bad'; text: string } | null,
 };
 
@@ -21,12 +22,16 @@ const dur = (ms: number) => (ms > 0 ? formatDuration(ms) : '—');
 
 async function load(): Promise<void> {
   state.all = dropTakeoutTwins(await allWatches());
+  state.imports = await getMeta<ImportInfo[]>('imports', []);
   state.thumbs = await getMeta('thumbs', false);
   state.device = await getMeta('device', 'This browser');
   state.filter = { ...DEFAULT_FILTER, ...(await getMeta<Partial<Filter>>('filter', {})) };
 }
 
 const saveFilter = () => setMeta('filter', state.filter);
+const saveImports = () => setMeta('imports', state.imports);
+/** What the stats are computed from: everything except the files the user has hidden. */
+const visible = () => visibleWatches(state.all, state.imports);
 
 // ---------- pieces ----------
 function tiles(s: Stats): string {
@@ -101,10 +106,10 @@ function insightsTab(now: number): string {
   if (!list.length) return '<div class="notice">Insights appear once there is enough history to say something honest. Keep watching, or import your Takeout history.</div>';
   return `<div class="insights">${list.map((i) => `<div class="card insight"><h3>${esc(i.title)}${i.needs === 'exact' ? '<span class="badge" title="Needs measured watches from the extension">measured</span>' : ''}</h3><div class="v">${esc(i.value)}</div><p>${esc(i.text)}</p></div>`).join('')}</div>`;
 }
-const applyForInsights = () => filterWatches(state.all, { ...state.filter, range: 'all', minMs: 0 });
+const applyForInsights = () => filterWatches(visible(), { ...state.filter, range: 'all', minMs: 0 });
 
 function history(now: number): string {
-  const rows = filterWatches(state.all, state.filter, now).sort((a, b) => b.ts - a.ts);
+  const rows = filterWatches(visible(), state.filter, now).sort((a, b) => b.ts - a.ts);
   const shown = rows.slice(0, state.historyLimit);
   if (!rows.length) return '<p class="muted">No watches match.</p>';
   return `${nowWatching(now)}<p class="muted">${rows.length} watches</p><div class="card"><ul class="list">${shown.map((w) => {
@@ -114,6 +119,17 @@ function history(now: number): string {
   }).join('')}</ul></div>${rows.length > shown.length ? `<p><button class="btn" id="more">Show ${Math.min(200, rows.length - shown.length)} more</button></p>` : ''}`;
 }
 
+/** The imported files as groups: what each holds right now, hide it from the stats, or take it out. */
+function importedFiles(): string {
+  const groups = groupImports(state.all, state.imports);
+  const ext = state.all.filter((w) => !w.importId && w.exact).length;
+  const range = (a: number | null, b: number | null) => (a === null || b === null ? '' : `${new Date(a).toLocaleDateString()} – ${new Date(b).toLocaleDateString()}`);
+  const rows = groups.map((g) => `<div class="row"><div class="grow"><div class="t">${esc(g.name)}${g.hidden ? '<span class="badge">hidden from stats</span>' : ''}</div><div class="s">${g.count} watches${range(g.from, g.to) ? ` · ${range(g.from, g.to)}` : ''}${g.at ? ` · imported ${new Date(g.at).toLocaleDateString()}` : ''}</div></div><button class="btn" data-imp-hide="${esc(g.id)}">${g.hidden ? 'Show' : 'Hide'}</button><button class="btn danger" data-imp-del="${esc(g.id)}">Remove</button></div>`).join('');
+  return `<h2>Imported files</h2><div class="card">
+    <div class="row"><div class="grow"><div class="t">Recorded by the extension</div><div class="s">${ext} watches</div></div></div>${rows}
+    ${groups.length ? '<p class="muted">Each file you import stays a group. <b>Hide</b> leaves its watches out of every stat without deleting them; <b>Remove</b> deletes the watches that came from that file. A watch that two files both contain belongs to the one imported first.</p>' : '<p class="muted">Nothing imported yet.</p>'}</div>`;
+}
+
 function data(): string {
   const exact = state.all.filter((w) => w.exact).length, est = state.all.length - exact;
   const first = state.all[0]?.ts, last = state.all[state.all.length - 1]?.ts;
@@ -121,6 +137,7 @@ function data(): string {
   <h2>Your data</h2><div class="card"><p><b>${state.all.length}</b> watches stored on this device: ${exact} measured by the extension, ${est} imported.${first ? ` From ${new Date(first).toDateString()} to ${new Date(last!).toDateString()}.` : ''}</p></div>
   <h2>Import Google Takeout</h2><div class="card"><p class="muted">In <a href="https://takeout.google.com" target="_blank" rel="noreferrer noopener"><u>takeout.google.com</u></a> choose only YouTube → History, with History in <b>JSON</b> format, then pick <code>watch-history.json</code> here (you can pick several). It is read on this device and never uploaded.</p>
   <div class="form"><input type="file" id="takeout" accept=".json,application/json" multiple></div></div>
+  ${importedFiles()}
   <h2>Backup and restore</h2><div class="card">
     <div class="form"><button class="btn" id="export">Export backup</button><span class="muted">or encrypted with a passphrase:</span><input type="password" id="pass" placeholder="Passphrase" autocomplete="new-password"><button class="btn" id="exportEnc">Export encrypted</button></div>
     <div class="form"><span>Restore from a backup file:</span><input type="file" id="restore" accept=".json,application/json"></div>
@@ -155,7 +172,7 @@ function render(): void {
   const s = state.tab === 'overview' || state.tab === 'top' || state.tab === 'activity' ? computeStats(applyKind(), filterRange(f, now), { minMs: f.minMs, now }) : null;
   view.innerHTML = state.tab === 'overview' ? overview(s!, now) : state.tab === 'top' ? top(s!) : state.tab === 'activity' ? activity(s!, now) : state.tab === 'insights' ? insightsTab(now) : state.tab === 'history' ? history(now) : data();
 }
-const applyKind = () => filterWatches(state.all, { ...state.filter, range: 'all', minMs: 0 }); // the range and length are applied inside computeStats
+const applyKind = () => filterWatches(visible(), { ...state.filter, range: 'all', minMs: 0 }); // the range and length are applied inside computeStats
 
 function refreshFilters(): void { $('filters').innerHTML = filtersHtml(); }
 
@@ -168,16 +185,20 @@ const notice = (kind: 'ok' | 'bad', text: string) => { state.notice = { kind, te
 const download = (name: string, obj: unknown) => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(obj)], { type: 'application/json' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
 
 const importTakeout = (files: FileList) => serial(async () => {
-  let added = 0, read = 0, skipped = 0;
+  const lines: string[] = [];
   try {
     for (const file of files) {
-      const r = parseTakeout(JSON.parse(await file.text()));
-      read += r.watches.length; skipped += r.skipped.ads + r.skipped.noVideo + r.skipped.other;
-      const m = mergeWatches(state.all, r.watches); added += m.added;
-      await putWatches(m.merged.filter((w) => !state.all.some((x) => x.id === w.id)));
+      const id = importIdFor(file.name, file.size);
+      const r = parseTakeout(JSON.parse(await file.text()), undefined, id);
+      const have = new Set(state.all.map((w) => w.id)), m = mergeWatches(state.all, r.watches);
+      await putWatches(m.merged.filter((w) => !have.has(w.id)));
       state.all = m.merged;
+      state.imports = upsertImport(state.imports, { id, name: file.name, at: Date.now(), kind: 'takeout' });
+      await saveImports();
+      const skipped = r.skipped.ads + r.skipped.noVideo + r.skipped.other;
+      lines.push(`${file.name}: ${r.watches.length} watches, ${m.added} new${skipped ? `, ${skipped} ads/removed/posts skipped` : ''}`);
     }
-    notice('ok', `Read ${read} watches${skipped ? ` (skipped ${skipped} ads, removed videos and posts)` : ''}; ${added} were new.`);
+    notice('ok', `Read ${lines.join(' · ')}`);
   } catch (e) { notice('bad', (e as Error).message); }
 });
 
@@ -189,32 +210,41 @@ const restore = (file: File) => serial(async () => {
       if (pass === null) return;
       json = await unseal(json as Sealed, pass);
     }
-    const { watches, dropped } = parseBackup(json), m = mergeWatches(state.all, watches);
-    await putWatches(m.merged.filter((w) => !state.all.some((x) => x.id === w.id)));
+    const { watches, imports, dropped } = parseBackup(json), have = new Set(state.all.map((w) => w.id)), m = mergeWatches(state.all, watches);
+    await putWatches(m.merged.filter((w) => !have.has(w.id)));
     state.all = m.merged;
+    state.imports = mergeImports(state.imports, imports); await saveImports();
     notice('ok', `Restored: ${m.added} new watches added${dropped ? `, ${dropped} unreadable entries ignored` : ''}.`);
   } catch (e) { notice('bad', (e as Error).message); }
 });
 
 function wire(): void {
   document.addEventListener('click', async (e) => {
-    const t = (e.target as HTMLElement).closest<HTMLElement>('[data-tab],[data-go],[data-kind],[data-by],[data-metric],[data-del],#more,#export,#exportEnc,#wipe,#clear');
+    const t = (e.target as HTMLElement).closest<HTMLElement>('[data-tab],[data-go],[data-kind],[data-by],[data-metric],[data-del],[data-imp-hide],[data-imp-del],#more,#export,#exportEnc,#wipe,#clear');
     if (!t) return;
     const d = t.dataset;
     if (d.tab || d.go) { state.tab = (d.tab ?? d.go) as Tab; state.notice = null; render(); $('view').focus({ preventScroll: true }); }
     else if (d.kind) { state.top.kind = d.kind as 'channels' | 'videos'; render(); }
     else if (d.by) { state.top.by = d.by as 'plays' | 'ms'; render(); }
+    else if (d.impHide) { state.imports = state.imports.map((i) => (i.id === d.impHide ? { ...i, hidden: !i.hidden } : i)); await saveImports(); render(); }
+    else if (d.impDel) {
+      const g = groupImports(state.all, state.imports).find((x) => x.id === d.impDel);
+      if (g && confirm(`Remove ${g.count} watches that came from "${g.name}"? Watches the extension recorded are not touched.`)) {
+        await serial(async () => { const r = removeImport(state.all, state.imports, d.impDel!); await removeWatches(state.all.filter((w) => w.importId === d.impDel).map((w) => w.id)); state.all = r.watches; state.imports = r.infos; await saveImports(); });
+        notice('ok', `Removed the file "${g.name}" and its ${g.count} watches.`);
+      }
+    }
     else if (d.metric) { state.metric = d.metric as 'plays' | 'ms'; render(); }
     else if (d.del) { await serial(async () => { await removeWatches([d.del!]); state.all = state.all.filter((w) => w.id !== d.del); }); render(); }
     else if (t.id === 'more') { state.historyLimit += 200; render(); }
     else if (t.id === 'clear') { state.filter = { ...DEFAULT_FILTER, range: state.filter.range, minMs: state.filter.minMs }; await saveFilter(); refreshFilters(); render(); }
-    else if (t.id === 'export') download(`turboviewer-backup-${new Date().toISOString().slice(0, 10)}.json`, makeBackup(state.all));
+    else if (t.id === 'export') download(`turboviewer-backup-${new Date().toISOString().slice(0, 10)}.json`, makeBackup(state.all, Date.now(), state.imports));
     else if (t.id === 'exportEnc') {
       const pass = ($('pass') as HTMLInputElement).value;
       if (pass.length < 8) return notice('bad', 'Choose a passphrase of at least 8 characters.');
-      download(`turboviewer-backup-${new Date().toISOString().slice(0, 10)}.sealed.json`, await seal(makeBackup(state.all), pass));
+      download(`turboviewer-backup-${new Date().toISOString().slice(0, 10)}.sealed.json`, await seal(makeBackup(state.all, Date.now(), state.imports), pass));
     } else if (t.id === 'wipe') {
-      if (confirm('Delete every stored watch on this device? Export a backup first if you want to keep it.')) { await serial(async () => { await clearWatches(); state.all = []; }); notice('ok', 'All history deleted.'); }
+      if (confirm('Delete every stored watch on this device? Export a backup first if you want to keep it.')) { await serial(async () => { await clearWatches(); state.all = []; state.imports = []; await saveImports(); }); notice('ok', 'All history deleted.'); }
     }
   });
   document.addEventListener('change', async (e) => {

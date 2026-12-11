@@ -89,14 +89,29 @@ await stats.setInputFiles('#restore', join(work, 'backup.json'));
 await stats.waitForFunction(() => /Restored: \d+ new/.test(document.querySelector('.notice')?.textContent ?? ''));
 const n1 = await stats.textContent('.notice');
 await stats.setInputFiles('#takeout', join(work, 'watch-history.json'));
-await stats.waitForFunction(() => /Read \d+ watches/.test(document.querySelector('.notice')?.textContent ?? ''));
+await stats.waitForFunction(() => /Read watch-history\.json: \d+ watches/.test(document.querySelector('.notice')?.textContent ?? ''));
 const n2 = await stats.textContent('.notice');
 console.log(n1, '|', n2);
-assert.match(n1, /Restored: \d{3,} new/); assert.match(n2, /skipped 2 /);
+assert.match(n1, /Restored: \d{3,} new/); assert.match(n2, /2 ads\/removed\/posts skipped/);
 await stats.setInputFiles('#takeout', join(work, 'watch-history.json'));
 await stats.waitForTimeout(800);
-assert.match(await stats.textContent('.notice'), /; 0 were new/, 'importing the same Takeout twice adds nothing');
+assert.match(await stats.textContent('.notice'), /1588 watches, 0 new/, 'importing the same Takeout twice adds nothing');
+// grouped by file: one group for the file even though it was imported twice; hide leaves it out of the stats, show brings it back, remove deletes it
+assert.equal(await stats.$$eval('[data-imp-del]', (e) => e.length), 1, 'one imported-file group');
+assert.match(await stats.textContent('main'), /watch-history\.json\s*1588 watches/);
 await stats.screenshot({ path: join(shots, '2-data.png'), fullPage: true });
+const firstTile = async () => { await stats.click('[data-tab="overview"]'); const v = await stats.textContent('.tile b'); await stats.click('[data-tab="data"]'); return v; };
+const withFile = await firstTile();
+await stats.click('[data-imp-hide]');
+const hidden = await firstTile();
+assert.notEqual(withFile, hidden, 'hiding the file changes the stats');
+await stats.click('[data-imp-hide]');
+assert.equal(await firstTile(), withFile, 'showing it again restores them');
+await stats.click('[data-imp-del]');
+await stats.waitForFunction(() => /Removed the file/.test(document.querySelector('.notice')?.textContent ?? ''));
+assert.equal(await stats.$$eval('[data-imp-del]', (e) => e.length), 0);
+await stats.setInputFiles('#takeout', join(work, 'watch-history.json')); // and it can come back
+await stats.waitForFunction(() => /watch-history\.json: 1588 watches, 1588 new/.test(document.querySelector('.notice')?.textContent ?? ''));
 
 for (const tab of ['overview', 'top', 'activity', 'insights', 'history']) {
   await stats.click(`[data-tab="${tab}"]`);

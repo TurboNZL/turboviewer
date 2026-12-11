@@ -28,7 +28,7 @@ const channelIdOf = (url: string | undefined): string | null => { const m = url 
 
 interface Entry { header?: string; title?: string; titleUrl?: string; subtitles?: { name?: string; url?: string }[]; time?: string; products?: string[]; details?: { name?: string }[] }
 
-export function parseTakeout(json: unknown, device = 'Takeout import'): TakeoutResult {
+export function parseTakeout(json: unknown, device = 'Takeout import', importId?: string): TakeoutResult {
   if (!Array.isArray(json)) throw new Error('This is not a Takeout watch-history.json (expected a list of entries).');
   const skipped = { ads: 0, noVideo: 0, other: 0 }, watches: Watch[] = [];
   for (const e of json as Entry[]) {
@@ -38,7 +38,7 @@ export function parseTakeout(json: unknown, device = 'Takeout import'): TakeoutR
     const v = videoIdOf(e.titleUrl), ts = Date.parse(e.time ?? '');
     if (!v || Number.isNaN(ts)) { skipped.other++; continue; }
     const ch = e.subtitles?.[0];
-    watches.push({ id: `tk-${ts}-${v.id}`, ts, ms: 0, exact: false, videoId: v.id, title: e.title.replace(/^Watched /, ''), channel: ch?.name ?? 'Unknown channel', channelId: channelIdOf(ch?.url), kind: v.kind, length: null, reached: null, source: 'takeout', device });
+    watches.push({ id: `tk-${ts}-${v.id}`, ts, ms: 0, exact: false, videoId: v.id, title: e.title.replace(/^Watched /, ''), channel: ch?.name ?? 'Unknown channel', channelId: channelIdOf(ch?.url), kind: v.kind, length: null, reached: null, source: 'takeout', device, ...(importId ? { importId } : {}) });
   }
   watches.sort((a, b) => a.ts - b.ts);
   return { watches, skipped, total: json.length };

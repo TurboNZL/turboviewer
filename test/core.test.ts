@@ -205,3 +205,34 @@ describe('backup', () => {
     await expect(unseal(sealed, 'wrong')).rejects.toThrow(/Wrong passphrase/);
   });
 });
+
+import { groupImports, importIdFor, removeImport, upsertImport, visibleWatches } from '../src/core/imports.ts';
+
+describe('imports grouped by file', () => {
+  const file = (name: string, size: number, ids: string[]) => { const importId = importIdFor(name, size); return { importId, watches: ids.map((i, n) => mk(n, { id: i, exact: false, ms: 0, source: 'takeout', importId, ts: 1000 + n })) }; };
+  it('gives the same file the same id, groups what each file holds, and removes one file only', () => {
+    expect(importIdFor('watch-history.json', 10)).toBe(importIdFor('watch-history.json', 10));
+    expect(importIdFor('watch-history.json', 10)).not.toBe(importIdFor('watch-history.json', 11));
+    const a = file('a.json', 5, ['t1', 't2']), b = file('b.json', 6, ['t3']);
+    const ext = mk(9, { id: 'e1' });
+    let infos = upsertImport(upsertImport([], { id: a.importId, name: 'a.json', at: 2, kind: 'takeout' }), { id: b.importId, name: 'b.json', at: 3, kind: 'takeout' });
+    const all = [...a.watches, ...b.watches, ext];
+    const g = groupImports(all, infos);
+    expect(g.map((x) => [x.name, x.count])).toEqual([['b.json', 1], ['a.json', 2]]); // newest import first
+    const r = removeImport(all, infos, a.importId);
+    expect(r.removed).toBe(2); expect(r.watches.map((w) => w.id).sort()).toEqual(['e1', 't3']); expect(r.infos).toHaveLength(1);
+    infos = infos.map((i) => (i.id === b.importId ? { ...i, hidden: true } : i));
+    expect(visibleWatches(all, infos).map((w) => w.id).sort()).toEqual(['e1', 't1', 't2']);
+    // importing the same file again keeps it hidden and does not duplicate the record
+    const again = upsertImport(infos, { id: b.importId, name: 'b.json', at: 9, kind: 'takeout' });
+    expect(again).toHaveLength(2); expect(again.find((i) => i.id === b.importId)?.hidden).toBe(true);
+  });
+
+  it('backups carry the imported files (v2) and v1 backups still load', () => {
+    const f = file('a.json', 5, ['t1']);
+    const info = { id: f.importId, name: 'a.json', at: 2, kind: 'takeout' as const };
+    const out = parseBackup(JSON.parse(JSON.stringify(makeBackup(f.watches, 1, [info]))));
+    expect(out.imports).toEqual([info]); expect(out.watches[0].importId).toBe(f.importId);
+    expect(parseBackup({ format: 'turboviewer-backup', version: 1, exportedAt: 1, watches: f.watches }).imports).toEqual([]);
+  });
+});

@@ -1,13 +1,15 @@
 import type { Watch } from './model.ts';
 import { dropTakeoutTwins } from './takeout.ts';
+import type { ImportInfo } from './imports.ts';
 
 export const BACKUP_FORMAT = 'turboviewer-backup';
-export const BACKUP_VERSION = 1;
+/** 2: adds `imports` (the imported files, so the grouping survives a restore). Version 1 files still load. */
+export const BACKUP_VERSION = 2;
 
-export interface Backup { format: typeof BACKUP_FORMAT; version: number; exportedAt: number; watches: Watch[] }
+export interface Backup { format: typeof BACKUP_FORMAT; version: number; exportedAt: number; watches: Watch[]; imports?: ImportInfo[] }
 
-export function makeBackup(watches: Watch[], now = Date.now()): Backup {
-  return { format: BACKUP_FORMAT, version: BACKUP_VERSION, exportedAt: now, watches: [...watches].sort((a, b) => a.ts - b.ts) };
+export function makeBackup(watches: Watch[], now = Date.now(), imports: ImportInfo[] = []): Backup {
+  return { format: BACKUP_FORMAT, version: BACKUP_VERSION, exportedAt: now, watches: [...watches].sort((a, b) => a.ts - b.ts), imports };
 }
 
 const isWatch = (w: unknown): w is Watch => {
@@ -16,12 +18,13 @@ const isWatch = (w: unknown): w is Watch => {
 };
 
 /** Reads a backup. Refuses one written by a newer version (we cannot know what changed) and drops entries that are not watches. */
-export function parseBackup(json: unknown): { watches: Watch[]; dropped: number } {
+export function parseBackup(json: unknown): { watches: Watch[]; imports: ImportInfo[]; dropped: number } {
   const b = json as Partial<Backup>;
   if (!b || b.format !== BACKUP_FORMAT || !Array.isArray(b.watches)) throw new Error('This is not a TurboViewer backup.');
   if (typeof b.version !== 'number' || b.version > BACKUP_VERSION) throw new Error(`This backup is from a newer TurboViewer (format ${b.version}); update the extension first.`);
   const watches = b.watches.filter(isWatch);
-  return { watches, dropped: b.watches.length - watches.length };
+  const imports = (Array.isArray(b.imports) ? b.imports : []).filter((i): i is ImportInfo => !!i && typeof i.id === 'string' && typeof i.name === 'string' && typeof i.at === 'number');
+  return { watches, imports, dropped: b.watches.length - watches.length };
 }
 
 /**
@@ -34,6 +37,12 @@ export function mergeWatches(have: Watch[], incoming: Watch[]): { merged: Watch[
   for (const w of incoming) if (!map.has(w.id)) { map.set(w.id, w); added++; }
   const merged = dropTakeoutTwins([...map.values()]).sort((a, b) => a.ts - b.ts);
   return { merged, added: Math.max(0, added - (map.size - merged.length)) };
+}
+
+/** Union of two lists of imported files by id; where both have one, the existing record wins (its hidden flag is the user's choice here). */
+export function mergeImports(have: ImportInfo[], incoming: ImportInfo[]): ImportInfo[] {
+  const ids = new Set(have.map((i) => i.id));
+  return [...have, ...incoming.filter((i) => !ids.has(i.id))];
 }
 
 // --- encrypted backups: AES-GCM with a key derived from a passphrase (PBKDF2). Runs in browsers and Node 20+ (globalThis.crypto). ---

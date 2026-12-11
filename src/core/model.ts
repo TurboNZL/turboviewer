@@ -22,6 +22,8 @@ export interface Watch {
   source: 'extension' | 'takeout';
   /** which device recorded it (a name the user chose), for sync and "where do I watch" */
   device: string | null;
+  /** which imported file this came from (Takeout), so a file can be listed, hidden or removed as a group */
+  importId?: string;
 }
 
 export const DAY = 86_400_000;
