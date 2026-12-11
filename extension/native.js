@@ -31,13 +31,20 @@
 
   // Picture in picture: the app asks the page to show only the video while its window is small.
   window.__tvPip = function (on) {
-    document.documentElement.classList.toggle('tv-pip', !!on);
+    var root = document.documentElement;
     if (!document.getElementById('tv-pip-css')) {
       var st = document.createElement('style'); st.id = 'tv-pip-css';
-      // everything but the video goes invisible (a fixed video inside a transformed parent would not cover the page by itself)
-      st.textContent = 'html.tv-pip,html.tv-pip body{background:#000!important;overflow:hidden!important}html.tv-pip body *{visibility:hidden!important;animation:none!important;transition:none!important}html.tv-pip video{visibility:visible!important;position:fixed!important;left:0!important;top:0!important;width:100vw!important;height:100vh!important;z-index:2147483647!important;object-fit:contain!important;background:#000!important;transform:none!important}';
-      (document.head || document.documentElement).appendChild(st);
+      // One rule on <body> instead of one on every element: `visibility` is inherited, so everything under body is hidden and only the video
+      // (which sets its own) shows. A `body *` rule made the browser restyle the whole Shorts reel each time the window changed size.
+      st.textContent = 'html.tv-pip,html.tv-pip body{background:#000!important;overflow:hidden!important}html.tv-pip body{visibility:hidden!important}html.tv-pip video{visibility:visible!important;position:fixed!important;left:0!important;top:0!important;width:100vw!important;height:100vh!important;z-index:2147483647!important;object-fit:contain!important;background:#000!important;transform:none!important}';
+      (document.head || root).appendChild(st);
     }
+    root.classList.toggle('tv-pip', !!on);
+    // YouTube lays its player out for the window size it saw last; while the window was the small PiP one it fitted itself to that and
+    // does not look again when the full size comes back. Tell it the size changed, now and once the window has settled.
+    var nudge = function () { try { window.dispatchEvent(new Event('resize')); } catch (e) { /* ignore */ } };
+    nudge(); setTimeout(nudge, 200); setTimeout(nudge, 700);
+    if (!on && window.__TV_LOOK && window.__tvLook) setTimeout(function () { window.__tvLook(window.__TV_LOOK); }, 300);
   };
   window.__tvPlayPause = function () {
     var v = document.querySelector('video');

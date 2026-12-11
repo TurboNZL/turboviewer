@@ -10,9 +10,9 @@ Run by hand:  turboviewer-updater.py --update   (install the latest release now)
               turboviewer-updater.py --status   (versions and folder)
               turboviewer-updater.py --id       (the extension ID the browser gives the folder's manifest key)
 """
-import base64, hashlib, io, json, os, re, struct, sys, tempfile, urllib.request, zipfile
+import base64, hashlib, http.server, io, ipaddress, json, os, re, socket, struct, sys, tempfile, threading, time, urllib.request, zipfile
 
-HELPER_VERSION = 1
+HELPER_VERSION = 3
 HOST = 'com.turbonzl.turboviewer'
 REPO = 'TurboNZL/turboviewer'
 API = f'https://api.github.com/repos/{REPO}/releases/latest'
@@ -20,6 +20,10 @@ NAME = 'TurboViewer'
 MAX_BYTES = 20_000_000
 DATA_DIR = os.path.join(os.environ.get('XDG_DATA_HOME') or os.path.join(os.path.expanduser('~'), '.local', 'share'), 'turboviewer')
 EXT_DIR = os.path.join(DATA_DIR, 'extension')
+HIST_DIR = os.path.join(DATA_DIR, 'history')
+LATEST = 'turboviewer-history.json'
+MAX_MIRROR = 400_000_000
+CHUNK = 400_000
 UA = f'turboviewer-updater/{HELPER_VERSION}'
 
 
@@ -95,6 +99,58 @@ def plan(zip_bytes, expected_version):
     if missing:
         raise RuntimeError(f'The download is incomplete (missing {", ".join(missing)}).')
     return files
+
+
+# ---- the safety copy: the history kept outside the browser, so signing out, clearing site data or removing the extension cannot take it ----
+def _count(path):
+    try:
+        with open(path, encoding='utf-8') as f:
+            j = json.load(f)
+        return len(j.get('watches') or []), os.path.getmtime(path)
+    except (OSError, ValueError, AttributeError):
+        return 0, 0
+
+
+def _prune(folder, prefix, keep):
+    names = sorted(n for n in os.listdir(folder) if n.startswith(prefix) and n.endswith('.json'))
+    for n in names[:-keep] if keep else names:
+        try:
+            os.unlink(os.path.join(folder, n))
+        except OSError:
+            pass
+
+
+def mirror(text, folder=None, today=None):
+    """Stores a backup the extension sends. Never replaces a bigger copy with an empty or much smaller one without keeping the old one first."""
+    folder = folder or HIST_DIR
+    try:
+        j = json.loads(text)
+    except ValueError:
+        raise RuntimeError('The safety copy is not valid JSON.')
+    if not isinstance(j, dict) or j.get('format') != 'turboviewer-backup' or not isinstance(j.get('watches'), list):
+        raise RuntimeError('That is not a TurboViewer backup.')
+    n = len(j['watches'])
+    if n == 0:
+        return {'saved': False, 'reason': 'empty'}
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    latest = os.path.join(folder, LATEST)
+    old, _ = _count(latest)
+    if old and n < old * 0.8:
+        with open(latest, 'rb') as f:
+            write_atomic(os.path.join(folder, f'turboviewer-history-shrunk-{int(time.time())}.json'), f.read(), 0o600)
+        _prune(folder, 'turboviewer-history-shrunk-', 3)
+    write_atomic(latest, text.encode('utf-8'), 0o600)
+    day = os.path.join(folder, f'turboviewer-history-{today or time.strftime("%Y-%m-%d")}.json')
+    if not os.path.exists(day):
+        write_atomic(day, text.encode('utf-8'), 0o600)
+        _prune(folder, 'turboviewer-history-2', 14)
+    return {'saved': True, 'count': n}
+
+
+def peek(folder=None):
+    folder = folder or HIST_DIR
+    count, at = _count(os.path.join(folder, LATEST))
+    return {'count': count, 'at': int(at * 1000), 'folder': folder}
 
 
 def folder_version(folder):
@@ -176,13 +232,118 @@ def install(folder=EXT_DIR, step=lambda m: None):
     return rel['version'], True
 
 
+# ---- LAN sync: finding the phone, and being found by it (the browser cannot do UDP or listen on a port) ----
+DISCOVERY_PORT = 8766
+SYNC_PATH = '/turboviewer-sync'
+SEND_LOCK = threading.Lock()
+
+
+def is_private(ip):
+    try:
+        a = ipaddress.ip_address(ip)
+    except ValueError:
+        return False
+    return a.version == 4 and a.is_private and not a.is_loopback and not a.is_link_local
+
+
+def local_ip():
+    """This computer's address on the local network (the one a route to the LAN would use), or None."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(('10.255.255.255', 1))  # no packet is sent; it only picks the interface
+        ip = s.getsockname()[0]
+        return ip if is_private(ip) else None
+    except OSError:
+        return None
+    finally:
+        s.close()
+
+
+def discover(wait=1.5, port=DISCOVERY_PORT, targets=None, accept=None):
+    """Asks the local network "TVSYNC?" and lists the phones that answer: [{address, name}]. The phone answers only while its sync screen is open."""
+    if targets is None:
+        ip = local_ip()
+        targets = ['255.255.255.255'] + ([ip.rsplit('.', 1)[0] + '.255'] if ip else [])
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+    found = {}
+    try:
+        for t in targets:
+            try:
+                s.sendto(b'TVSYNC?', (t, port))
+            except OSError:
+                pass
+        end = time.time() + wait
+        while time.time() < end:
+            s.settimeout(max(0.05, end - time.time()))
+            try:
+                data, (ip, _) = s.recvfrom(512)
+            except (socket.timeout, OSError):
+                break
+            try:
+                j = json.loads(data.decode('utf-8'))
+                p = int(j['port'])
+            except (ValueError, KeyError, TypeError):
+                continue
+            if j.get('tv') == 1 and (accept or is_private)(ip) and 1024 <= p <= 65535:
+                found[f'{ip}:{p}'] = {'address': f'{ip}:{p}', 'name': re.sub(r'[^\w .-]', '', str(j.get('name', 'Phone')))[:40] or 'Phone'}
+    finally:
+        s.close()
+    return list(found.values())
+
+
+class Listener:
+    """Holds a sealed backup for a phone to fetch and takes the phone's sealed backup, for the minutes a pairing QR code is on screen."""
+    MAX_BODY = 64 * 1024 * 1024
+
+    def __init__(self, sealed, on_received, lifetime=600):
+        outer = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def _ok(self, body=b'', code=200):
+                self.send_response(code)
+                self.send_header('Content-Type', 'application/json; charset=utf-8')
+                self.send_header('Content-Length', str(len(body)))
+                self.send_header('Connection', 'close')
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_GET(self):
+                if not is_private(self.client_address[0]) and self.client_address[0] != '127.0.0.1':
+                    return self._ok(b'no', 403)
+                self._ok(sealed.encode('utf-8')) if self.path == SYNC_PATH else self._ok(b'not found', 404)
+
+            def do_POST(self):
+                n = int(self.headers.get('Content-Length') or 0)
+                if self.path != SYNC_PATH or not 0 < n <= Listener.MAX_BODY or not (is_private(self.client_address[0]) or self.client_address[0] == '127.0.0.1'):
+                    return self._ok(b'no', 400)
+                on_received(self.rfile.read(n).decode('utf-8'))
+                self._ok(b'{"ok":true}')
+
+        self.server = http.server.ThreadingHTTPServer(('0.0.0.0', 0), Handler)
+        self.port = self.server.server_address[1]
+        self.address = local_ip() or '127.0.0.1'
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.timer = threading.Timer(lifetime, self.stop)
+        self.timer.daemon = True
+        self.timer.start()
+
+    def stop(self):
+        self.timer.cancel()
+        threading.Thread(target=self.server.shutdown, daemon=True).start()
+        self.server.server_close()
+
+
 # ---- native messaging: 4-byte length (native byte order) then UTF-8 JSON, both ways ----
 def read_message(stream):
     raw = stream.read(4)
     if len(raw) < 4:
         return None
     n = struct.unpack('=I', raw)[0]
-    if n > 1_000_000:
+    if n > MAX_MIRROR:
         raise RuntimeError('Message too large.')
     return json.loads(stream.read(n).decode('utf-8'))
 
@@ -190,8 +351,9 @@ def read_message(stream):
 def send(msg, stream=None):
     stream = stream or sys.stdout.buffer
     b = json.dumps(msg).encode('utf-8')
-    stream.write(struct.pack('=I', len(b)) + b)
-    stream.flush()
+    with SEND_LOCK:  # the listener's threads send too
+        stream.write(struct.pack('=I', len(b)) + b)
+        stream.flush()
 
 
 def status():
@@ -203,9 +365,12 @@ def status():
 
 
 def serve():
+    listener = None
     while True:
         msg = read_message(sys.stdin.buffer)
         if msg is None:
+            if listener:
+                listener.stop()
             return
         kind = msg.get('type') if isinstance(msg, dict) else None
         if kind == 'hello':
@@ -214,6 +379,41 @@ def serve():
             try:
                 version, done = install(EXT_DIR, lambda m: send({'type': 'step', 'msg': m}))
                 send({'type': 'done', 'version': version, 'installed': done, 'folder': EXT_DIR})
+            except Exception as e:
+                send({'type': 'error', 'msg': str(e) or e.__class__.__name__})
+        elif kind == 'mirror':
+            try:
+                send({'type': 'mirrored', **mirror(str(msg.get('json', '')))})
+            except Exception as e:
+                send({'type': 'error', 'msg': str(e) or e.__class__.__name__})
+        elif kind == 'discover':
+            try:
+                send({'type': 'phones', 'phones': discover(), 'me': local_ip()})
+            except Exception as e:
+                send({'type': 'error', 'msg': str(e) or e.__class__.__name__})
+        elif kind == 'listen':
+            try:
+                if listener:
+                    listener.stop()
+                listener = Listener(str(msg.get('sealed', '')), lambda body: send({'type': 'received', 'json': body}))
+                send({'type': 'listening', 'address': listener.address, 'port': listener.port})
+            except Exception as e:
+                send({'type': 'error', 'msg': str(e) or e.__class__.__name__})
+        elif kind == 'unlisten':
+            if listener:
+                listener.stop()
+                listener = None
+            send({'type': 'stopped'})
+        elif kind == 'peek':
+            send({'type': 'history', **peek()})
+        elif kind == 'fetch':
+            try:
+                with open(os.path.join(HIST_DIR, LATEST), encoding='utf-8') as f:
+                    text = f.read()
+                parts = [text[i:i + CHUNK] for i in range(0, len(text), CHUNK)] or ['']
+                for i, part in enumerate(parts):
+                    send({'type': 'chunk', 'i': i, 'of': len(parts), 'data': part})
+                send({'type': 'fetched', 'chunks': len(parts)})
             except Exception as e:
                 send({'type': 'error', 'msg': str(e) or e.__class__.__name__})
         else:

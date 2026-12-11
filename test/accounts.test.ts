@@ -29,3 +29,16 @@ describe('accounts', () => {
     expect(groupImports(all, infos).find((g) => g.id === 'f1')!.account).toBe('Work');
   });
 });
+
+import { pairingLink, parsePairingLink } from '../src/core/sync.ts';
+describe('pairing links', () => {
+  it('round-trip, and refuse public addresses and bad codes', () => {
+    const link = pairingLink('192.168.1.5', 51234, 'abcd-efgh-jkmn')!;
+    expect(link).toBe('turboviewer://sync?h=192.168.1.5&p=51234&c=ABCD-EFGH-JKMN');
+    expect(parsePairingLink(link)).toEqual({ host: '192.168.1.5', port: 51234, code: 'ABCD-EFGH-JKMN' });
+    expect(pairingLink('8.8.8.8', 51234, 'ABCD-EFGH-JKMN')).toBeNull();
+    expect(pairingLink('192.168.1.5', 51234, 'nope')).toBeNull();
+    expect(pairingLink('192.168.1.5', 80, 'ABCD-EFGH-JKMN')).toBeNull();
+    expect(parsePairingLink('https://example.com')).toBeNull();
+  });
+});

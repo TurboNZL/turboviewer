@@ -31,3 +31,21 @@ export function normalizeAddress(v: string): string | null {
   if (!privateNet) return null;
   return `http://${m[1]}:${m[2] ? Number(m[2]) : SYNC_PORT}`;
 }
+
+export const DISCOVERY_PORT = 8766;
+
+/** The link a computer shows as a QR code: the phone's camera opens it in TurboViewer, which then needs no typing. Private addresses only. */
+export function pairingLink(host: string, port: number, code: string): string | null {
+  const addr = normalizeAddress(host), c = normalizeCode(code);
+  if (!addr || !c || !Number.isInteger(port) || port < 1024 || port > 65535) return null;
+  return `turboviewer://sync?h=${new URL(addr).hostname}&p=${port}&c=${c}`;
+}
+
+/** The inverse, as the phone reads it (the Java side, Policy.parsePairing, applies the same rules). */
+export function parsePairingLink(link: string): { host: string; port: number; code: string } | null {
+  const m = /^turboviewer:\/\/sync\?(.*)$/.exec(link.trim());
+  if (!m) return null;
+  const q = new URLSearchParams(m[1]), port = Number(q.get('p')), code = normalizeCode(q.get('c') ?? ''), addr = normalizeAddress(q.get('h') ?? '');
+  if (!addr || !code || !Number.isInteger(port) || port < 1024 || port > 65535) return null;
+  return { host: new URL(addr).hostname, port, code };
+}

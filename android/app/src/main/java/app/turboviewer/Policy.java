@@ -70,4 +70,36 @@ final class Policy {
         if (r < 1 / 2.39) return new int[]{100, 239};
         return new int[]{w, h};
     }
+
+    /** A dotted IPv4 address on a private network (10/8, 172.16/12, 192.168/16): the only kind sync ever talks to. */
+    static boolean privateIpv4(String h) {
+        if (h == null || !h.matches("\\d{1,3}(\\.\\d{1,3}){3}")) return false;
+        String[] p = h.split("\\.");
+        int[] n = new int[4];
+        for (int i = 0; i < 4; i++) {
+            n[i] = Integer.parseInt(p[i]);
+            if (n[i] > 255) return false;
+        }
+        return n[0] == 10 || (n[0] == 172 && n[1] >= 16 && n[1] <= 31) || (n[0] == 192 && n[1] == 168);
+    }
+
+    /**
+     * The pairing link a computer shows as a QR code: turboviewer://sync?h=192.168.1.5&p=51234&c=ABCD-EFGH-JKMN.
+     * Returns {host, port, code} or null when it is anything else (wrong scheme, a public address, a bad port or code).
+     */
+    static String[] parsePairing(String link) {
+        if (link == null || !link.startsWith("turboviewer://sync?")) return null;
+        String host = null, port = null, code = null;
+        for (String kv : link.substring("turboviewer://sync?".length()).split("&")) {
+            int i = kv.indexOf('=');
+            if (i < 0) continue;
+            String k = kv.substring(0, i), v = kv.substring(i + 1);
+            if (k.equals("h")) host = v;
+            else if (k.equals("p")) port = v;
+            else if (k.equals("c")) code = v;
+        }
+        if (!privateIpv4(host) || port == null || !port.matches("\\d{2,5}") || Integer.parseInt(port) > 65535 || Integer.parseInt(port) < 1024) return null;
+        if (code == null || !code.matches("[A-HJKMN-Z2-9]{4}-[A-HJKMN-Z2-9]{4}-[A-HJKMN-Z2-9]{4}")) return null;
+        return new String[]{host, port, code};
+    }
 }

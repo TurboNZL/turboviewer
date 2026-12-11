@@ -4,23 +4,26 @@ import { DAY, channelUrl, completion, formatDuration, thumbUrl, watchUrl, type W
 import { RANGES, computeStats, timeSeries, type Stats, type TopRow } from '../core/stats.ts';
 import { computeInsights } from '../core/insights.ts';
 import { DEFAULT_FILTER, activeCount, filterRange, filterWatches, type Filter } from '../core/filter.ts';
-import { dropTakeoutTwins, parseTakeout } from '../core/takeout.ts';
+import { buildParity, type FileShape } from '../core/parity.ts';
+import { dropTakeoutTwins, parseTakeout, takeoutShape } from '../core/takeout.ts';
 import { makeBackup, mergeImports, mergeWatches, parseBackup, seal, unseal, type Sealed } from '../core/backup.ts';
 import { buildReport, sendReport, type AppFacts } from '../core/diagnostics.ts';
-import { SYNC_PATH, makeCode, normalizeAddress, normalizeCode } from '../core/sync.ts';
+import { SYNC_PATH, makeCode, normalizeAddress, normalizeCode, pairingLink } from '../core/sync.ts';
 import { NO_ACCOUNT, cleanAccount, listAccounts, reassign } from '../core/accounts.ts';
-import { groupImports, importIdFor, removeImport, upsertImport, visibleWatches, type ImportInfo } from '../core/imports.ts';
+import { countUnknown, healChannels } from '../core/heal.ts';
+import { LEGACY_ID, RECORDED_ID, groupOf, groupImports, importIdFor, removeImport, upsertImport, visibleWatches, type ImportInfo } from '../core/imports.ts';
 import { allWatches, clearWatches, getMeta, putWatches, removeWatches, setMeta } from './db.ts';
-import { autoCheckOn, canUseHelper, helperInfo, installViaHelper, type HelperInfo, canUpdateInPlace, checkNow, currentVersion, installUpdate, isUpdate, lastState, nativeApp, pickFolder, storedFolderName, type UpdateState } from './updater.ts';
+import { findPhones, listenForPhone, type Phone, readSafetyCopy, safetyCopy, type SafetyCopy, autoCheckOn, canUseHelper, helperInfo, installViaHelper, type HelperInfo, canUpdateInPlace, checkNow, currentVersion, installUpdate, isUpdate, lastState, nativeApp, pickFolder, storedFolderName, type UpdateState } from './updater.ts';
+import { qrSvg } from './qr.ts';
 import { calendar, clockChart, esc, hourChart, series, split, weekdayChart } from './charts.ts';
 
 type Tab = 'overview' | 'top' | 'activity' | 'insights' | 'history' | 'data' | 'app';
 const TABS: [Tab, string][] = [['overview', 'Overview'], ['top', 'Top'], ['activity', 'Activity'], ['insights', 'Insights'], ['history', 'History'], ['data', 'Data'], ['app', 'This App']];
 
-interface DiagSettings { on: boolean; repo: string; token: string }
-const DEFAULT_DIAG: DiagSettings = { on: false, repo: 'TurboNZL/turbofeedback', token: '' };
+interface DiagSettings { on: boolean; repo: string; token: string; history: boolean }
+const DEFAULT_DIAG: DiagSettings = { on: false, repo: 'TurboNZL/turbofeedback', token: '', history: false };
 const state = {
-  tab: 'overview' as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], update: null as UpdateState | null, autoUpdate: true, helper: undefined as HelperInfo | null | undefined, copied: false, updateProblem: '', folder: '', updateMsg: '', updateBusy: false, thumbs: false, diag: DEFAULT_DIAG as DiagSettings, diagShow: false, diagMsg: '', look: normalizeLook(null) as Look, sync: { address: '', code: '', busy: false, msg: '', addrIn: '', codeIn: '' }, device: 'This browser', account: '', importAccount: '',
+  tab: 'overview' as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], shapes: [] as FileShape[], update: null as UpdateState | null, autoUpdate: true, helper: undefined as HelperInfo | null | undefined, safety: undefined as SafetyCopy | null | undefined, safetyOn: true, persisted: undefined as boolean | undefined, copied: false, updateProblem: '', folder: '', updateMsg: '', updateBusy: false, thumbs: false, diag: DEFAULT_DIAG as DiagSettings, diagShow: false, diagMsg: '', look: normalizeLook(null) as Look, sync: { address: '', code: '', busy: false, msg: '', addrIn: '', codeIn: '', phones: [] as Phone[], finding: false, searched: false, qr: null as null | { link: string; stop: () => void } }, device: 'This browser', account: '', importAccount: '',
   top: { kind: 'channels' as 'channels' | 'videos', by: 'plays' as 'plays' | 'ms' }, metric: 'auto' as 'auto' | 'plays' | 'ms', historyLimit: 100, notice: null as { kind: 'ok' | 'bad'; text: string } | null,
 };
 
@@ -28,10 +31,33 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const initial = (s: string) => esc((s.trim()[0] ?? '?').toUpperCase());
 const dur = (ms: number) => (ms > 0 ? formatDuration(ms) : '—');
 
+/** Fills in channels that other watches already name (and stores the fix), so "Unknown channel" shrinks as the history learns. */
+async function heal(): Promise<number> {
+  const fixed = healChannels(state.all);
+  if (!fixed.length) return 0;
+  await putWatches(fixed);
+  const by = new Map(fixed.map((w) => [w.id, w]));
+  state.all = state.all.map((w) => by.get(w.id) ?? w);
+  return fixed.length;
+}
+
+/** Looks at the safety copy outside the browser; when this history is empty but the copy is not, says so on the first screen. */
+async function refreshSafety(): Promise<void> {
+  state.safety = await safetyCopy();
+  if (state.safety && state.safety.count > 0 && state.all.length === 0 && !state.notice) state.notice = { kind: 'bad', text: `This history is empty, but a safety copy outside the browser has ${state.safety.count} watches (saved ${new Date(state.safety.at).toLocaleString()}). Open Data → Safety copy to restore it.` };
+  if (state.tab === 'data' || state.all.length === 0) render();
+}
+
 async function load(): Promise<void> {
   state.all = dropTakeoutTwins(await allWatches());
+  await heal();
   state.imports = await getMeta<ImportInfo[]>('imports', []);
+  state.shapes = await getMeta<FileShape[]>('fileShapes', []);
   void helperInfo().then((h) => { state.helper = h; if (state.tab === 'app') render(); });
+  state.safetyOn = await getMeta('safetyCopy', true);
+  void refreshSafety();
+  // ask the browser not to evict this extension's storage (the extension also holds the unlimitedStorage permission)
+  try { state.persisted = (await navigator.storage?.persist?.()) ?? undefined; } catch { /* not available */ }
   state.updateProblem = await getMeta('updateProblem', '');
   state.update = await lastState(); state.autoUpdate = await autoCheckOn(); state.folder = await storedFolderName();
   state.thumbs = await getMeta('thumbs', false);
@@ -169,17 +195,25 @@ function history(now: number): string {
   }).join('')}</ul></div>${rows.length > shown.length ? `<p><button class="btn" id="more">Show ${Math.min(200, rows.length - shown.length)} more</button></p>` : ''}`;
 }
 
-/** The imported files as groups: what each holds right now, hide it from the stats, or take it out. */
-function importedFiles(): string {
+/**
+ * Where the history comes from, in one place: what this device recorded, every imported file (and the earlier imports that have no
+ * file recorded), each with the profile it belongs to. A profile is only a label you choose (nothing is read from Google), so a file
+ * from another Google account gets its own.
+ */
+function sourcesCard(): string {
   const groups = groupImports(state.all, state.imports);
-  const ext = state.all.filter((w) => !w.importId && w.exact).length;
+  const profiles = listAccounts(state.all).filter((a) => a.name);
   const range = (a: number | null, b: number | null) => (a === null || b === null ? '' : `${new Date(a).toLocaleDateString()} – ${new Date(b).toLocaleDateString()}`);
-  const rows = groups.map((g) => `<div class="row"><div class="grow"><div class="t">${esc(g.name)}${g.hidden ? '<span class="badge">hidden from stats</span>' : ''}</div><div class="s">${g.count} watches${range(g.from, g.to) ? ` · ${range(g.from, g.to)}` : ''}${g.at ? ` · imported ${new Date(g.at).toLocaleDateString()}` : ''}</div></div><input class="input" type="text" maxlength="40" data-impacct="${esc(g.id)}" value="${esc(g.account)}" placeholder="Account" aria-label="Account for ${esc(g.name)}"><button class="btn" data-imp-hide="${esc(g.id)}">${g.hidden ? 'Show' : 'Hide'}</button><button class="btn danger" data-imp-del="${esc(g.id)}">Remove</button></div>`).join('');
-  return `<h2>Imported files</h2><div class="card">
-    <div class="row"><div class="grow"><div class="t">Recorded by the extension</div><div class="s">${ext} watches</div></div></div>${rows}
-    ${groups.length ? '<p class="muted">Each file you import stays a group. <b>Hide</b> leaves its watches out of every stat without deleting them; <b>Remove</b> deletes the watches that came from that file. A watch that two files both contain belongs to the one imported first.</p>' : '<p class="muted">Nothing imported yet.</p>'}</div>`;
+  const opt = (v: string, l: string, cur: string) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(l)}</option>`;
+  const pick = (g: { id: string; account: string; name: string }) => `<span class="pick"><select class="input" data-impacct="${esc(g.id)}" aria-label="Profile for ${esc(g.name)}">${opt('', 'No profile', g.account)}${profiles.map((p) => opt(p.name, p.name, g.account)).join('')}${g.account && !profiles.some((p) => p.name === g.account) ? opt(g.account, g.account, g.account) : ''}${opt('~new', 'New profile…', '')}</select></span>`;
+  const rows = groups.map((g) => `<div class="row"><div class="grow"><div class="t">${esc(g.name)}${g.hidden ? '<span class="badge">hidden from stats</span>' : ''}</div><div class="s">${g.count} watches${range(g.from, g.to) ? ` · ${range(g.from, g.to)}` : ''}${g.at ? ` · imported ${new Date(g.at).toLocaleDateString()}` : ''}</div></div>${pick(g)}${g.kind === 'recorded' ? '' : `<button class="btn" data-imp-hide="${esc(g.id)}">${g.hidden ? 'Show' : 'Hide'}</button><button class="btn danger" data-imp-del="${esc(g.id)}">Remove</button>`}</div>`).join('');
+  const manage = profiles.map((a) => `<div class="row"><div class="grow"><div class="t">${esc(a.name)}</div><div class="s">${a.count} watches</div></div><input class="input" type="text" maxlength="40" data-acct="${esc(a.name)}" value="${esc(a.name)}" aria-label="Rename profile ${esc(a.name)}"><button class="btn danger" data-acctdel="${esc(a.name)}">Delete</button></div>`).join('');
+  return `<h2>Your history</h2><div class="card">${rows || '<p class="muted">No watches yet.</p>'}
+    <p class="muted">Every file you import is listed here with the profile it belongs to. <b>Hide</b> leaves a file out of every stat without deleting it; <b>Remove</b> deletes the watches that came from it. A watch that two files both contain belongs to the one imported first. Use the Profile filter on the stats tabs to look at one profile at a time.</p>
+    <details class="more" open><summary>Profiles and defaults</summary>${manage || '<p class="muted">No profiles yet: pick “New profile…” on a file above.</p>'}
+      <div class="form"><label for="acctLabel">New watches on this device go to</label><input class="input" type="text" id="acctLabel" value="${esc(state.account)}" maxlength="40" placeholder="e.g. Main"></div>
+      <div class="form"><label for="importAccount">Files you import go to</label><input class="input" type="text" id="importAccount" value="${esc(state.importAccount)}" maxlength="40" placeholder="e.g. Main"></div></details></div>`;
 }
-
 
 /** An on/off control drawn by the theme (a native checkbox is the OS's control). Clicking it goes through `toggled()`. */
 const sw = (id: string, on: boolean, label: string, note = '') => `<div class="row sw-row"><div class="grow"><div class="t" id="${id}-l">${label}</div>${note ? `<div class="s">${note}</div>` : ''}</div><button type="button" class="switch" role="switch" id="${id}" aria-checked="${on}" aria-labelledby="${id}-l"><span></span></button></div>`;
@@ -222,7 +256,8 @@ function diagInput() {
   return {
     facts, watches: w.length, exact: w.filter((x) => x.exact).length,
     untitled: w.filter((x) => !x.title.trim() || x.title === x.videoId || x.title === 'Untitled').length,
-    unknownChannel: w.filter((x) => x.channel === 'Unknown channel' || !x.channel.trim()).length,
+    unknownChannel: countUnknown(w),
+    parity: state.diag.history ? buildParity(w, state.shapes) : null,
     accounts: listAccounts(w).filter((a) => a.name).length, imports: state.imports.length,
     settings: { thumbnails: state.thumbs, captionSize: l.captions.size, captionStyle: l.captions.edge !== 'none' || l.captions.font !== 'default' || l.captions.color !== DEFAULT_CAPTIONS.color, pageTheme: l.page, themeKnown: !!l.theme, themeDark: l.theme?.dark ?? true, autoUpdate: state.autoUpdate },
   };
@@ -232,6 +267,7 @@ function diagCard(): string {
   const d = state.diag;
   return `<h2>Diagnostics</h2><div class="card">${sw('diagOn', d.on, 'Let me send a diagnostics report', 'Off by default; nothing is ever sent by itself.')}
     ${d.on ? `<div class="form"><label for="diagRepo">Send to</label><input class="input" type="text" id="diagRepo" value="${esc(d.repo)}"><label for="diagToken">Token</label><input class="input" type="password" id="diagToken" value="${esc(d.token)}" placeholder="fine-grained token, Contents: read and write" autocomplete="off"></div>
+    ${sw('diagHistory', d.history, 'Include a sanitised sample of my watch history', 'Shapes and numbers only: how long a title is, whether a channel has an id, how recorded watches line up with imported ones. No title, channel, video id or date. Look at the preview first.')}
     <div class="form"><button class="btn" id="diagShow">${state.diagShow ? 'Hide the report' : 'Show exactly what would be sent'}</button><button class="btn btn-accent" id="diagSend"${d.token.trim() ? '' : ' disabled'}>Send now</button></div>
     ${state.diagMsg ? `<div class="notice" role="status">${esc(state.diagMsg)}</div>` : ''}
     ${state.diagShow ? `<pre class="muted" style="white-space:pre-wrap;overflow:auto">${esc(buildReport(diagInput()))}</pre>` : ''}
@@ -256,14 +292,21 @@ function syncCard(): string {
   if (n?.syncStart) {
     const on = !!y.code && (n.syncRunning?.() ?? true);
     return `<h2>Sync with a computer</h2><div class="card">${on
-      ? `<p>On the computer, open TurboViewer, go to Data, and type these in under <b>Sync with your phone</b>:</p><div class="sync-big"><span class="muted">Phone address</span><b>${esc(y.address)}</b><span class="muted">Code</span><b>${esc(y.code)}</b></div><p class="muted">Keep this screen open. It stops by itself after 10 minutes. Both devices end up with every watch from both.</p><div class="form"><button class="btn" id="syncStop">Stop</button></div>`
+      ? `<p>On the computer, open TurboViewer, go to Data, and under <b>Sync with your phone</b> press <b>Find my phone</b> (or type the address), then type the code:</p><div class="sync-big"><span class="muted">Phone address</span><b>${esc(y.address)}</b><span class="muted">Code</span><b>${esc(y.code)}</b></div><p class="muted">Keep this screen open. It stops by itself after 10 minutes. Both devices end up with every watch from both.</p><div class="form"><button class="btn" id="syncStop">Stop</button></div>`
       : `<p class="muted">Both devices need to be on the same Wi-Fi. Your history goes straight from this phone to the computer, locked with a code that is made fresh each time; nothing goes through the internet.</p><div class="form"><button class="btn btn-accent" id="syncServe"${y.busy ? ' disabled' : ''}>Let a computer sync with this phone</button></div>`}${msg}</div>`;
   }
-  return `<h2>Sync with your phone</h2><div class="card"><p class="muted">In the TurboViewer app on your phone, go to Settings → Data → <b>Let a computer sync with this phone</b>, then type what it shows. Both need to be on the same Wi-Fi; nothing goes through the internet.</p>
+  const helper = canUseHelper() && state.helper !== null;
+  const phones = y.phones.length ? `<div class="form">${y.phones.map((p) => `<button class="btn${normalizeAddress(y.addrIn) === normalizeAddress(p.address) ? ' btn-accent' : ''}" data-phone="${esc(p.address)}">${esc(p.name)} · ${esc(p.address)}</button>`).join('')}</div>` : y.searched ? '<p class="muted">No phone answered. Open <b>Sync with a computer</b> on the phone first (on the same Wi-Fi), then search again. Some Wi-Fi networks (guest networks, mesh “client isolation”) block this; type the address instead.</p>' : '';
+  return `<h2>Sync with your phone</h2><div class="card"><p class="muted">Both need to be on the same Wi-Fi; nothing goes through the internet. Pick one way:</p>
+    <p><b>From this computer</b>: on the phone open Settings → Data → <b>Let a computer sync with this phone</b>, then ${helper ? 'search for it here and type the code it shows' : 'type the address and the code it shows'}.</p>
+    ${helper ? `<div class="form"><button class="btn" id="syncFind"${y.finding ? ' disabled' : ''}>${y.finding ? 'Searching…' : 'Find my phone'}</button></div>${phones}` : '<p class="muted">The TurboViewer helper (This extension → Updates) lets this page find the phone by itself; without it, type the address.</p>'}
     <div class="form"><label class="lbl" for="syncAddr">Phone address</label><input class="input" type="text" id="syncAddr" value="${esc(y.addrIn)}" placeholder="192.168.1.20:8765" autocomplete="off"></div>
     <div class="form"><label class="lbl" for="syncCode">Code</label><input class="input" type="text" id="syncCode" value="${esc(y.codeIn)}" placeholder="ABCD-EFGH-JKMN" autocomplete="off" spellcheck="false"></div>
-    <div class="form"><button class="btn btn-accent" id="syncNow"${y.busy ? ' disabled' : ''}>Sync now</button></div>${msg}
-    <p class="muted">The browser asks once whether TurboViewer may talk to that address on your network.</p></div>`;
+    <div class="form"><button class="btn btn-accent" id="syncNow"${y.busy ? ' disabled' : ''}>Sync now</button></div>
+    <p class="muted">The browser asks once whether TurboViewer may talk to that address on your network.</p>
+    ${helper ? `<hr><p><b>From the phone</b>: show a code here and scan it with the phone's camera; the phone opens TurboViewer and syncs, with nothing to type.</p>
+    ${y.qr ? `<div class="sync-qr">${qrSvg(y.qr.link)}</div><p class="muted">Point the phone's camera at this and tap the link it offers. It works for 10 minutes. <button class="btn" id="qrStop">Stop</button></p>` : '<div class="form"><button class="btn" id="qrShow">Show a code for my phone</button></div>'}` : ''}
+    ${msg}</div>`;
 }
 
 /** Merges a backup that came from the other device; returns how many watches were new. */
@@ -272,6 +315,7 @@ const mergeIncoming = (json: unknown) => serial(async () => {
   await putWatches(m.merged.filter((w) => !have.has(w.id)));
   state.all = m.merged;
   state.imports = mergeImports(state.imports, imports); await saveImports();
+  await heal();
   return m.added;
 });
 
@@ -294,6 +338,49 @@ async function phoneSyncStart(): Promise<void> {
     catch { y.msg = 'Something arrived that this code cannot open, so it was ignored.'; }
     render();
   }, 2000);
+}
+
+async function searchPhones(): Promise<void> {
+  const y = state.sync; y.finding = true; y.msg = ''; render();
+  try { y.phones = (await findPhones()).phones; if (y.phones.length === 1 && !y.addrIn) y.addrIn = y.phones[0]!.address; } catch (e) { y.msg = (e as Error).message; y.phones = []; }
+  y.finding = false; y.searched = true; render();
+}
+
+/** The computer shows a QR code: the helper holds this history (sealed with a fresh code) for the phone and takes the phone's. */
+async function showQr(): Promise<void> {
+  const y = state.sync, code = makeCode();
+  y.msg = 'Getting ready…'; render();
+  try {
+    const sealed = JSON.stringify(await seal(makeBackup(state.all, Date.now(), state.imports), code));
+    const l = await listenForPhone(sealed, (body) => {
+      void (async () => {
+        try { const added = await mergeIncoming(await unseal(JSON.parse(body) as Sealed, code)); y.msg = `Synced: ${added} new watch${added === 1 ? '' : 'es'} from the phone. The phone has everything from here.`; y.qr?.stop(); y.qr = null; }
+        catch { y.msg = 'Something arrived that this code cannot open, so it was ignored.'; }
+        render();
+      })();
+    });
+    const link = pairingLink(l.address, l.port, code);
+    if (!link) { l.stop(); y.msg = 'This computer is not on a home network address, so a phone could not reach it.'; render(); return; }
+    y.qr = { link, stop: l.stop }; y.msg = 'Waiting for the phone…';
+    setTimeout(() => { if (y.qr?.link === link) { y.qr.stop(); y.qr = null; y.msg = 'The code expired after 10 minutes.'; render(); } }, 600_000);
+  } catch (e) { y.msg = (e as Error).message; }
+  render();
+}
+
+/** The phone read a computer's QR code: fetch its history, merge, and send this phone's back. The app's own bridge does the network part. */
+async function pairFromQr(host: string, port: number, rawCode: string): Promise<void> {
+  const y = state.sync, code = normalizeCode(rawCode), n = (globalThis as unknown as { TVNative?: { lanRequest?: (h: string, p: number, m: string, b: string | null) => string | null } }).TVNative;
+  state.tab = 'data'; render();
+  if (!code || !n?.lanRequest) { y.msg = 'This code could not be read.'; render(); return; }
+  y.msg = 'Fetching from the computer…'; render();
+  const got = n.lanRequest(host, port, 'GET', null);
+  if (!got) { y.msg = 'Could not reach the computer. Check that both are on the same Wi-Fi and the code is still showing on the computer.'; render(); return; }
+  try {
+    const added = await mergeIncoming(await unseal(JSON.parse(got) as Sealed, code));
+    const put = n.lanRequest(host, port, 'POST', JSON.stringify(await seal(makeBackup(state.all, Date.now(), state.imports), code)));
+    y.msg = put ? `Synced: ${added} new watch${added === 1 ? '' : 'es'} from the computer, and the computer now has everything from this phone.` : `Got ${added} new watch${added === 1 ? '' : 'es'} from the computer, but sending this phone's history back failed.`;
+  } catch { y.msg = 'The code does not match, or the computer sent something this app cannot read.'; }
+  render();
 }
 
 async function computerSync(): Promise<void> {
@@ -322,14 +409,15 @@ async function computerSync(): Promise<void> {
   y.busy = false; render();
 }
 
-/** Who the history belongs to: labels the user chose (never read from Google), counted from the watches that carry them. */
-function accountsCard(): string {
-  const list = listAccounts(state.all);
-  const rows = list.map((a) => `<div class="row"><div class="grow"><div class="t">${a.name ? esc(a.name) : 'No account assigned'}</div><div class="s">${a.count} watches</div></div><input class="input" type="text" maxlength="40" data-acct="${esc(a.name)}" value="${esc(a.name)}" placeholder="${a.name ? 'Rename' : 'Assign all to…'}" aria-label="${a.name ? 'Rename account' : 'Assign these watches to an account'}">${a.name ? `<button class="btn danger" data-acctdel="${esc(a.name)}">Delete</button>` : ''}</div>`).join('');
-  return `<h2>Accounts</h2><div class="card">${rows || '<p class="muted">No watches yet.</p>'}
-    <div class="form"><label for="acctLabel">Recording as</label><input class="input" type="text" id="acctLabel" value="${esc(state.account)}" maxlength="40" placeholder="e.g. Main"></div>
-    <div class="form"><label for="importAccount">Files you import are assigned to</label><input class="input" type="text" id="importAccount" value="${esc(state.importAccount)}" maxlength="40" placeholder="e.g. Main"></div>
-    <p class="muted">An account here is only a label you choose. New watches recorded on this device get the "Recording as" label, imported files get the other one, and each file can be changed under Imported files. Use the Accounts filter on the stats tabs to look at one account at a time. Nothing is read from your Google account.</p></div>`;
+/** The history is also kept in a file outside the browser, so signing out, clearing site data or removing the extension cannot take it. */
+function safetyCard(): string {
+  if (nativeApp()) return `<h2>Safety</h2><div class="card"><p class="muted">The app keeps your history in its own database on this phone. Signing in or out of YouTube never touches it. Uninstalling the app, or clearing its storage in Android's settings, does: export a backup now and then.</p></div>`;
+  const sc = state.safety;
+  const body = !canUseHelper() ? '<p class="muted">This browser has no way to write outside itself, so keep an exported backup.</p>'
+    : state.helper === null || sc === null ? '<p class="muted">Install the TurboViewer helper (see This extension → Updates) and your history is also kept in a file outside the browser, refreshed a minute after it changes.</p>'
+    : `${sw('safetyOn', state.safetyOn, 'Keep a copy of my history outside the browser', `Written by the helper to ${esc(sc?.folder || '~/.local/share/turboviewer/history')} (readable only by you), a minute after the history changes, with daily copies for two weeks. It never leaves this computer.`)}
+      ${sc ? `<p>${sc.count ? `<b>${sc.count}</b> watches in the copy, saved ${new Date(sc.at).toLocaleString()}.` : 'No copy yet; it is written a minute after the next change.'}</p>${sc.count && state.all.length < sc.count ? `<div class="form"><button class="btn btn-accent" id="safetyRestore">Restore from the safety copy</button></div>` : ''}` : ''}`;
+  return `<h2>Safety</h2><div class="card">${body}<p class="muted">Signing out of Google or the browser does not touch this history; it only goes if the extension is removed or the browser's site data for it is cleared${state.persisted ? ' (the browser has been asked to keep it and agreed)' : ''}.</p></div>`;
 }
 
 function data(): string {
@@ -339,13 +427,13 @@ function data(): string {
   <h2>Your data</h2><div class="card"><p><b>${state.all.length}</b> watches stored on this device: ${exact} measured by the extension, ${est} imported.${first ? ` From ${new Date(first).toDateString()} to ${new Date(last!).toDateString()}.` : ''}</p></div>
   <h2>Import Google Takeout</h2><div class="card"><p class="muted">In <a href="https://takeout.google.com" target="_blank" rel="noreferrer noopener"><u>takeout.google.com</u></a> choose only YouTube → History, with History in <b>JSON</b> format, then pick <code>watch-history.json</code> here (you can pick several). It is read on this device and never uploaded.</p>
   <div class="form"><label class="btn btn-accent file-btn">Choose watch-history.json<input type="file" id="takeout" accept=".json,application/json" multiple hidden></label></div></div>
-  ${importedFiles()}
+  ${sourcesCard()}
+  ${safetyCard()}
   <h2>Backup and restore</h2><div class="card">
     <div class="form"><button class="btn" id="export">Export backup</button><span class="muted">or encrypted with a passphrase:</span><input class="input" type="password" id="pass" placeholder="Passphrase" autocomplete="new-password"><button class="btn" id="exportEnc">Export encrypted</button></div>
     <div class="form"><label class="btn file-btn">Restore from a backup file<input type="file" id="restore" accept=".json,application/json" hidden></label></div>
     <p class="muted">A backup is one file with every watch. Restoring merges it in and never duplicates, so it is safe to import the same file twice, or a backup from another device.</p></div>
   ${syncCard()}
-  ${accountsCard()}
   <h2>Danger zone</h2><div class="card"><button class="btn danger" id="wipe">Delete all stored history</button></div>`;
 }
 
@@ -354,7 +442,7 @@ const accountSelect = (opt: (v: string, l: string, cur: string) => string): stri
   const list = listAccounts(state.all);
   if (list.length < 2 && state.filter.account === 'all') return '';
   const cur = state.filter.account;
-  return `<select class="input" id="account" aria-label="Account">${opt('all', 'All accounts', cur)}${list.map((a) => a.name ? opt(a.name, esc(a.name), cur) : opt(NO_ACCOUNT, 'No account', cur)).join('')}</select>`;
+  return `<select class="input" id="account" aria-label="Profile">${opt('all', 'All profiles', cur)}${list.map((a) => a.name ? opt(a.name, esc(a.name), cur) : opt(NO_ACCOUNT, 'No profile', cur)).join('')}</select>`;
 };
 const filtersHtml = () => {
   const f = state.filter, opt = (v: string, l: string, cur: string) => `<option value="${v}"${v === cur ? ' selected' : ''}>${l}</option>`;
@@ -379,7 +467,7 @@ function render(): void {
   if (!hasData && state.tab !== 'data' && state.tab !== 'app') { view.innerHTML = empty(); return; }
   const s = state.tab === 'overview' || state.tab === 'top' || state.tab === 'activity' ? computeStats(applyKind(), filterRange(f, now), { minMs: f.minMs, now }) : null;
   view.innerHTML = updateBanner() + (state.tab === 'overview' ? overview(s!, now) : state.tab === 'top' ? top(s!) : state.tab === 'activity' ? activity(s!, now) : state.tab === 'insights' ? insightsTab(now) : state.tab === 'history' ? history(now) : state.tab === 'app' ? appTab() : data());
-  if (state.tab === 'app') themeSelects();
+  if (state.tab === 'app' || state.tab === 'data') themeSelects();
 }
 const applyKind = () => filterWatches(visible(), { ...state.filter, range: 'all', minMs: 0 }); // the range and length are applied inside computeStats
 
@@ -388,7 +476,9 @@ function refreshFilters(): void { $('filters').innerHTML = filtersHtml(); themeS
 // ---------- actions ----------
 /** Imports, restores and deletes change the whole stored history, so they run one at a time (two at once would overwrite each other). */
 let queue: Promise<unknown> = Promise.resolve();
-const serial = <T>(fn: () => Promise<T>): Promise<T> => { const p = queue.then(fn, fn); queue = p.catch(() => undefined); return p; };
+const serial = <T>(fn: () => Promise<T>): Promise<T> => { const p = queue.then(fn, fn).finally(pokeSafety); queue = p.catch(() => undefined); return p; };
+/** Tells the background script the history changed, so it refreshes the safety copy a minute later. */
+function pokeSafety(): void { try { const a = (globalThis as unknown as { browser?: { runtime?: { sendMessage?: (m: unknown) => unknown } }; chrome?: { runtime?: { sendMessage?: (m: unknown) => unknown } } }); void (a.browser ?? a.chrome)?.runtime?.sendMessage?.({ type: 'mirror-soon' }); } catch { /* no extension API */ } }
 
 const notice = (kind: 'ok' | 'bad', text: string) => { state.notice = { kind, text }; render(); };
 const download = (name: string, obj: unknown) => {
@@ -411,11 +501,17 @@ const renameAccount = (from: string, to: string) => serial(async () => {
   await saveImports(); render();
 });
 
-const assignFile = (importId: string, to: string) => serial(async () => {
-  const name = cleanAccount(to);
-  await applyChanged(reassign(state.all, (w) => w.importId === importId, name));
-  state.imports = state.imports.map((i) => (i.id === importId ? { ...i, account: name } : i));
-  await saveImports(); render();
+const assignFile = (groupId: string, to: string) => serial(async () => {
+  let name = to;
+  if (to === '~new') { name = prompt('Name the new profile (for example Main or Work):') ?? ''; if (!cleanAccount(name)) { render(); return; } }
+  name = cleanAccount(name);
+  await applyChanged(reassign(state.all, (w) => groupOf(w) === groupId, name));
+  if (groupId !== RECORDED_ID) {
+    if (!state.imports.some((i) => i.id === groupId) && groupId === LEGACY_ID) state.imports = upsertImport(state.imports, { id: LEGACY_ID, name: 'Earlier imports (file not recorded)', at: 0, kind: 'takeout' });
+    state.imports = state.imports.map((i) => (i.id === groupId ? { ...i, account: name } : i));
+    await saveImports();
+  }
+  render();
 });
 
 const importTakeout = (files: FileList) => serial(async () => {
@@ -423,7 +519,9 @@ const importTakeout = (files: FileList) => serial(async () => {
   try {
     for (const file of files) {
       const id = importIdFor(file.name, file.size);
-      const r = parseTakeout(JSON.parse(await file.text()), undefined, id);
+      const json = JSON.parse(await file.text());
+      const r = parseTakeout(json, undefined, id);
+      state.shapes = [...state.shapes, takeoutShape(json, r.skipped)].slice(-3); await setMeta('fileShapes', state.shapes);
       if (state.importAccount) r.watches = r.watches.map((w) => ({ ...w, account: state.importAccount }));
       const have = new Set(state.all.map((w) => w.id)), m = mergeWatches(state.all, r.watches);
       await putWatches(m.merged.filter((w) => !have.has(w.id)));
@@ -431,6 +529,7 @@ const importTakeout = (files: FileList) => serial(async () => {
       state.imports = upsertImport(state.imports, { id, name: file.name, at: Date.now(), kind: 'takeout', ...(state.importAccount ? { account: state.importAccount } : {}) });
       await saveImports();
       const skipped = r.skipped.ads + r.skipped.noVideo + r.skipped.other;
+      await heal();
       lines.push(`${file.name}: ${r.watches.length} watches, ${m.added} new${skipped ? `, ${skipped} ads/removed/posts skipped` : ''}`);
     }
     notice('ok', `Read ${lines.join(' · ')}`);
@@ -448,7 +547,7 @@ const restore = (file: File) => serial(async () => {
     const { watches, imports, dropped } = parseBackup(json), have = new Set(state.all.map((w) => w.id)), m = mergeWatches(state.all, watches);
     await putWatches(m.merged.filter((w) => !have.has(w.id)));
     state.all = m.merged;
-    state.imports = mergeImports(state.imports, imports); await saveImports();
+    state.imports = mergeImports(state.imports, imports); await saveImports(); await heal();
     notice('ok', `Restored: ${m.added} new watches added${dropped ? `, ${dropped} unreadable entries ignored` : ''}.`);
   } catch (e) { notice('bad', (e as Error).message); }
 });
@@ -459,6 +558,8 @@ const saveLook = () => setMeta('look', state.look);
 async function toggled(id: string, on: boolean): Promise<void> {
   if (id === 'autoUpdate') { state.autoUpdate = on; await setMeta('autoUpdate', on); }
   else if (id === 'thumbs') { state.thumbs = on; await setMeta('thumbs', on); }
+  else if (id === 'safetyOn') { state.safetyOn = on; await setMeta('safetyCopy', on); }
+  else if (id === 'diagHistory') { state.diag.history = on; await setMeta('diag', state.diag); if (state.diagShow) render(); }
   else if (id === 'diagOn') { state.diag.on = on; await setMeta('diag', state.diag); render(); }
   else if (id === 'pipOn') appNative()?.setPipAuto?.(on);
   else if (id === 'adsOn') appNative()?.setAdsBlocked?.(on);
@@ -488,21 +589,40 @@ function wire(): void {
     if (sw?.id) { const on = sw.getAttribute('aria-checked') !== 'true'; sw.setAttribute('aria-checked', String(on)); await toggled(sw.id, on); return; }
     const ch = (e.target as HTMLElement).closest<HTMLElement>('[data-choice]');
     if (ch) { await setCaption(ch.dataset.choice!, ch.dataset.v!); return; }
-    const t = (e.target as HTMLElement).closest<HTMLElement>('#syncServe,#syncStop,#syncNow,#updCheck,#updNow,#updCopy,#updRetry,#updApk,#updPick,#updInstall,[data-tab],[data-go],[data-kind],[data-by],[data-metric],[data-del],[data-imp-hide],[data-imp-del],[data-acctdel],#lk-reset-cap,#diagShow,#diagSend,#more,#export,#exportEnc,#wipe,#clear');
+    const t = (e.target as HTMLElement).closest<HTMLElement>('#syncFind,#qrShow,#qrStop,[data-phone],#safetyRestore,#syncServe,#syncStop,#syncNow,#updCheck,#updNow,#updCopy,#updRetry,#updApk,#updPick,#updInstall,[data-tab],[data-go],[data-kind],[data-by],[data-metric],[data-del],[data-imp-hide],[data-imp-del],[data-acctdel],#lk-reset-cap,#diagShow,#diagSend,#more,#export,#exportEnc,#wipe,#clear');
     if (!t) return;
     const d = t.dataset;
+    if (t.id === 'safetyRestore') {
+      state.notice = { kind: 'ok', text: 'Reading the safety copy…' }; render();
+      const b = await readSafetyCopy();
+      if (!b) return notice('bad', 'The safety copy could not be read.');
+      await serial(async () => {
+        const { watches, imports } = parseBackup(b), have = new Set(state.all.map((w) => w.id)), m = mergeWatches(state.all, watches);
+        await putWatches(m.merged.filter((w) => !have.has(w.id))); state.all = m.merged;
+        state.imports = mergeImports(state.imports, imports); await saveImports(); await heal();
+        state.notice = { kind: 'ok', text: `Restored ${m.added} watches from the safety copy.` };
+      });
+      render(); return;
+    }
+    if (t.id === 'syncFind') { await searchPhones(); return; }
+    if (t.id === 'qrShow') { await showQr(); return; }
+    if (t.id === 'qrStop') { state.sync.qr?.stop(); state.sync.qr = null; state.sync.msg = ''; render(); return; }
+    if (d.phone) { state.sync.addrIn = d.phone; render(); return; }
     if (t.id === 'syncServe') { await phoneSyncStart(); return; }
     if (t.id === 'syncStop') { syncNative()?.syncStop?.(); clearInterval(syncTimer); Object.assign(state.sync, { code: '', msg: '' }); render(); return; }
     if (t.id === 'syncNow') { await computerSync(); return; }
     if (d.tab || d.go) { state.tab = (d.tab ?? d.go) as Tab; state.notice = null; render(); $('view').focus({ preventScroll: true }); }
     else if (d.kind) { state.top.kind = d.kind as 'channels' | 'videos'; render(); }
     else if (d.by) { state.top.by = d.by as 'plays' | 'ms'; render(); }
-    else if (d.impHide) { state.imports = state.imports.map((i) => (i.id === d.impHide ? { ...i, hidden: !i.hidden } : i)); await saveImports(); render(); }
+    else if (d.impHide) {
+      if (d.impHide === LEGACY_ID && !state.imports.some((i) => i.id === LEGACY_ID)) state.imports = upsertImport(state.imports, { id: LEGACY_ID, name: 'Earlier imports (file not recorded)', at: 0, kind: 'takeout' });
+      state.imports = state.imports.map((i) => (i.id === d.impHide ? { ...i, hidden: !i.hidden } : i)); await saveImports(); render();
+    }
     else if (d.acctdel !== undefined) {
       const n = state.all.filter((w) => (w.account ?? '') === d.acctdel).length;
-      if (confirm(`Delete the ${n} watches of the account "${d.acctdel}"? This cannot be undone.`)) {
+      if (confirm(`Delete the ${n} watches of the profile "${d.acctdel}"? This cannot be undone.`)) {
         await serial(async () => { await removeWatches(state.all.filter((w) => (w.account ?? '') === d.acctdel).map((w) => w.id)); state.all = state.all.filter((w) => (w.account ?? '') !== d.acctdel); if (state.filter.account === d.acctdel) state.filter.account = 'all'; });
-        notice('ok', `Deleted the account "${d.acctdel}" and its ${n} watches.`);
+        notice('ok', `Deleted the profile "${d.acctdel}" and its ${n} watches.`);
       }
     }
     else if (t.id === 'diagShow') { state.diagShow = !state.diagShow; render(); }
@@ -515,7 +635,7 @@ function wire(): void {
     else if (d.impDel) {
       const g = groupImports(state.all, state.imports).find((x) => x.id === d.impDel);
       if (g && confirm(`Remove ${g.count} watches that came from "${g.name}"? Watches the extension recorded are not touched.`)) {
-        await serial(async () => { const r = removeImport(state.all, state.imports, d.impDel!); await removeWatches(state.all.filter((w) => w.importId === d.impDel).map((w) => w.id)); state.all = r.watches; state.imports = r.infos; await saveImports(); });
+        await serial(async () => { const r = removeImport(state.all, state.imports, d.impDel!); await removeWatches(state.all.filter((w) => groupOf(w) === d.impDel).map((w) => w.id)); state.all = r.watches; state.imports = r.infos; await saveImports(); });
         notice('ok', `Removed the file "${g.name}" and its ${g.count} watches.`);
       }
     }
@@ -606,6 +726,7 @@ function wire(): void {
     if (!(document.activeElement instanceof HTMLInputElement && document.activeElement.type === 'text')) render();
   };
   // the Android app calls this when it stored a watch and when the stats view is shown (there is no BroadcastChannel between its two WebViews)
+  (window as unknown as { __tvPair?: (h: string, p: number, c: string) => void }).__tvPair = (h, p, c) => { void pairFromQr(h, p, c); };
   (window as unknown as { __tvChanged?: () => void }).__tvChanged = () => { void live(); };
   try { new BroadcastChannel('turboviewer').onmessage = () => { void live(); }; } catch { /* the page then refreshes when shown again */ }
   // the "watching now" banner has to go away by itself

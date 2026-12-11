@@ -18,6 +18,7 @@
     "vitest": "^3.0.0"
   },
   "dependencies": {
+    "qrcode-generator": "^2.0.4",
     "turbothemes": "github:TurboNZL/turboengine#path:/themes"
   }
 }

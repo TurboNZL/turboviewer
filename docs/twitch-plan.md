@@ -1,0 +1,20 @@
+# Plan: Twitch as a second platform (idea, not started)
+
+Asked for in round 7. Nothing here is built; it needs the owner's decisions and device testing first.
+
+## What is different from YouTube
+- **No history to import.** Twitch has no Takeout watch history, so the history starts the day the app starts recording (no backfill). The data request tool (GDPR export) has little watch data; check before promising anything.
+- **Live, not videos.** A watch is a channel + a stream (or VOD) with real watch time; the existing `Watch` model fits (`kind: 'live'`, `channel`, `videoId` = stream/VOD id), with a new `platform: 'youtube' | 'twitch'` field (absent = youtube, so old backups load).
+- **Stats that are better than Twitch Recap:** time per channel and per category/game, live vs VOD, chat-open time, sessions, raids/hosts followed, first/last seen channel, "channels you watched before they were big" is not possible without outside data (skip).
+
+## Pieces, cheapest first
+1. **Recorder** (extension and app): same content-script idea on `twitch.tv`/`m.twitch.tv`: player `<video>` events, channel from the URL (`/<login>`), title/category from the page's data (to be checked on the real site: Twitch is a React app with no stable player JSON like YouTube's `ytInitialPlayerResponse`; the GraphQL responses (`gql.twitch.tv`) carry stream title and game and can be read the way `meta.js` reads YouTube's JSON). Ads: do not count ad time (Twitch marks it in the player; needs a real look).
+2. **Stats**: a platform filter (all / YouTube / Twitch) beside Profile; Top channels and categories.
+3. **Android app, a second entry**: a second launcher activity (`activity-alias`, own label and icon, same APK) that opens `m.twitch.tv` in its own WebView with TurboBox's filter lists. Ad blocking on Twitch is the weak spot: video ads are stitched into the stream (server-side), so filter lists cannot remove them; known workarounds (alternate playback tokens/proxies) break often and send your viewing to third parties. Proposal: block trackers and page ads, do not promise video-ad removal, and show ad time honestly in stats.
+4. **Half-native chat**: read the chat over Twitch's public IRC-over-WebSocket (anonymous `justinfan` login, read-only, no account needed) into a native list view (badges, emotes via the public CDN, scroll lock, filters), shown under or beside the player; sending messages needs the person's login, so it stays in Twitch's own chat for now. Network: the app already may only reach what the WebView reaches; a native WebSocket to `irc-ws.chat.twitch.tv` is a new host and must be listed in the privacy text.
+5. **PiP** reuses the existing PiP code (`__tvPip` etc.).
+
+## Decisions for the owner
+- Platform field on `Watch` and a backup format bump (2 → 3), or keep Twitch in a separate store?
+- Is chat read-only enough for the first version?
+- OK to be honest that Twitch video ads cannot be blocked cleanly?

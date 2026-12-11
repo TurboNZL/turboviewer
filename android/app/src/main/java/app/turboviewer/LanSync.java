@@ -4,6 +4,8 @@ import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
@@ -20,6 +22,9 @@ import java.util.Locale;
  */
 final class LanSync {
     static final int PORT = 8765;
+    /** Computers on the network ask "TVSYNC?" here; the phone answers with its name and sync port while its sync screen is open. */
+    static final int DISCOVERY_PORT = 8766;
+    private DatagramSocket discovery;
     private static final long LIFETIME_MS = 10 * 60 * 1000;
     private static final int MAX_BODY = 64 * 1024 * 1024;
 
@@ -42,6 +47,7 @@ final class LanSync {
         } catch (Exception e) {
             return "";
         }
+        startDiscovery();
         final ServerSocket s = server;
         Thread t = new Thread(() -> loop(s), "TurboViewer LAN sync");
         t.setDaemon(true);
@@ -50,7 +56,44 @@ final class LanSync {
         return ip == null ? "" : "http://" + ip + ":" + PORT;
     }
 
+    private void startDiscovery() {
+        try {
+            DatagramSocket d = new DatagramSocket(null);
+            d.setReuseAddress(true);
+            d.bind(new java.net.InetSocketAddress(DISCOVERY_PORT));
+            discovery = d;
+            Thread t = new Thread(() -> answerProbes(d), "TurboViewer LAN discovery");
+            t.setDaemon(true);
+            t.start();
+        } catch (Exception e) {
+            discovery = null; // typing the address still works
+        }
+    }
+
+    private void answerProbes(DatagramSocket d) {
+        byte[] buf = new byte[64];
+        while (!d.isClosed()) {
+            try {
+                DatagramPacket p = new DatagramPacket(buf, buf.length);
+                d.receive(p);
+                String got = new String(p.getData(), 0, p.getLength(), StandardCharsets.US_ASCII).trim();
+                if (!got.equals("TVSYNC?") || !Policy.privateIpv4(p.getAddress().getHostAddress())) continue;
+                byte[] r = ("{\"tv\":1,\"name\":" + org.json.JSONObject.quote(name) + ",\"port\":" + PORT + "}").getBytes(StandardCharsets.UTF_8);
+                d.send(new DatagramPacket(r, r.length, p.getAddress(), p.getPort()));
+            } catch (Exception e) {
+                if (d.isClosed()) return;
+            }
+        }
+    }
+
+    /** What computers see in the list of phones that answered (the phone's model, not a person's name). */
+    volatile String name = "Phone";
+
     synchronized void stop() {
+        if (discovery != null) {
+            discovery.close();
+            discovery = null;
+        }
         if (server != null) {
             try {
                 server.close();

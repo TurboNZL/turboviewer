@@ -218,7 +218,7 @@ describe('imports grouped by file', () => {
     let infos = upsertImport(upsertImport([], { id: a.importId, name: 'a.json', at: 2, kind: 'takeout' }), { id: b.importId, name: 'b.json', at: 3, kind: 'takeout' });
     const all = [...a.watches, ...b.watches, ext];
     const g = groupImports(all, infos);
-    expect(g.map((x) => [x.name, x.count])).toEqual([['b.json', 1], ['a.json', 2]]); // newest import first
+    expect(g.map((x) => [x.name, x.count])).toEqual([['Recorded on this device', 1], ['b.json', 1], ['a.json', 2]]); // what was recorded first, then files newest first
     const r = removeImport(all, infos, a.importId);
     expect(r.removed).toBe(2); expect(r.watches.map((w) => w.id).sort()).toEqual(['e1', 't3']); expect(r.infos).toHaveLength(1);
     infos = infos.map((i) => (i.id === b.importId ? { ...i, hidden: true } : i));

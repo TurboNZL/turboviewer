@@ -74,3 +74,8 @@ label.check { display: flex; gap: 8px; align-items: center; }
 
 /* the helper's one-time install command */
 pre.cmd { white-space: pre-wrap; word-break: break-all; padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, currentColor 8%, transparent); font-size: 12.5px; user-select: all; }
+.sync-qr { display: grid; place-items: center; padding: 10px; }
+.sync-qr .qr { border-radius: 10px; background: #fff; max-width: 100%; height: auto; }
+details.more > summary { cursor: pointer; padding: 6px 0; font-weight: 600; }
+.row .pick { flex: 0 0 min(11rem, 40%); min-width: 0; }
+.row .grow { min-width: 0; overflow-wrap: anywhere; }

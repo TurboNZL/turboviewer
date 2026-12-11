@@ -19,3 +19,6 @@ Asked for in round 5: the Android app should feel like native code with the web 
 
 ## Shorts kept loaded between tabs
 Once tabs are native screens over a WebView that is never reloaded, Shorts can stay where they were: either a second WebView kept alive just for `/shorts` (simplest, costs memory) or one WebView whose history position is saved and restored with `__tvNav`. Decide after step 2, measuring memory on a real phone.
+
+## Round 7 note: PiP and Shorts
+After leaving PiP on a Short the page showed YouTube's own top bar over the captions and a half-height player (owner's screenshot), and Shorts stuttered in and out of PiP. Probable causes, not yet confirmed on a device: the PiP style hid every element with `body *` (a restyle of the whole reel), and YouTube kept the player size from the small window. `native.js` `__tvPip` now hides through `body` only (inherited visibility, the video overrides it) and fires `resize` events on entry and exit. A cleaner fix needs this plan's step 2: with a native top bar and a WebView that is never resized by the page, only the video's window changes.

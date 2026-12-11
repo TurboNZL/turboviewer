@@ -142,7 +142,9 @@ public class MainActivity extends Activity {
             if (hide != null) yt.evaluateJavascript(hide, null);
         });
 
+        lanSync.name = android.os.Build.MODEL == null ? "Phone" : android.os.Build.MODEL;
         Uri start = getIntent() == null ? null : getIntent().getData();
+        if (start != null && "turboviewer".equals(start.getScheme())) { yt.loadUrl(HOME); handlePairing(start); return; }
         yt.loadUrl(start != null && Policy.allowedHost(start.getHost()) ? start.toString() : HOME);
         // The stats page is only needed when it is opened (or a little after the first page is up), so it does not compete with YouTube at start.
         yt.postDelayed(this::loadStatsOnce, 6000);
@@ -170,9 +172,27 @@ public class MainActivity extends Activity {
         yt.evaluateJavascript("window.__tvGo?__tvGo(" + JSONObject.quote(path) + "):location.assign(" + JSONObject.quote(path) + ")", null);
     }
 
+    /** The stats page may still be loading when a pairing link opens the app: wait (up to ~20 s) for its pairing function. */
+    private void pairWhenReady(String js, int tries) {
+        stats.evaluateJavascript("typeof window.__tvPair", v -> {
+            if (v != null && v.contains("function")) stats.evaluateJavascript(js, null);
+            else if (tries > 0) stats.postDelayed(() -> pairWhenReady(js, tries - 1), 1000);
+        });
+    }
+
+    /** A pairing link (the QR code a computer shows) opened the app: show the stats view and let its page do the sync. */
+    private boolean handlePairing(Uri u) {
+        String[] p = u == null ? null : Policy.parsePairing(u.toString());
+        if (p == null) return false;
+        show(true);
+        pairWhenReady("window.__tvPair(" + JSONObject.quote(p[0]) + "," + p[1] + "," + JSONObject.quote(p[2]) + ")", 20);
+        return true;
+    }
+
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        if (intent != null && handlePairing(intent.getData())) return;
         Uri u = intent == null ? null : intent.getData();
         if (u != null && Policy.allowedHost(u.getHost())) {
             yt.loadUrl(u.toString());
@@ -602,6 +622,13 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String syncStart(String sealedJson) {
             return lanSync.start(sealedJson);
+        }
+
+        /** Sync as the client of a computer's QR code: one GET or POST to a private address (null on any failure). Runs on the bridge thread, not the UI thread. */
+        @JavascriptInterface
+        public String lanRequest(String host, int port, String method, String body) {
+            if (!"GET".equals(method) && !"POST".equals(method)) return null;
+            return LanClient.request(host, port, method, "/turboviewer-sync", body, false);
         }
 
         @JavascriptInterface

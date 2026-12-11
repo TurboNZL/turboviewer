@@ -52,4 +52,16 @@ public class PolicyTest {
         assertArrayEquals(new int[]{239, 100}, Policy.pipRatio(3000, 1000));
         assertArrayEquals(new int[]{100, 239}, Policy.pipRatio(300, 1000));
     }
+
+    @Test
+    public void pairingLinksNeedAPrivateAddressAPortAndACode() {
+        String[] ok = Policy.parsePairing("turboviewer://sync?h=192.168.1.5&p=51234&c=ABCD-EFGH-JKMN");
+        assertArrayEquals(new String[]{"192.168.1.5", "51234", "ABCD-EFGH-JKMN"}, ok);
+        assertArrayEquals(new String[]{"10.0.0.7", "8765", "ZZZZ-2222-NNNN"}, Policy.parsePairing("turboviewer://sync?c=ZZZZ-2222-NNNN&p=8765&h=10.0.0.7"));
+        for (String bad : new String[]{null, "", "https://sync?h=192.168.1.5&p=51234&c=ABCD-EFGH-JKMN", "turboviewer://sync?h=8.8.8.8&p=51234&c=ABCD-EFGH-JKMN",
+                "turboviewer://sync?h=192.168.1.5&p=80&c=ABCD-EFGH-JKMN", "turboviewer://sync?h=192.168.1.5&p=99999&c=ABCD-EFGH-JKMN", "turboviewer://sync?h=192.168.1.5&p=51234&c=abcd-efgh-jkmn",
+                "turboviewer://sync?h=192.168.1.5&p=51234&c=ABCD-EFGH-JKM0", "turboviewer://sync?h=172.32.0.1&p=51234&c=ABCD-EFGH-JKMN", "turboviewer://sync?h=192.168.1.256&p=51234&c=ABCD-EFGH-JKMN"}) {
+            assertTrue(String.valueOf(bad), Policy.parsePairing(bad) == null);
+        }
+    }
 }

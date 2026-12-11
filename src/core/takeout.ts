@@ -54,3 +54,39 @@ export function dropTakeoutTwins(all: Watch[]): Watch[] {
   if (!byVideo.size) return all;
   return all.filter((w) => w.exact || !(byVideo.get(w.videoId) ?? []).some((x) => w.ts >= x.ts - x.ms - 10 * 60_000 && w.ts <= x.ts + 10 * 60_000));
 }
+
+const bump = (m: Record<string, number>, k: string) => { m[k] = (m[k] ?? 0) + 1; };
+/** A link with everything specific masked: host, path with ids and handles as <id>/<handle>, and the names of its query keys. */
+export function urlShape(u: string | undefined): string {
+  if (!u) return 'none';
+  try {
+    const x = new URL(u);
+    const path = x.pathname.split('/').map((seg) => (/^UC[\w-]{22}$/.test(seg) ? '<id>' : /^@/.test(seg) ? '@<handle>' : /^[\w-]{11}$/.test(seg) ? '<id>' : /^[a-z]{3,10}$/.test(seg) ? seg : seg ? '…' : '')).join('/');
+    const keys = [...new Set([...x.searchParams.keys()].filter((k) => /^[a-z_]{1,12}$/i.test(k)))].sort();
+    return `${x.hostname.replace(/^www\./, '')}${path}${keys.length ? `?${keys.join('&')}` : ''}`.slice(0, 60);
+  } catch { return 'not a link'; }
+}
+const SAFE = /^[\w .:/*-]{1,40}$/;
+/**
+ * What a Takeout file looks like, without what is in it: which keys entries have, which headers, products and detail names appear,
+ * how titles start (the first word only, when it is one of a few known verbs), what a link looks like once ids are masked, and the
+ * shape of the time. For diagnostics, so the importer can be checked against the real format.
+ */
+export function takeoutShape(json: unknown, skipped: TakeoutResult['skipped'] = { ads: 0, noVideo: 0, other: 0 }): import('./parity.ts').FileShape {
+  const out = { entries: 0, keys: {}, headers: {}, products: {}, details: {}, titlePrefixes: {}, urlShapes: {}, timeShapes: {}, subtitleCounts: {}, skipped } as import('./parity.ts').FileShape;
+  if (!Array.isArray(json)) return out;
+  out.entries = json.length;
+  for (const e of json as Entry[]) {
+    if (!e || typeof e !== 'object') continue;
+    for (const k of Object.keys(e)) if (SAFE.test(k)) bump(out.keys, k);
+    if (typeof e.header === 'string' && SAFE.test(e.header)) bump(out.headers, e.header);
+    for (const p of e.products ?? []) if (typeof p === 'string' && SAFE.test(p)) bump(out.products, p);
+    for (const d of e.details ?? []) if (typeof d?.name === 'string' && SAFE.test(d.name)) bump(out.details, d.name);
+    const verb = /^(Watched|Visited|Searched for|Viewed|Liked|Commented|Subscribed to|Shared)\b/.exec(e.title ?? '')?.[1];
+    bump(out.titlePrefixes, verb ?? 'other');
+    bump(out.urlShapes, urlShape(e.titleUrl));
+    bump(out.timeShapes, (e.time ?? 'none').replace(/\d/g, '9').slice(0, 40));
+    bump(out.subtitleCounts, String(e.subtitles?.length ?? 0));
+  }
+  return out;
+}

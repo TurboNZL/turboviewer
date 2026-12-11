@@ -118,7 +118,8 @@ writeFileSync(join(work, 'backup.json'), JSON.stringify(makeBackup(exact)));
 writeFileSync(join(work, 'watch-history.json'), JSON.stringify(takeoutEntries));
 await stats.goto(`chrome-extension://${extId}/stats.html?tab=data`);
 let dismissNext = false, lastDialog = '';
-stats.on('dialog', (d) => { lastDialog = d.message(); const x = dismissNext; dismissNext = false; return x ? d.dismiss() : d.accept(); });
+let promptAnswer = '';
+stats.on('dialog', (d) => { lastDialog = d.message(); const x = dismissNext; dismissNext = false; return x ? d.dismiss() : d.accept(d.type() === 'prompt' ? promptAnswer : undefined); });
 await stats.click('#wipe');
 await stats.waitForFunction(() => /All history deleted/.test(document.querySelector('.notice')?.textContent ?? ''));
 await stats.setInputFiles('#restore', join(work, 'backup.json'));
@@ -180,10 +181,15 @@ await ctx.route('https://github.com/TurboNZL/turboviewer/releases/download/**', 
 {
   await stats.goto(`chrome-extension://${extId}/stats.html?tab=data`); await stats.waitForSelector('#acctLabel');
   const setSel2 = (id, v) => stats.evaluate(([i, x]) => { const e = document.querySelector('#filters #' + i); e.value = x; e.dispatchEvent(new Event('change', { bubbles: true })); }, [id, v]);
-  const firstFile = stats.locator('[data-impacct]').first();
-  await firstFile.fill('Work'); await firstFile.dispatchEvent('change'); await stats.waitForTimeout(400);
+  // one list of where the history comes from: what was recorded, and every imported file, each with a profile
+  const groups = await stats.$$eval('[data-impacct]', (els) => els.map((e) => e.getAttribute('data-impacct')));
+  assert.ok(groups.includes('~recorded'), 'recorded watches are listed: ' + groups);
+  assert.ok(groups.some((g) => g.startsWith('imp-')), 'imported files are listed: ' + groups);
+  promptAnswer = 'Work';
+  await stats.evaluate(() => { const e = document.querySelector('[data-impacct^="imp-"]'); e.value = '~new'; e.dispatchEvent(new Event('change', { bubbles: true })); }); await stats.waitForTimeout(500);
+  assert.match(lastDialog, /Name the new profile/);
   const accts = await stats.$$eval('[data-acct]', (els) => els.map((e) => e.getAttribute('data-acct')));
-  assert.ok(accts.includes('Work') && accts.includes(''), 'accounts card lists Work and the unassigned watches: ' + accts);
+  assert.ok(accts.includes('Work'), 'the new profile is listed: ' + accts);
   await stats.click('[data-tab="history"]'); await stats.waitForSelector('#filters #account');
   await setSel2('account', 'Work'); await stats.waitForTimeout(400);
   assert.match(await stats.textContent('main'), /Takeout|Imported|Watched|fake|history/i === 0 ? /x/ : /./, 'filtered view renders');
@@ -193,12 +199,13 @@ await ctx.route('https://github.com/TurboNZL/turboviewer/releases/download/**', 
   assert.ok((await stats.$$eval('[data-acct]', (els) => els.map((e) => e.getAttribute('data-acct')))).includes('Home'), 'renamed');
   dismissNext = true;
   await stats.click('[data-acctdel="Home"]'); await stats.waitForTimeout(300);
-  assert.match(lastDialog, /Delete the \d+ watches of the account "Home"/); assert.ok(await stats.$('[data-acct="Home"]'), 'dismissing the confirmation keeps it');
+  assert.match(lastDialog, /Delete the \d+ watches of the profile "Home"/); assert.ok(await stats.$('[data-acct="Home"]'), 'dismissing the confirmation keeps it');
   await stats.evaluate(() => (location.search = '?tab=data'));
 }
 const up = await ctx.newPage();
 await up.addInitScript(() => { window.showDirectoryPicker = async () => navigator.storage.getDirectory(); });
 await up.goto(`chrome-extension://${extId}/stats.html?tab=app`);
+await up.evaluate(() => { chrome.runtime.reload = () => { window.__reloaded = true; }; }); // a real reload would close every extension page
 await up.evaluate(async (v) => { const d = await navigator.storage.getDirectory(); const w = await (await d.getFileHandle('manifest.json', { create: true })).createWritable(); await w.write(JSON.stringify({ name: 'TurboViewer', version: v })); await w.close(); }, mf.version === '9999.1.0' ? '0.1.0' : '0.1.0');
 await up.click('#updCheck');
 await up.waitForFunction(() => /Version 9999\.1\.0/.test(document.querySelector('main')?.textContent ?? ''));
@@ -225,13 +232,17 @@ zipb = open(${JSON.stringify(newZip)}, 'rb').read()
 api = json.dumps({'tag_name': 'v9999.1.0', 'assets': [{'name': 'turboviewer-9999.1.0-extension.zip', 'browser_download_url': 'https://github.com/TurboNZL/turboviewer/releases/download/v9999.1.0/z.zip'}]}).encode()
 h.get = lambda url, limit=h.MAX_BYTES: api if url == h.API else zipb
 h.EXT_DIR = ${JSON.stringify(folder)}
+h.HIST_DIR = ${JSON.stringify(join(hostDir, 'history'))}
+h.local_ip = lambda: '192.168.1.50'
 h.update_self = lambda folder: None
 sys.exit(h.main(sys.argv[1:]))
 `, { mode: 0o755 });
   writeFileSync(join(profile, 'NativeMessagingHosts', 'com.turbonzl.turboviewer.json'), JSON.stringify({ name: 'com.turbonzl.turboviewer', description: 'test', path: wrapper, type: 'stdio', allowed_origins: [`chrome-extension://${extId}/`] }));
   const nm = await ctx.newPage();
-  await nm.addInitScript(() => { window.showDirectoryPicker = undefined; chrome.runtime.reload = () => { window.__reloaded = true; }; });
+  nm.on('console', (m) => process.env.DEBUG_E2E && console.log('[nm]', m.text())); nm.on('pageerror', (e) => console.log('[nm pageerror]', e.message)); nm.on('close', () => console.log('[nm closed]'));
+  await nm.addInitScript(() => { window.showDirectoryPicker = undefined; });
   await nm.goto(`chrome-extension://${extId}/stats.html?tab=app`);
+  await nm.evaluate(() => { chrome.runtime.reload = () => { window.__reloaded = true; }; }); // a real reload would close the page
   await nm.click('#updCheck');
   await nm.waitForSelector('#updNow', { timeout: 15000 });
   await nm.screenshot({ path: join(shots, '5b-update-now.png'), fullPage: true });
@@ -242,6 +253,29 @@ sys.exit(h.main(sys.argv[1:]))
   assert.ok(existsSync(join(folder, 'icons', 'icon-128.png')) && existsSync(join(folder, 'native', 'install.sh')), 'nested files and the helper itself came along');
   await nm.waitForFunction(() => window.__reloaded === true, null, { timeout: 5000 });
   console.log('helper update OK');
+  // safety copy: the helper keeps a copy of the history outside the browser, and the Data tab offers it back when this history is smaller
+  const extra = Array.from({ length: 400 }, (_, i) => ({ id: `safety-${i}`, ts: 1_600_000_000_000 + i * 1000, ms: 0, exact: false, videoId: `sv${String(i).padStart(9, '0')}`.slice(0, 11), title: 'x', channel: 'C', channelId: null, kind: 'video', length: null, reached: null, source: 'takeout', device: null }));
+  const mirrored = await nm.evaluate((more) => new Promise((resolve) => {
+    const open = indexedDB.open('turboviewer'); open.onsuccess = () => {
+      const all = open.result.transaction('watches').objectStore('watches').getAll(); all.onsuccess = () => {
+        const text = JSON.stringify({ format: 'turboviewer-backup', version: 2, exportedAt: 1, watches: [...all.result, ...more], imports: [] });
+        const port = chrome.runtime.connectNative('com.turbonzl.turboviewer'); port.onMessage.addListener((m) => { port.disconnect(); resolve(m); }); port.postMessage({ type: 'mirror', json: text });
+      };
+    };
+  }), extra);
+  assert.equal(mirrored.saved, true, 'the helper stored the safety copy');
+  await nm.goto(`chrome-extension://${extId}/stats.html?tab=data`);
+  await nm.waitForSelector('#safetyRestore', { timeout: 10000 });
+  await nm.click('#safetyRestore');
+  await nm.waitForFunction(() => /Restored 400 watches from the safety copy/.test(document.querySelector('main')?.textContent ?? ''), null, { timeout: 15000 });
+  // LAN sync from the computer: searching finds no phone here (nothing answers), and the QR code for a phone appears with a pairing link
+  await nm.click('#syncFind'); await nm.waitForFunction(() => /No phone answered/.test(document.querySelector('main')?.textContent ?? ''), null, { timeout: 15000 });
+  await nm.click('#qrShow'); await nm.waitForSelector('.sync-qr svg.qr', { timeout: 15000 });
+  assert.ok((await nm.$$eval('.sync-qr svg.qr path', (p) => p[0].getAttribute('d').length)) > 500, 'a real QR pattern is drawn');
+  await nm.screenshot({ path: join(shots, '6-sync-qr.png'), fullPage: true });
+  await nm.click('#qrStop');
+  await nm.screenshot({ path: join(shots, '6b-data-sources.png'), fullPage: true });
+  console.log('safety copy and pairing OK');
   await nm.close();
 }
 // with no helper installed, the card shows the one-time install command instead of failing

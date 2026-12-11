@@ -57,7 +57,7 @@ export interface HelperInfo { helper: number; folder: string; version: string }
 export const canUseHelper = () => !nativeApp() && typeof api.runtime.connectNative === 'function';
 
 /** Talks to the helper; `onStep` gets progress lines; resolves with the helper's final answer. */
-function askHelper(req: { type: string }, onStep: (m: string) => void, timeoutMs: number): Promise<Record<string, unknown>> {
+function askHelper(req: { type: string; [k: string]: unknown }, onStep: (m: string) => void, timeoutMs: number, chunks?: string[]): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
     let port: Port, done = false;
     const finish = (f: () => void) => { if (done) return; done = true; clearTimeout(t); try { port.disconnect(); } catch { /* already closed */ } f(); };
@@ -66,6 +66,7 @@ function askHelper(req: { type: string }, onStep: (m: string) => void, timeoutMs
     port.onMessage.addListener((m) => {
       const msg = m as Record<string, unknown>;
       if (msg.type === 'step') onStep(String(msg.msg ?? ''));
+      else if (msg.type === 'chunk') chunks?.push(String(msg.data ?? ''));
       else if (msg.type === 'error') finish(() => reject(new Error(String(msg.msg ?? 'The updater helper failed.'))));
       else finish(() => resolve(msg));
     });
@@ -118,4 +119,46 @@ export async function installUpdate(rel: Release, step: (msg: string) => void): 
   step(`Writing ${plan.files.length} files…`); await writeFiles(dir, plan.files);
   step(`Updated to ${plan.version}. Reloading…`);
   setTimeout(() => api.runtime.reload(), 1500);
+}
+
+// ---- the safety copy: the history also kept in a file outside the browser (by the helper), so a sign-out, a "clear site data" or removing the extension cannot take it ----
+export interface SafetyCopy { count: number; at: number; folder: string }
+export async function safetyCopy(): Promise<SafetyCopy | null> {
+  if (!canUseHelper()) return null;
+  try { const r = await askHelper({ type: 'peek' }, () => undefined, 5000); return { count: Number(r.count) || 0, at: Number(r.at) || 0, folder: String(r.folder ?? '') }; } catch { return null; }
+}
+/** Sends a backup (as text) to the helper; resolves true when it was stored (an empty history is never stored). */
+export async function writeSafetyCopy(backupText: string): Promise<boolean> {
+  if (!canUseHelper()) return false;
+  try { const r = await askHelper({ type: 'mirror', json: backupText }, () => undefined, 60_000); return r.saved === true; } catch { return false; }
+}
+/** The stored safety copy as a backup object, or null. */
+export async function readSafetyCopy(): Promise<unknown | null> {
+  if (!canUseHelper()) return null;
+  const chunks: string[] = [];
+  try { await askHelper({ type: 'fetch' }, () => undefined, 60_000, chunks); return JSON.parse(chunks.join('')); } catch { return null; }
+}
+
+// ---- LAN sync through the helper: find phones on the network, and hold a sealed backup for a phone that scans the QR code ----
+export interface Phone { address: string; name: string }
+export async function findPhones(): Promise<{ phones: Phone[]; me: string | null }> {
+  const r = await askHelper({ type: 'discover' }, () => undefined, 8000);
+  return { phones: ((r.phones as Phone[]) ?? []).map((p) => ({ address: String(p.address), name: String(p.name) })), me: (r.me as string | null) ?? null };
+}
+/** Starts the helper's listener; `onReceived` gets what the phone sends. Returns where it listens and a way to stop. */
+export function listenForPhone(sealed: string, onReceived: (json: string) => void): Promise<{ address: string; port: number; stop: () => void }> {
+  return new Promise((resolve, reject) => {
+    let port: Port;
+    try { port = api.runtime.connectNative!(NATIVE_HOST); } catch (e) { reject(e as Error); return; }
+    const stop = () => { try { port.postMessage({ type: 'unlisten' }); port.disconnect(); } catch { /* gone */ } };
+    const t = setTimeout(() => { stop(); reject(new Error('The helper did not answer.')); }, 8000);
+    port.onMessage.addListener((m) => {
+      const msg = m as Record<string, unknown>;
+      if (msg.type === 'listening') { clearTimeout(t); resolve({ address: String(msg.address), port: Number(msg.port), stop }); }
+      else if (msg.type === 'received') onReceived(String(msg.json ?? ''));
+      else if (msg.type === 'error') { clearTimeout(t); stop(); reject(new Error(String(msg.msg ?? 'The helper failed.'))); }
+    });
+    port.onDisconnect.addListener(() => { clearTimeout(t); reject(new Error(api.runtime.lastError?.message || 'The helper stopped.')); });
+    port.postMessage({ type: 'listen', sealed });
+  });
 }

@@ -81,5 +81,72 @@ class Helper(unittest.TestCase):
         self.assertIsNone(h.read_message(io.BytesIO(b'')))
 
 
+    def test_safety_copy_never_loses_the_big_one(self):
+        folder = os.path.join(self.dir, 'history')
+        def backup(n):
+            return json.dumps({'format': 'turboviewer-backup', 'version': 2, 'watches': [{'id': str(i)} for i in range(n)]})
+        self.assertEqual(h.mirror(backup(0), folder), {'saved': False, 'reason': 'empty'})  # an emptied history is never mirrored
+        self.assertEqual(h.mirror(backup(100), folder, '2026-12-01'), {'saved': True, 'count': 100})
+        self.assertEqual(h.peek(folder)['count'], 100)
+        h.mirror(backup(10), folder, '2026-12-02')  # a big drop keeps the old copy aside
+        names = os.listdir(folder)
+        self.assertTrue(any(n.startswith('turboviewer-history-shrunk-') for n in names))
+        self.assertEqual(h.peek(folder)['count'], 10)
+        self.assertIn('turboviewer-history-2026-12-01.json', names)
+        for bad in ['nope', json.dumps({'format': 'x', 'watches': []}), json.dumps({'format': 'turboviewer-backup', 'watches': 'no'})]:
+            with self.assertRaises(RuntimeError):
+                h.mirror(bad, folder)
+        self.assertEqual(oct(os.stat(os.path.join(folder, h.LATEST)).st_mode & 0o777), '0o600')
+
+    def test_safety_copy_over_a_real_pipe(self):
+        import subprocess
+        env = dict(os.environ, XDG_DATA_HOME=self.dir)
+        text = json.dumps({'format': 'turboviewer-backup', 'version': 2, 'watches': [{'id': 'a', 'pad': 'x' * 1_000_000}]})
+        def frame(m):
+            b = json.dumps(m).encode(); return struct.pack('=I', len(b)) + b
+        p = subprocess.Popen([sys.executable, '-I', h.__file__], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)
+        out, _ = p.communicate(frame({'type': 'mirror', 'json': text}) + frame({'type': 'peek'}) + frame({'type': 'fetch'}), timeout=30)
+        bio, msgs = io.BytesIO(out), []
+        while (m := h.read_message(bio)) is not None:
+            msgs.append(m)
+        self.assertEqual(msgs[0]['type'], 'mirrored'); self.assertEqual(msgs[1]['count'], 1)
+        chunks = [m for m in msgs if m['type'] == 'chunk']
+        self.assertGreater(len(chunks), 2)
+        self.assertEqual(''.join(c['data'] for c in chunks), text)
+        self.assertEqual(msgs[-1]['type'], 'fetched')
+
+
+    def test_finds_a_phone_that_answers_the_probe(self):
+        import socket, threading
+        phone = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        phone.bind(('127.0.0.1', 0)); port = phone.getsockname()[1]
+        def answer():
+            data, addr = phone.recvfrom(64)
+            if data == b'TVSYNC?':
+                phone.sendto(json.dumps({'tv': 1, 'name': 'Pixel 8 <script>', 'port': 8765}).encode(), addr)
+        threading.Thread(target=answer, daemon=True).start()
+        # a real phone must be on 10/8, 172.16/12 or 192.168/16: loopback is refused unless the test says otherwise
+        self.assertEqual(h.discover(0.3, port, ['127.0.0.1']), [])
+        threading.Thread(target=answer, daemon=True).start()
+        found = h.discover(0.6, port, ['127.0.0.1'], accept=lambda ip: True)
+        phone.close()
+        self.assertEqual(found, [{'address': '127.0.0.1:8765', 'name': 'Pixel 8 script'}])
+        self.assertTrue(h.is_private('192.168.1.5') and h.is_private('10.0.0.2') and not h.is_private('8.8.8.8') and not h.is_private('127.0.0.1') and not h.is_private('not an ip'))
+
+    def test_listener_serves_and_receives_sealed_backups(self):
+        import urllib.request
+        got = []
+        l = h.Listener('{"sealed":1}', got.append, lifetime=30)
+        try:
+            base = f'http://127.0.0.1:{l.port}{h.SYNC_PATH}'
+            self.assertEqual(urllib.request.urlopen(base, timeout=5).read(), b'{"sealed":1}')
+            r = urllib.request.urlopen(urllib.request.Request(base, data=b'{"from":"phone"}', method='POST'), timeout=5)
+            self.assertEqual(r.status, 200); self.assertEqual(got, ['{"from":"phone"}'])
+            with self.assertRaises(Exception):
+                urllib.request.urlopen(f'http://127.0.0.1:{l.port}/other', timeout=5)
+        finally:
+            l.stop()
+
+
 if __name__ == '__main__':
     unittest.main()
