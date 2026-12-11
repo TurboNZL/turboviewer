@@ -15,6 +15,8 @@ and if you ever leave, your history comes with you.
 - **Insights**: how much of a video you usually finish, which channels you always finish and which you drop, quick exits, rewatches, Shorts share, longest binge, discovery month, channels you drifted from, peak hour, and more. An insight only appears when there is enough history to say something honest.
 - **Takeout import** (`watch-history.json`): your past, with no durations (so it counts in watches, not in time), de-duplicated against what the extension recorded.
 - **Backup and restore**: one file, optionally encrypted (AES-GCM, key from a passphrase). Restoring merges and never duplicates, so the same file, or one from another device, can be imported any number of times.
+- **Accounts and files**: every imported file stays its own group (hide, remove) and can be assigned to an account label you choose; the stats can be filtered by account.
+- **This App** tab: updates, ad blocking, picture in picture, caption styling, an optional page theme and opt-in diagnostics (Android app).
 - **Updates itself**: checks this project's GitHub releases (one anonymous request every 12 hours, switchable off) and, in Chrome-family browsers, installs the update into the folder you loaded it from; Firefox updates a signed install on its own.
 - **`turboviewer.com`** typed in the address bar opens the stats page (the browser redirects it; the site is never contacted).
 - **Themes** from the TurboNZL engine (Liquid Glass and friends), built in; nothing downloaded.
