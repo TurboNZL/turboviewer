@@ -87,11 +87,16 @@ function drawPos(p: number): void {
   bar.setAttribute('aria-valuenow', String(Math.round(x)));
 }
 
-const w = window as unknown as { __tvShortsState?: (j: string) => void; __tvShortsComments?: (j: string) => void; __tvTheme?: () => void };
+const w = window as unknown as { __tvShortsState?: (j: string) => void; __tvShortsComments?: (j: string) => void; __tvTheme?: () => void; __tvShortsShown?: () => void };
+// The tap that opened a Short (on Home's card, in another view) must not land on a button of this screen as it appears (owner, round 13:
+// "opening a short from home auto opens the comments section"): taps are ignored for a moment after showing and after a new Short.
+let quietUntil = 0;
+const quiet = () => Date.now() < quietUntil;
+w.__tvShortsShown = () => { quietUntil = Date.now() + 700; down = null; };
 w.__tvShortsState = (json) => {
   let next: State;
   try { next = JSON.parse(json) as State; } catch { return; }
-  if (next.id !== st.id && sheet.hidden === false) closeSheet();
+  if (next.id !== st.id) { if (sheet.hidden === false) closeSheet(); quietUntil = Math.max(quietUntil, Date.now() + 500); }
   st = next;
   render();
 };
@@ -104,7 +109,7 @@ function flash(icon: string): void {
   setTimeout(() => badge.classList.remove('tv-show'), 450);
 }
 stage.addEventListener('pointerdown', (e) => {
-  if ((e.target as HTMLElement).closest('button, .tv-bar')) return;
+  if (quiet() || (e.target as HTMLElement).closest('button, .tv-bar')) return;
   down = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId };
 });
 stage.addEventListener('pointerup', (e) => {
@@ -130,7 +135,7 @@ stage.addEventListener('pointercancel', () => { down = null; });
 
 actions.addEventListener('click', (e) => {
   const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-act]');
-  if (!b || b.disabled) return;
+  if (!b || b.disabled || quiet()) return;
   const a = b.dataset.act!;
   if (a === 'comments') openSheet();
   else if (a === 'share') { if (st.id) native()?.share?.(st.id); }

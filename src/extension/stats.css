@@ -94,7 +94,11 @@ details.more > summary { cursor: pointer; padding: 6px 0; font-weight: 600; }
 .feed-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 14px; margin-bottom: 14px; }
 .feed-grid:empty, .feed-shorts:empty { display: none; }
 .card.feed-card { display: flex; flex-direction: column; gap: 8px; padding: 8px; text-align: left; font: inherit; color: inherit; cursor: pointer; min-width: 0; overflow: hidden; -webkit-tap-highlight-color: transparent; }
-.feed-cover { position: relative; display: block; aspect-ratio: 16 / 9; overflow: hidden; border-radius: calc(var(--card-r, var(--radius, 14px)) * .7); background: hsl(var(--raised)); }
+.feed-cover { --cover-r: calc(var(--card-r, var(--radius, 14px)) * .7); position: relative; display: block; aspect-ratio: 16 / 9; overflow: hidden; border-radius: var(--cover-r); background: hsl(var(--raised)); }
+/* the hover/press scale of a tile made the picture's corners jump (overflow + radius loses its clip while a parent transforms in Chromium):
+   clip-path keeps the same rounded edge through any transform, and the picture itself never changes shape on hover (owner, round 13) */
+.feed-cover { clip-path: inset(0 round var(--cover-r)); isolation: isolate; transform: translateZ(0); }
+.feed-cover > img, .feed-card:hover .feed-cover > img, .feed-card:active .feed-cover > img { border-radius: 0; transform: none; }
 .feed-short .feed-cover { aspect-ratio: 9 / 16; }
 .feed-pic { width: 100%; height: 100%; object-fit: cover; display: block; }
 .feed-nopic { display: grid; place-items: center; font-size: 2rem; font-weight: 700; color: hsl(var(--accent)); }
@@ -136,3 +140,9 @@ body.tv-ext .tabs { margin-left: 0; }
 /* Home and You have no header; Home has no footer either (its list is YouTube's, the footer speaks of the history) */
 body[data-tab='you'] header.top, body[data-tab='home'] .foot { display: none; }
 body[data-tab='you'] #view { padding-top: 12px; }
+
+/* the search field at the top of Home and You: a pill in the engine's tokens */
+.tv-search { margin: 4px 0 14px; }
+.tv-search input { width: 100%; box-sizing: border-box; height: 44px; padding: 0 18px; border-radius: 999px; border: 1px solid hsl(var(--line)); background: hsl(var(--raised)); color: hsl(var(--fg)); font: inherit; outline: none; }
+.tv-search input:focus { border-color: hsl(var(--accent)); }
+.row img.avatar { object-fit: cover; }

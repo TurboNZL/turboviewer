@@ -18,3 +18,8 @@ Asked for in round 7. Nothing here is built; it needs the owner's decisions and 
 - Platform field on `Watch` and a backup format bump (2 → 3), or keep Twitch in a separate store?
 - Is chat read-only enough for the first version?
 - OK to be honest that Twitch video ads cannot be blocked cleanly?
+
+## Owner's direction (round 13, 2026-12-12): later, not built yet
+- Twitch **with 7TV** emotes (7TV's public API gives a channel's emote set by Twitch user id; draw them in our own chat view, never inject 7TV's extension).
+- App shape: **TurboViewer itself opens to settings**. Two launcher entries that can each be switched on or off: a YouTube entry and a Twitch entry. They carry the services' real names and normal-looking icons, with a small TurboViewer badge in the corner. On Android that is one APK with two `activity-alias` launcher entries (enabled/disabled with `PackageManager.setComponentEnabledSetting`), each starting the shared client on its service; the settings entry is the main activity. Check the stores' and the services' trademark rules on names and icons before a public listing (a private build is fine).
+- Order: after the YouTube client (Home, player, search, channel pages) is done.

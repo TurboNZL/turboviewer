@@ -47,8 +47,10 @@ export function readMeta(doc: Document, videoId = ''): { title: string; channel:
   const channelId = page?.channelId || /\/channel\/(UC[\w-]{22})/.exec(href)?.[1] || null;
   // the channel's picture, from the owner block only (a comment's or a suggestion's picture would be the wrong channel)
   let avatar: string | null = null;
-  for (const img of doc.querySelectorAll('ytm-slim-owner-renderer img, yt-compact-channel-bar-view-model img, yt-channel-bar-header-view-model img, ytd-watch-metadata #owner img, ytd-reel-video-renderer[is-active] #channel-info img, ytm-reel-player-header-renderer img')) {
-    avatar = safeAvatar((img as HTMLImageElement).src); if (avatar) break;
+  // first the picture YouTube's data gives for this channel id (meta.js data-tv-avatars), then the owner block on the page
+  if (channelId) { try { avatar = safeAvatar(String((JSON.parse(doc.documentElement.getAttribute('data-tv-avatars') || '{}') as Record<string, unknown>)[channelId] || '')); } catch { /* ignore */ } }
+  if (!avatar) for (const img of doc.querySelectorAll('yt-reel-channel-bar-view-model img, yt-decorated-avatar-view-model img, ytm-slim-owner-renderer img, yt-compact-channel-bar-view-model img, yt-channel-bar-header-view-model img, ytd-watch-metadata #owner img, ytd-reel-video-renderer[is-active] #channel-info img, ytm-reel-player-header-renderer img')) {
+    avatar = safeAvatar((img as HTMLImageElement).currentSrc || (img as HTMLImageElement).src); if (avatar) break;
   }
   return { title, channel, channelId, length: page?.length || null, live: !!page?.live, avatar };
 }
@@ -57,7 +59,17 @@ export function start(doc: Document, send: (w: Watch) => void, device: string | 
   const win = doc.defaultView!;
   const tracker = new PlayTracker({ now: () => Date.now(), device, onWatch: send });
   const video = (): HTMLVideoElement | null => activeVideo(doc);
-  const isAd = () => !!doc.querySelector('.html5-video-player.ad-showing, #movie_player.ad-showing');
+  // an ad playing in the player (desktop and mobile classes), or a sponsored Short in the Shorts feed (owner, round 13: ads were counted)
+  const AD_PLAYER = '.html5-video-player.ad-showing, #movie_player.ad-showing, .html5-video-player.ad-interrupting, .ytp-ad-player-overlay, .ytp-ad-player-overlay-layout, .ytp-ad-preview-container, .ytm-ad-progress-bar';
+  const AD_SHORT = 'ad-badge-view-model, ytm-ad-badge-renderer, .ad-badge, ytm-ad-slot-renderer, ad-slot-renderer, ytm-reel-player-ad-overlay-renderer, reel-player-ad-overlay, [aria-label="Sponsored"], [aria-label="Ad"]';
+  const isAd = (): boolean => {
+    if (doc.querySelector(AD_PLAYER)) return true;
+    if (!/^\/shorts\//.test(win.location.pathname)) return false;
+    const v = video(); if (!v) return false;
+    // the Short on screen: the nearest reel container around the playing video
+    const reel = v.closest('shorts-video, ytm-reel-item-renderer, ytd-reel-video-renderer, .reel-player-overlay-renderer, [class*="reel-video"], [class*="carousel-item"]') ?? v.parentElement?.parentElement?.parentElement;
+    return !!reel?.querySelector(AD_SHORT);
+  };
 
   const sync = () => {
     const v = video(), cur = videoFromUrl(win.location.href);

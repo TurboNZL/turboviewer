@@ -34,3 +34,8 @@ Steps, in order (each needs the owner's test before the next):
 
 **Round 11 (2026-12-12):** the dock is the engine's tab bar in its own small WebView (`dock.html`, native buttons as fallback), and the extension's page is the same client (engine side bar / tab bar; its Home reads youtube.com's Home page). PiP on a Short has previous/next buttons. See CLAUDE.md, Round 11.
 Unknowns to settle with the shape reports: whether the mobile page's data is present on first load (`ytInitialData`) or arrives by fetch; how continuations are requested; what identifies a Short in a feed.
+
+## Round 13 note (2026-12-12)
+- Own Home is now the default and the cold start opens it (the switch in Settings turns it off).
+- A search field sits at the top of Home and You; results still open YouTube's results page in the YouTube view. Next: search results as our own list (the same feed collector reads `/results` data).
+- Later (owner): TurboViewer opens to settings, with separate switchable YouTube and Twitch launcher entries; see docs/twitch-plan.md.

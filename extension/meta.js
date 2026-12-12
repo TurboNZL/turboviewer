@@ -47,6 +47,7 @@
   function kindNow() { var p = location.pathname; return p === '/' ? 'home' : p.indexOf('/shorts') === 0 ? 'shorts' : p.indexOf('/watch') === 0 ? 'watch' : p.indexOf('/results') === 0 ? 'search' : p.indexOf('/feed/subscriptions') === 0 ? 'subscriptions' : p.indexOf('/feed') === 0 ? 'library' : (p.indexOf('/@') === 0 || p.indexOf('/channel') === 0) ? 'channel' : 'other'; }
   function keep(o) {
     if (!o || typeof o !== 'object' || Array.isArray(o)) return;
+    if (o.contents || o.onResponseReceivedActions || o.continuationContents || o.header) { try { picsIn(o); } catch (e) { /* ignore */ } }
     if (window.__tvAnySeen) { try { window.__tvAnySeen(o); } catch (e) { /* ignore */ } }
     for (var i = 0; i < shapeKeys.length; i++) if (o[shapeKeys[i]] !== undefined) { shapes[kindNow()] = o; feed(o); return; }
   }
@@ -63,12 +64,35 @@
   var feedWait = setTimeout(function () { if (!window.__tvFeedSeen) { window.__tvFeedPending = []; feedWait = -1; } }, 20000);
   window.__tvShapes = function () { var out = {}; for (var k in shapes) out[k] = shapes[k]; if (window.ytInitialData && !out.initial) out.initial = window.ytInitialData; return out; };
 
+  // Channel pictures by channel id (owner, round 13: watch history had none). YouTube's data puts a channel's picture next to a link
+  // to the channel (videoOwnerRenderer, channelThumbnailWithLinkRenderer, the Shorts header, …). Only yt3 picture addresses are kept;
+  // the recorder looks up the watch's channel id here. Bounded walk so a big response never stalls the page.
+  var pics = {}, picOrder = [], picsDirty = false;
+  function yt3(t) {
+    var list = t && t.thumbnails; if (!list || !list.length) return '';
+    var u = String(list[list.length - 1].url || ''); if (u.indexOf('//') === 0) u = 'https:' + u;
+    return /^https:\/\/yt3\.(ggpht|googleusercontent)\.com\//.test(u) ? u : '';
+  }
+  function browseId(e) { var b = e && (e.browseEndpoint || (e.navigationEndpoint && e.navigationEndpoint.browseEndpoint)); var id = b && b.browseId; return typeof id === 'string' && /^UC[\w-]{22}$/.test(id) ? id : ''; }
+  function picsIn(o) {
+    var stack = [o], n = 0;
+    while (stack.length && n++ < 60000) {
+      var x = stack.pop(); if (!x || typeof x !== 'object') continue;
+      if (Array.isArray(x)) { for (var i = 0; i < x.length; i++) stack.push(x[i]); continue; }
+      var t = x.thumbnail || x.channelThumbnail || x.avatar, id = browseId(x.navigationEndpoint) || browseId(x.channelNavigationEndpoint) || browseId(x.endpoint);
+      if (t && id) { var u = yt3(t) || yt3(t.image) ; if (u && pics[id] !== u) { if (!pics[id]) { picOrder.push(id); if (picOrder.length > 400) delete pics[picOrder.shift()]; } pics[id] = u; picsDirty = true; } }
+      for (var k in x) { var v = x[k]; if (v && typeof v === 'object') stack.push(v); }
+    }
+    if (picsDirty && document.documentElement) { try { document.documentElement.setAttribute('data-tv-avatars', JSON.stringify(pics)); picsDirty = false; } catch (e) { /* ignore */ } }
+  }
+
   var parse = JSON.parse;
   JSON.parse = function () { var r = parse.apply(this, arguments); try { note(r); keep(r); } catch (e) { /* never break the page */ } return r; };
   var rjson = window.Response && Response.prototype.json;
   if (rjson) Response.prototype.json = function () { return rjson.apply(this, arguments).then(function (o) { try { note(o); feedSource = 'fetch'; keep(o); } catch (e) { /* ignore */ } feedSource = 'parse'; return o; }); };
 
-  function initial() { try { note(window.ytInitialPlayerResponse); } catch (e) { /* ignore */ } if (dirty) publish(); }
+  var initialSeen = null;
+  function initial() { try { note(window.ytInitialPlayerResponse); if (window.ytInitialData && window.ytInitialData !== initialSeen) { initialSeen = window.ytInitialData; picsIn(initialSeen); } } catch (e) { /* ignore */ } if (dirty) publish(); }
   document.addEventListener('yt-navigate-finish', initial, true);
   window.addEventListener('popstate', initial);
   setInterval(initial, 1000);

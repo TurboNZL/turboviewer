@@ -200,14 +200,17 @@ public class MainActivity extends Activity {
         lanSync.name = android.os.Build.MODEL == null ? "Phone" : android.os.Build.MODEL;
         Uri start = getIntent() == null ? null : getIntent().getData();
         if (start != null && "turboviewer".equals(start.getScheme())) { yt.loadUrl(HOME); handlePairing(start); return; }
-        yt.loadUrl(start != null && Policy.allowedHost(start.getHost()) ? start.toString() : HOME);
+        boolean deep = start != null && Policy.allowedHost(start.getHost());
+        yt.loadUrl(deep ? start.toString() : HOME);
+        // a cold start opens TurboViewer's own Home, not YouTube's page behind it (owner, round 13)
+        if (!deep && ownHome()) showHome(false);
         // The stats page is only needed when it is opened (or a little after the first page is up), so it does not compete with YouTube at start.
         yt.postDelayed(this::loadStatsOnce, 6000);
     }
 
     /** The preview switch in Settings: Home is our own list of YouTube's Home feed. */
     private boolean ownHome() {
-        return "true".equals(store.getMeta("ownHome").trim());
+        return !"false".equals(store.getMeta("ownHome").trim()); // on unless switched off (owner, round 13: it works well now)
     }
 
     /** Our own Home: the web page draws the cards, YouTube's Home stays loaded behind it (invisible, but laid out, so it can load more). */
@@ -1155,7 +1158,10 @@ public class MainActivity extends Activity {
         boolean show = shortsReady && ownShortsOn() && !showingStats && !inPip && currentPath.startsWith("/shorts")
                 && yt.getVisibility() == View.VISIBLE && (settings == null || settings.getVisibility() != View.VISIBLE);
         int want = show ? View.VISIBLE : View.GONE;
-        if (shortsWeb.getVisibility() != want) shortsWeb.setVisibility(want);
+        if (shortsWeb.getVisibility() != want) {
+            shortsWeb.setVisibility(want);
+            if (show) shortsWeb.evaluateJavascript("window.__tvShortsShown&&__tvShortsShown()", null);
+        }
     }
 
     /** What the Shorts screen may call: a command for the YouTube side, that it has drawn, share a Short, and the look to wear. */

@@ -184,8 +184,12 @@ function youView(now: number): string {
   const today = visible().filter((w) => dayKeyOf(w.ts) === dayKeyOf(now));
   const ms = today.reduce((a, w) => a + w.ms, 0);
   const links = YOU_LINKS.map(([t, n, path]) => `<button class="you-link card" data-yt="${esc(path)}">${icon(YOU_ICONS[path] ?? '')}<span class="you-text"><b>${esc(t)}</b><span class="muted">${esc(n)}</span></span></button>`).join('');
-  const rows = recent.map((w) => `<li class="row"><span class="avatar">${initial(w.channel)}</span><div class="grow"><div class="t"><a href="#" data-yt="${esc(`/${w.kind === 'short' ? 'shorts/' : 'watch?v='}${w.videoId}`)}">${esc(w.title)}</a></div><div class="s">${esc(w.channel)} · ${new Date(w.ts).toLocaleString()}</div></div><div class="num">${formatDuration(w.ms)}</div></li>`).join('');
-  return `<h2>You</h2><div class="you-grid">${links}</div>
+  // the channel's picture (any watch of the channel that has one), when channel pictures are on (owner, round 13: You had none)
+  const pics = new Map<string, string>();
+  if (state.channelPics) for (const w of state.all) if (w.avatar) { pics.set(w.channelId || w.channel, w.avatar); }
+  const face = (w: Watch) => { const u = state.channelPics ? (w.avatar || pics.get(w.channelId || w.channel)) : ''; return u ? `<img class="avatar avatar-img" loading="lazy" referrerpolicy="no-referrer" src="${esc(u)}" alt="">` : `<span class="avatar">${initial(w.channel)}</span>`; };
+  const rows = recent.map((w) => `<li class="row">${face(w)}<div class="grow"><div class="t"><a href="#" data-yt="${esc(`/${w.kind === 'short' ? 'shorts/' : 'watch?v='}${w.videoId}`)}">${esc(w.title)}</a></div><div class="s">${esc(w.channel)} · ${new Date(w.ts).toLocaleString()}</div></div><div class="num">${formatDuration(w.ms)}</div></li>`).join('');
+  return `${searchBar()}<h2>You</h2><div class="you-grid">${links}</div>
   <h2>Today</h2><div class="card"><p><b>${today.length}</b> watches${ms ? ` · <b>${formatDuration(ms)}</b> measured` : ''}</p></div>
   <h2>Watched recently</h2>${rows ? `<div class="card"><ul class="list">${rows}</ul></div>` : '<p class="muted">Videos you watch in this app appear here, and tapping one opens it again.</p>'}`;
 }
@@ -215,7 +219,9 @@ function feedLists(cards: FeedCard[]): { top: FeedCard[]; shorts: FeedCard[]; re
   const cols = feedColumns(), n = cols === 1 ? 2 : cols >= 4 ? cols : cols * 2;
   return { top: videos.slice(0, n), shorts, rest: videos.slice(n) };
 }
-// no page header: like TurboMusic, Home starts with the cards (tapping Home in the dock again loads new suggestions)
+/** The search field at the top of Home and You (owner, round 13). Results are still YouTube's own results page for now (our own list is a next step). */
+const searchBar = () => `<form class="tv-search" role="search" id="tvSearch"><input type="search" name="q" enterkeyhint="search" autocomplete="off" placeholder="Search YouTube" aria-label="Search YouTube"></form>`;
+// no page header: like TurboMusic, Home starts with the cards (and the search field) (tapping Home in the dock again loads new suggestions)
 const feedWaiting = () => `<div class="card tk-swap feed-wait"><p>Loading YouTube’s suggestions…</p>${inExtension() ? '' : '<p class="muted">If nothing appears, tap Home again.</p>'}</div>`;
 /** Fill one list in place: when the old cards are the start of the new list (Load more), only the new ones are added, with the engine's arrive motion, so the cards already
  *  on screen are not rebuilt (that would replay the style's entrance and jump the scroll). Anything else (a refresh, the thumbnails switch) replaces the list with a swap. */
@@ -234,7 +240,7 @@ function fillFeedList(el: HTMLElement, cards: FeedCard[], first: boolean): void 
 function drawHome(view: HTMLElement): void {
   const f = state.feed;
   const first = view.dataset.page !== 'home';
-  if (first) { view.dataset.page = 'home'; view.innerHTML = '<div id="feedBody"></div>'; }
+  if (first) { view.dataset.page = 'home'; view.innerHTML = `${searchBar()}<div id="feedBody"></div>`; }
   const body = $('feedBody');
   if (!f || !f.cards.length) {
     const html = inExtension() ? feedStateHtml() : feedWaiting();
@@ -856,6 +862,14 @@ async function themeChanged(t: ThemeTokens): Promise<void> {
 }
 
 function wire(): void {
+  document.addEventListener('submit', (e) => {
+    const f = (e.target as HTMLElement).closest<HTMLFormElement>('#tvSearch'); if (!f) return;
+    e.preventDefault();
+    const q = String(new FormData(f).get('q') || '').trim().slice(0, 200); if (!q) return;
+    const path = `/results?search_query=${encodeURIComponent(q)}`;
+    (f.querySelector('input') as HTMLInputElement | null)?.blur();
+    if (appNative()?.openYoutube) appNative()!.openYoutube!(path); else openYoutube(path);
+  });
   document.addEventListener('click', async (e) => {
     const sw = (e.target as HTMLElement).closest<HTMLElement>('[role=switch]');
     if (sw?.id) { const on = sw.getAttribute('aria-checked') !== 'true'; sw.setAttribute('aria-checked', String(on)); await toggled(sw.id, on); return; }
