@@ -27,7 +27,13 @@ and if you ever leave, your history comes with you.
 ## Install
 **Android:** download `turboviewer-<version>-android.apk` from the [latest release](https://github.com/turbonzl/turboviewer/releases/latest) and open it (see [`docs/guides/PHONE.md`](docs/guides/PHONE.md)).
 
-**Computer:**
+**Computer, one command** (asks which browser and profile):
+- Linux (Arch, Debian/Ubuntu, Fedora...): `curl -fsSL https://raw.githubusercontent.com/TurboNZL/turboviewer/main/install.sh | bash`
+- Windows (PowerShell): `irm https://raw.githubusercontent.com/TurboNZL/turboviewer/main/install.ps1 | iex`
+
+Brave, Chromium, Vivaldi, Edge and Opera get a "with TurboViewer" launcher that starts the chosen profile with the extension loaded. Google Chrome needs one "Load unpacked" (Chrome 137+ ignores `--load-extension`, and only Chrome Web Store extensions can be installed silently). Run the command again to update or add a profile.
+
+**Computer, by hand:**
 Download `turboviewer-<version>-extension.zip` from the [latest release](https://github.com/turbonzl/turboviewer/releases/latest), unzip it, then:
 - **Chrome / Brave / Edge:** open `chrome://extensions` (or `brave://extensions`), turn on Developer mode, **Load unpacked**, pick the unzipped folder.
 - **Firefox desktop and Android:** install the signed `turboviewer-<version>-firefox.xpi` from the release (see [`docs/guides/PHONE.md`](docs/guides/PHONE.md)); for testing, `about:debugging#/runtime/this-firefox` → Load Temporary Add-on.
