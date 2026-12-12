@@ -76,8 +76,21 @@
     if (!byApp && early && !pipResumed && document.visibilityState === 'visible') { pipResumed = true; var v = activeVideo(); if (v) { var p = v.play(); if (p && p.catch) p.catch(function () {}); } pipEvent('pip-resumed', {}); }
   }
   document.addEventListener('pause', onPipPause, true);
+  // the pause may come just BEFORE the app says it is in PiP (leaving the app hides or resizes the page first): remember the last pause
+  // of the playing video and the last time the page was hidden, report both on entering PiP, and resume a video that was playing a moment ago
+  var lastPauseAt = 0, lastHiddenAt = 0, lastResizeAt = 0;
+  document.addEventListener('pause', function (ev) { if (!pipAt && ev.target === activeVideo() && Date.now() - (window.__tvPlayPauseAt || 0) > 1500) lastPauseAt = Date.now(); }, true);
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState !== 'visible') lastHiddenAt = Date.now(); if (pipAt) pipEvent('pip-visibility', {}); }, true);
+  window.addEventListener('resize', function () { lastResizeAt = Date.now(); if (pipAt && Date.now() - pipAt < 5000) pipEvent('pip-resize', {}); });
   function pipWatch(on) {
-    if (on && !pipAt) { pipAt = Date.now(); pipResumed = false; pipEvent('pip-enter', {}); setTimeout(function () { if (pipAt) pipEvent('pip-check', {}); }, 1500); }
+    if (on && !pipAt) {
+      var now = Date.now(), pausedAgo = lastPauseAt ? now - lastPauseAt : -1;
+      pipAt = now; pipResumed = false;
+      pipEvent('pip-enter', { pausedAgo: pausedAgo, hiddenAgo: lastHiddenAt ? now - lastHiddenAt : -1, resizedAgo: lastResizeAt ? now - lastResizeAt : -1 });
+      var v0 = activeVideo();
+      if (v0 && v0.paused && !v0.ended && pausedAgo >= 0 && pausedAgo < 3000) { pipResumed = true; var p0 = v0.play(); if (p0 && p0.catch) p0.catch(function () {}); pipEvent('pip-resumed', { before: true }); }
+      setTimeout(function () { if (pipAt) pipEvent('pip-check', {}); }, 1500);
+    }
     if (!on && pipAt) { pipEvent('pip-leave', { secs: Math.round((Date.now() - pipAt) / 1000) }); pipAt = 0; }
   }
   // the Short on screen: Shorts keep their neighbours loaded as extra <video>s, and the first one in the page is often not the visible one

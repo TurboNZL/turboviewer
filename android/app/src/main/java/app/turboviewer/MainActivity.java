@@ -186,6 +186,7 @@ public class MainActivity extends Activity {
         applyDockTheme();
 
         mark("onCreate");
+        restoreEvents();
         setupYoutube();
         setupStats();
         setupDock();
@@ -489,6 +490,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onUserLeaveHint() {
         super.onUserLeaveHint();
+        addEvent("{\"e\":\"leave-hint\",\"playing\":" + playing + ",\"stats\":" + showingStats + "}");
         // Android 12+ enters by itself (auto-enter); older versions are asked here.
         if (Build.VERSION.SDK_INT < 31 && playing && !showingStats && Prefs.sp(this).getBoolean("pipAuto", true)) enterPip();
     }
@@ -525,6 +527,20 @@ public class MainActivity extends Activity {
         synchronized (events) {
             if (events.size() >= 60) events.removeFirst();
             events.addLast(json);
+            // kept across restarts: a report sent after the app was reopened still has what happened before (round 13: the PiP events were lost)
+            Prefs.sp(this).edit().putString("diagEvents", new org.json.JSONArray(events).toString()).apply();
+        }
+    }
+
+    private void restoreEvents() {
+        try {
+            org.json.JSONArray a = new org.json.JSONArray(Prefs.sp(this).getString("diagEvents", "[]"));
+            synchronized (events) {
+                for (int i = Math.max(0, a.length() - 50); i < a.length(); i++) events.addLast(a.getString(i));
+                events.addLast("{\"e\":\"app-restarted\"}");
+            }
+        } catch (org.json.JSONException ignored) {
+            // nothing kept
         }
     }
 

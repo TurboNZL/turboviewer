@@ -59,7 +59,10 @@ Google Chrome|google-chrome|google-chrome-stable google-chrome
 Chromium|chromium|chromium chromium-browser org.chromium.Chromium
 Vivaldi|vivaldi|vivaldi-stable vivaldi
 Microsoft Edge|microsoft-edge|microsoft-edge-stable microsoft-edge
-Opera|opera|opera"
+Opera|opera|opera
+Helium|net.imput.helium|helium helium-browser net.imput.helium
+Thorium|thorium|thorium-browser thorium
+Cromite|cromite|cromite"
 
 binary_for() { local c; for c in $1; do
   if command -v "$c" >/dev/null 2>&1; then command -v "$c"; return; fi
@@ -73,8 +76,11 @@ while IFS='|' read -r name folder cmds; do
 done <<< "$KNOWN"
 while IFS= read -r ls; do
   d="$(dirname "$ls")"; grep -qF "|$d|" "$DIRS" && continue
-  guess="Brave|brave-browser brave"
-  case "$d" in */.var/app/com.brave.Browser/*) guess="Brave|com.brave.Browser";; */.var/app/org.chromium.Chromium/*) guess="Chromium|org.chromium.Chromium";; */.var/app/com.google.Chrome/*) guess="Google Chrome|com.google.Chrome";; */.var/app/com.microsoft.Edge/*) guess="Microsoft Edge|com.microsoft.Edge";; *chrome*|*Chrome*) guess="Google Chrome|google-chrome-stable google-chrome";; *chromium*|*Chromium*) guess="Chromium|chromium chromium-browser";; *vivaldi*) guess="Vivaldi|vivaldi-stable vivaldi";; *edge*|*Edge*) guess="Microsoft Edge|microsoft-edge-stable";; esac
+  # an unknown folder is named after itself, never guessed as a particular browser (round 13: a Helium folder was called Brave)
+  guess="$(basename "$d")|"
+  case "$d" in */net.imput.helium*|*elium*) guess="Helium|helium helium-browser net.imput.helium";; */BraveSoftware/*|*/com.brave.Browser/*) guess="Brave|brave-browser brave com.brave.Browser";; *thorium*) guess="Thorium|thorium-browser thorium";; esac
+  case "$d" in */net.imput.helium*|*elium*|*/BraveSoftware/*|*thorium*) ;; *)
+  case "$d" in */.var/app/com.brave.Browser/*) guess="Brave|com.brave.Browser";; */.var/app/org.chromium.Chromium/*) guess="Chromium|org.chromium.Chromium";; */.var/app/com.google.Chrome/*) guess="Google Chrome|com.google.Chrome";; */.var/app/com.microsoft.Edge/*) guess="Microsoft Edge|com.microsoft.Edge";; *chrome*|*Chrome*) guess="Google Chrome|google-chrome-stable google-chrome";; *chromium*|*Chromium*) guess="Chromium|chromium chromium-browser";; *vivaldi*) guess="Vivaldi|vivaldi-stable vivaldi";; *edge*|*Edge*) guess="Microsoft Edge|microsoft-edge-stable";; esac ;; esac
   printf '%s (own folder)|%s|%s\n' "${guess%%|*}" "$d" "${guess#*|}" >> "$DIRS"
 done < <( { find "$HOME" -maxdepth 4 -name 'Local State' -type f -not -path '*/.cache/*' -not -path '*/.local/share/Trash/*' -not -path '*/.var/*' 2>/dev/null; [ -d "$HOME/.var/app" ] && find "$HOME/.var/app" -maxdepth 5 -name 'Local State' -type f 2>/dev/null; } | sort -u)
 
@@ -115,7 +121,11 @@ for n in $picks; do
       ;;
     *)
       case "$bin" in flatpak*) say "$name ($label) is a Flatpak: it may not be allowed to read $EXT. If the extension does not appear, run: flatpak override --user --filesystem=$EXT:ro ${bin##* }";; esac
-      if [ -z "$bin" ]; then say "$name ($label): the browser's command was not found, so no launcher was made. Load $EXT with 'Load unpacked' instead."; continue; fi
+      if [ -z "$bin" ]; then
+        bin="$(ask "$name ($label): which command starts this browser (a name like helium, or a full path, e.g. to an AppImage)? Leave empty to skip:" "")"
+        [ -n "$bin" ] && ! command -v "$bin" >/dev/null 2>&1 && [ ! -x "$bin" ] && { say "  '$bin' was not found."; bin=""; }
+      fi
+      if [ -z "$bin" ]; then say "$name ($label): no launcher was made. Load $EXT with 'Load unpacked' instead."; continue; fi
       slug="$(printf '%s-%s' "$name" "$label" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9' '-' | sed 's/-\+/-/g; s/^-//; s/-$//')"
       mkdir -p "$APPS"
       cat > "$APPS/turboviewer-$slug.desktop" <<DESK

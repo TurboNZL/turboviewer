@@ -84,7 +84,8 @@ async function load(): Promise<void> {
   state.safetyOn = await getMeta('safetyCopy', true);
   void refreshSafety();
   // ask the browser not to evict this extension's storage (the extension also holds the unlimitedStorage permission)
-  try { state.persisted = (await navigator.storage?.persist?.()) ?? undefined; } catch { /* not available */ }
+  // (not awaited: inside youtube.com's frame the browser may never answer)
+  void Promise.resolve(navigator.storage?.persist?.()).then((p) => { state.persisted = p ?? undefined; }, () => undefined);
   state.updateProblem = await getMeta('updateProblem', '');
   state.update = await lastState(); state.autoUpdate = await autoCheckOn(); state.folder = await storedFolderName();
   state.thumbs = await getMeta('thumbs', true); // on by default since round 10 (owner)
@@ -97,6 +98,7 @@ async function load(): Promise<void> {
   state.filter = { ...DEFAULT_FILTER, ...(await getMeta<Partial<Filter>>('filter', {})) };
 }
 
+let loadError = '';
 const saveFilter = () => setMeta('filter', state.filter);
 const saveImports = () => setMeta('imports', state.imports);
 /** What the stats are computed from: everything except the files the user has hidden. */
@@ -715,6 +717,7 @@ function render(): void {
     const s = state.tab === 'overview' || state.tab === 'top' || state.tab === 'activity' ? computeStats(applyKind(), filterRange(f, now), { minMs: f.minMs, now }) : null;
     html = updateBanner() + (state.tab === 'overview' ? overview(s!, now) : state.tab === 'top' ? top(s!) : state.tab === 'activity' ? activity(s!, now) : state.tab === 'insights' ? insightsTab(now) : state.tab === 'history' ? history(now) : state.tab === 'app' ? appTab() : data());
   }
+  if (loadError) html = `<div class="notice bad" role="status">${esc(loadError)}</div>` + html;
   // nothing changed: leave the page alone (no rebuild, no jump, and the engine's picker keeps its state)
   if (html === lastView) return;
   lastView = html;
@@ -1037,7 +1040,10 @@ function wire(): void {
     (window as unknown as { __tvFeed?: () => void }).__tvFeed = () => { void loadFeed().then(() => { if (state.tab === 'home') render(); }); };
     render(); void loadFeed().then(() => { if (state.tab === 'home') render(); });
   }
-  await load(); feedback.refresh();
+  // never a blank page: say the history is loading, and if loading fails, say why and still draw the page (round 13: Brave/Helium showed only the header)
+  if (state.tab !== 'home') { const v = document.getElementById('view'); if (v && !v.innerHTML.trim()) v.innerHTML = '<div class="card"><p>Loading your history…</p></div>'; }
+  try { await load(); } catch (e) { loadError = `The history could not be loaded: ${e instanceof Error ? e.message : String(e)}`; }
+  feedback.refresh();
   watchThemeTokens((t) => { void themeChanged(t); });
   // the app's dock (its own small page) wears the same engine look: hand it the appearance whenever it changes (a new UI style keeps the colours)
   if (nativeApp()) { const keep = () => { void setMeta('appearance', themes.appearance()); }; keep(); themes.onAppearance(keep); }

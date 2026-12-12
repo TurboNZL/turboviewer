@@ -29,17 +29,25 @@ function open(): Promise<IDBDatabase> {
  * When the page is shown inside youtube.com (the extension's takeover of youtube.com's Home, round 12), the browser may give the framed
  * page its own partitioned storage, an empty history. So a framed page asks the background, which owns the real database.
  */
-type Op = 'putWatches' | 'allWatches' | 'removeWatches' | 'clearWatches' | 'getMeta' | 'setMeta';
+type Op = 'putWatches' | 'allWatches' | 'watchesPage' | 'removeWatches' | 'clearWatches' | 'getMeta' | 'setMeta';
 type Rt = { runtime?: { id?: string; sendMessage: (m: unknown, cb: (r: unknown) => void) => void; lastError?: unknown } };
 function remote(): (<T>(op: Op, args: unknown[]) => Promise<T>) | null {
   if (native() || typeof window === 'undefined') return null;
   let framed = false; try { framed = window.top !== window; } catch { framed = true; }
   const rt = ((globalThis as unknown as { chrome?: Rt }).chrome ?? (globalThis as unknown as { browser?: Rt }).browser)?.runtime;
   if (!framed || !rt?.id) return null;
-  return <T>(op: Op, args: unknown[]) => new Promise<T>((res, rej) => rt.sendMessage({ type: 'db', op, args }, (r) => {
-    const a = r as { ok?: boolean; value?: T; error?: string } | undefined;
-    if (rt.lastError || !a?.ok) rej(new Error(a?.error ?? 'The history could not be reached')); else res(a.value as T);
-  }));
+  return <T>(op: Op, args: unknown[]) => new Promise<T>((res, rej) => {
+    // a call that is never answered must not leave the page blank forever
+    const timer = setTimeout(() => rej(new Error(`no answer from the extension's background (${op})`)), 20_000);
+    try {
+      rt.sendMessage({ type: 'db', op, args }, (r) => {
+        clearTimeout(timer);
+        const a = r as { ok?: boolean; value?: T; error?: string } | undefined;
+        const le = rt.lastError as { message?: string } | undefined;
+        if (le || !a?.ok) rej(new Error(a?.error ?? le?.message ?? 'The history could not be reached')); else res(a.value as T);
+      });
+    } catch (e) { clearTimeout(timer); rej(e instanceof Error ? e : new Error(String(e))); }
+  });
 }
 
 const done = (t: IDBTransaction) => new Promise<void>((res, rej) => { t.oncomplete = () => res(); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error); });
@@ -54,8 +62,19 @@ export async function putWatches(ws: Watch[]): Promise<void> {
   await done(t); db.close();
 }
 
+/** Over messaging the history comes in pages: one message with tens of thousands of watches was too big to rely on (round 13: a blank page in Brave/Helium). */
+const PAGE = 4000;
 export async function allWatches(): Promise<Watch[]> {
-  const r = remote(); if (r) return r('allWatches', []);
+  const r = remote();
+  if (r) {
+    const out: Watch[] = [];
+    for (let off = 0; ; off += PAGE) {
+      const part = await r<{ items: Watch[]; total: number }>('watchesPage', [off, PAGE]);
+      out.push(...part.items);
+      if (!part.items.length || off + PAGE >= part.total) break;
+    }
+    return out;
+  }
   const n = native(); if (n) return (JSON.parse(n.getWatches() || '[]') as Watch[]).sort((a, b) => a.ts - b.ts);
   const db = await open();
   const out = await req(db.transaction('watches').objectStore('watches').index('ts').getAll() as IDBRequest<Watch[]>);
@@ -97,10 +116,17 @@ export async function setMeta(key: string, value: unknown): Promise<void> {
 }
 
 /** The background's side of `remote()`: runs one database call for a framed page. */
+let pageCache: { at: number; all: Watch[] } | null = null;
 export async function serveDb(op: string, args: unknown[]): Promise<unknown> {
   switch (op) {
     case 'putWatches': return putWatches(args[0] as Watch[]);
     case 'allWatches': return allWatches();
+    case 'watchesPage': {
+      // the framed page asks page by page: read the history once and keep it for a few seconds
+      if (!pageCache || Date.now() - pageCache.at > 10_000 || Number(args[0]) === 0) pageCache = { at: Date.now(), all: await allWatches() };
+      const off = Math.max(0, Number(args[0]) || 0), n = Math.min(10_000, Math.max(1, Number(args[1]) || PAGE));
+      return { items: pageCache.all.slice(off, off + n), total: pageCache.all.length };
+    }
     case 'removeWatches': return removeWatches(args[0] as string[]);
     case 'clearWatches': return clearWatches();
     case 'getMeta': return getMeta(String(args[0]), args[1]);
