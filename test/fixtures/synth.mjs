@@ -35,3 +35,27 @@ export function synth({ now = Date.UTC(2026, 11, 9, 20), exactDays = 400, takeou
   takeoutEntries.push({ header: 'YouTube', title: 'Watched Some Ad', titleUrl: 'https://www.youtube.com/watch?v=adadadadad1', details: [{ name: 'From Google Ads' }], time: new Date(now - 700 * 864e5).toISOString() });
   return { exact, takeoutEntries, now };
 }
+
+/**
+ * A synthetic YouTube feed response (Home) in the InnerTube shapes the app's feed parser reads, and a continuation for it. Invented titles,
+ * channels and ids only. `n` video cards (alternating the old videoWithContextRenderer and the newer lockupViewModel) and a Shorts shelf.
+ */
+export function synthFeed({ n = 6, shorts = 3, seed = 3 } = {}) {
+  const r = rng(seed), CH = 'UC' + 's'.repeat(22);
+  const id = (p, i) => (p + String(i).padStart(10, '0')).slice(-11).replace(/^./, p);
+  const len = () => `${1 + Math.floor(r() * 20)}:${String(Math.floor(r() * 60)).padStart(2, '0')}`;
+  const thumb = (v) => [{ url: `https://i.ytimg.com/vi/${v}/hqdefault.jpg`, width: 480, height: 360 }];
+  const video = (i) => {
+    const v = id('v', i);
+    return i % 2
+      ? { videoWithContextRenderer: { videoId: v, headline: { runs: [{ text: `Synthetic video number ${i}` }] }, thumbnail: { thumbnails: thumb(v) }, shortBylineText: { runs: [{ text: `Synthetic channel ${i % 3}`, navigationEndpoint: { browseEndpoint: { browseId: CH } } }] }, lengthText: { runs: [{ text: len() }] }, shortViewCountText: { runs: [{ text: `${1 + i}K views` }] }, publishedTimeText: { runs: [{ text: `${i} days ago` }] }, navigationEndpoint: { watchEndpoint: { videoId: v } } } }
+      : { lockupViewModel: { contentId: v, contentType: 'LOCKUP_CONTENT_TYPE_VIDEO', contentImage: { thumbnailViewModel: { image: { sources: thumb(v) }, overlays: [{ thumbnailBottomOverlayViewModel: { badges: [{ thumbnailBadgeViewModel: { text: len() } }] } }] } }, metadata: { lockupMetadataViewModel: { title: { content: `Synthetic lockup number ${i}` }, metadata: { contentMetadataViewModel: { metadataRows: [{ metadataParts: [{ text: { content: `Synthetic channel ${i % 3}` } }] }, { metadataParts: [{ text: { content: `${2 + i}K views` } }, { text: { content: `${i} weeks ago` } }] }] } } } }, rendererContext: { commandContext: { onTap: { innertubeCommand: { watchEndpoint: { videoId: v } } } } } } };
+  };
+  const short = (i) => { const v = id('s', i); return { richItemRenderer: { content: { shortsLockupViewModel: { entityId: `shorts-shelf-item-${v}`, thumbnail: { sources: thumb(v) }, onTap: { innertubeCommand: { reelWatchEndpoint: { videoId: v } } }, overlayMetadata: { primaryText: { content: `Synthetic short ${i}` }, secondaryText: { content: `${i}M views` } } } } } }; };
+  const items = [];
+  for (let i = 1; i <= n; i++) { items.push({ richItemRenderer: { content: video(i) } }); if (i === 2 && shorts) items.push({ richSectionRenderer: { content: { richShelfRenderer: { contents: Array.from({ length: shorts }, (_, k) => short(k + 1)) } } } }); }
+  items.push({ richItemRenderer: { content: { adSlotRenderer: { fulfillmentContent: video(99) } } } });
+  const home = { responseContext: {}, contents: { singleColumnBrowseResultsRenderer: { tabs: [{ tabRenderer: { content: { richGridRenderer: { contents: [...items, { continuationItemRenderer: { continuationEndpoint: {} } }] } } } }] } } };
+  const more = { responseContext: {}, onResponseReceivedActions: [{ appendContinuationItemsAction: { continuationItems: [{ richItemRenderer: { content: video(n + 1) } }, { richItemRenderer: { content: video(n + 2) } }] } }] };
+  return { home, more };
+}

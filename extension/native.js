@@ -169,6 +169,10 @@
       var all = window.__tvShapes ? window.__tvShapes() : {}, src = all[pr.data || kindOfPage()] || all.initial;
       return src ? JSON.stringify(shapeOf(src, Math.min(pr.depth || 7, 10), { n: 1600 })).slice(0, 14000) : 'none';
     }
+    if (pr.measure === 'feed') {
+      // the app's own Home: what feed-collect.ts made of this page's data (counts and renderer names only)
+      return window.__tvFeedInfo ? window.__tvFeedInfo(pr.data || kindOfPage()) : 'none';
+    }
     if (pr.measure === 'videos') {
       var vs = document.querySelectorAll('video'), res = [];
       for (var i = 0; i < vs.length && i < 8; i++) { var r = vs[i].getBoundingClientRect(); res.push({ paused: vs[i].paused, ready: vs[i].readyState, muted: vs[i].muted, x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), active: vs[i] === activeVideo(), pipMarked: vs[i].hasAttribute('data-tv-pip') }); }

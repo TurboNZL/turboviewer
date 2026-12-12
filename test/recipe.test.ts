@@ -31,4 +31,12 @@ describe('diagnostics recipe', () => {
     expect(safeValue('Hello there, this is a title!')).toBe('?'); expect(safeValue({ a1: 'rgb(0, 0, 0)' })).toBe('{a1: rgb(0, 0, 0)}');
     expect(recipeLines('watch', { v: 2, results: { ownerImgCount: 1, 'Bad Id': 5 } })).toEqual(['- recipe v2 results:', '  - ownerImgCount: 1']);
   });
+  it('the feed measure needs no selector and prints counts and renderer names', async () => {
+    expect(validateRecipe({ version: 2, probes: [{ id: 'feedHome', measure: 'feed', data: 'home' }] })!.probes).toEqual([{ id: 'feedHome', measure: 'feed', data: 'home' }]);
+    const { parseFeed, feedInfo } = await import('../src/core/feed.ts');
+    const p = parseFeed({ contents: { richGridRenderer: { contents: [{ richItemRenderer: { content: { videoWithContextRenderer: { videoId: 'aaaaaaaaaa1', headline: { simpleText: 'Secret Title' } } } } }] } } });
+    const line = recipeLines('home', { v: 2, results: { feedHome: feedInfo(p.cards, p.renderers, p.more, 'initial', 1, 0) } }).join('\n');
+    expect(line).toContain('video-with-context-renderer: 1'); expect(line).toContain('rich-grid-renderer: 1'); expect(line).toContain('source: initial');
+    expect(line).not.toContain('Secret'); expect(line).not.toContain('aaaaaaaaaa1');
+  });
 });

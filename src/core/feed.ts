@@ -1,0 +1,227 @@
+/**
+ * Feeds as our own lists (step 2 of docs/native-plan.md): turns the JSON YouTube's page receives for Home, Subscriptions, Search and channel
+ * pages into plain cards that our own page draws. `extension/meta.js` sees every such response (JSON.parse, Response.json); the app's page
+ * script hands each one to `parseFeed`.
+ *
+ * YouTube's renderers change names often (2024-2026: videoWithContextRenderer -> lockupViewModel, reelItemRenderer -> shortsLockupViewModel),
+ * so this does not follow fixed paths: it walks the whole response and recognises any card-like renderer wherever it sits, and counts every
+ * renderer name it passes so the diagnostics report can say what it missed. The shapes below were written from public knowledge of YouTube's
+ * InnerTube responses and are NOT yet confirmed against the mobile site (the sandbox cannot reach youtube.com): the owner's report confirms.
+ * Pure: no DOM, no network. Card text stays on the device (it is never put in a report).
+ */
+export type CardKind = 'video' | 'short' | 'live' | 'playlist';
+export interface FeedCard {
+  id: string; kind: CardKind; title: string; channel: string; channelId: string;
+  /** "12:34" as YouTube shows it ('' when unknown or live) */
+  length: string; views: string; age: string;
+  /** a picture address on YouTube's image host, or '' */
+  thumb: string;
+  /** which renderer it came from (diagnostics) */
+  from: string;
+}
+export interface FeedParse { cards: FeedCard[]; more: boolean; append: boolean; renderers: Record<string, number> }
+
+type O = Record<string, unknown>;
+const isObj = (v: unknown): v is O => !!v && typeof v === 'object' && !Array.isArray(v);
+const get = (o: unknown, ...path: (string | number)[]): unknown => {
+  let v: unknown = o;
+  for (const p of path) { if (v === null || typeof v !== 'object') return undefined; v = (v as Record<string | number, unknown>)[p]; }
+  return v;
+};
+
+/** Text in any of YouTube's forms: "x", { simpleText }, { runs: [{ text }] }, { content } (view models). */
+export function text(v: unknown): string {
+  if (typeof v === 'string') return v.trim();
+  if (!isObj(v)) return '';
+  if (typeof v.simpleText === 'string') return v.simpleText.trim();
+  if (typeof v.content === 'string') return v.content.trim();
+  if (Array.isArray(v.runs)) return v.runs.map((r) => (isObj(r) && typeof r.text === 'string' ? r.text : '')).join('').trim();
+  return '';
+}
+
+const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
+const LIST_ID = /^[A-Za-z0-9_-]{10,64}$/;
+const CHANNEL_ID = /^UC[A-Za-z0-9_-]{22}$/;
+const LENGTH = /^\d{1,3}(:\d{2}){1,2}$/;
+
+/** The largest picture on YouTube's image hosts from a thumbnails/sources list, query kept (the address needs it for some sizes). */
+export function bestThumb(list: unknown): string {
+  if (!Array.isArray(list)) return '';
+  let best = '', w = -1;
+  for (const t of list) {
+    if (!isObj(t) || typeof t.url !== 'string') continue;
+    const url = t.url.startsWith('//') ? `https:${t.url}` : t.url;
+    if (!/^https:\/\/i\d?\.ytimg\.com\//.test(url)) continue;
+    const width = typeof t.width === 'number' ? t.width : 0;
+    if (width > w) { best = url; w = width; }
+  }
+  return best;
+}
+
+/** The first value under `key` anywhere inside `o` (bounded), for fields whose path moves between versions. */
+function find(o: unknown, key: string, test: (v: unknown) => boolean, depth = 12): unknown {
+  if (depth < 0 || o === null || typeof o !== 'object') return undefined;
+  if (Array.isArray(o)) { for (const x of o) { const r = find(x, key, test, depth - 1); if (r !== undefined) return r; } return undefined; }
+  const rec = o as O;
+  if (key in rec && test(rec[key])) return rec[key];
+  for (const k in rec) { const r = find(rec[k], key, test, depth - 1); if (r !== undefined) return r; }
+  return undefined;
+}
+/** Every string anywhere inside `o` (bounded), for a length badge whose place moves. */
+function strings(o: unknown, out: string[] = [], depth = 12): string[] {
+  if (depth < 0 || out.length > 200) return out;
+  if (typeof o === 'string') out.push(o);
+  else if (Array.isArray(o)) for (const x of o) strings(x, out, depth - 1);
+  else if (isObj(o)) for (const k in o) strings(o[k], out, depth - 1);
+  return out;
+}
+const isShortNav = (o: unknown) => find(o, 'reelWatchEndpoint', isObj, 8) !== undefined || strings(o, [], 8).some((s) => s.startsWith('/shorts/'));
+const liveIn = (o: unknown) => strings(o, [], 10).some((s) => /(^|_)LIVE(_NOW)?($|_)/.test(s) && !/UPCOMING/.test(s));
+const channelIdIn = (o: unknown) => { const v = find(o, 'browseId', (x) => typeof x === 'string' && CHANNEL_ID.test(x)); return typeof v === 'string' ? v : ''; };
+const lengthIn = (o: unknown) => strings(o).find((s) => LENGTH.test(s.trim()))?.trim() ?? '';
+
+/** Old-style renderers: videoWithContextRenderer (mobile), videoRenderer, compactVideoRenderer, gridVideoRenderer, playlistVideoRenderer. */
+function fromVideoRenderer(r: O, from: string): FeedCard | null {
+  const id = typeof r.videoId === 'string' ? r.videoId : '';
+  if (!VIDEO_ID.test(id)) return null;
+  const byline = r.shortBylineText ?? r.longBylineText ?? r.ownerText;
+  const length = text(r.lengthText) || lengthIn(r.thumbnailOverlays);
+  const short = isShortNav(r.navigationEndpoint);
+  const live = !short && !length && (liveIn(r.badges) || liveIn(r.thumbnailOverlays));
+  return {
+    id, kind: short ? 'short' : live ? 'live' : 'video', title: text(r.headline) || text(r.title), channel: text(byline), channelId: channelIdIn(byline) || channelIdIn(r.channelThumbnail),
+    length, views: text(r.shortViewCountText) || text(r.viewCountText), age: text(r.publishedTimeText), thumb: bestThumb(get(r, 'thumbnail', 'thumbnails')), from,
+  };
+}
+
+/** lockupViewModel (the 2025+ card on both sites): videos and playlists. */
+function fromLockup(r: O, from: string): FeedCard | null {
+  const type = typeof r.contentType === 'string' ? r.contentType : '';
+  const id = typeof r.contentId === 'string' ? r.contentId : '';
+  const meta = get(r, 'metadata', 'lockupMetadataViewModel');
+  const rows = get(meta, 'metadata', 'contentMetadataViewModel', 'metadataRows');
+  const parts: string[][] = Array.isArray(rows) ? rows.map((row) => { const p = get(row, 'metadataParts'); return Array.isArray(p) ? p.map((x) => text(get(x, 'text'))).filter(Boolean) : []; }) : [];
+  const flat = parts.flat();
+  const views = flat.find((s) => /\bviews?\b|\bwatching\b/i.test(s)) ?? '';
+  const age = flat.find((s) => /\bago\b|^Streamed|^Premiere/i.test(s)) ?? '';
+  const channel = parts[0]?.[0] ?? '';
+  const thumb = bestThumb(get(r, 'contentImage', 'thumbnailViewModel', 'image', 'sources')) || bestThumb(find(r.contentImage, 'sources', Array.isArray));
+  const title = text(get(meta, 'title'));
+  if (type.includes('PLAYLIST') || type.includes('MIX')) {
+    return LIST_ID.test(id) ? { id, kind: 'playlist', title, channel, channelId: channelIdIn(meta), length: '', views: '', age: '', thumb, from } : null;
+  }
+  const vid = VIDEO_ID.test(id) ? id : (() => { const v = find(r, 'videoId', (x) => typeof x === 'string' && VIDEO_ID.test(x)); return typeof v === 'string' ? v : ''; })();
+  if (!vid || (type && !type.includes('VIDEO'))) return null;
+  const length = lengthIn(r.contentImage);
+  const short = isShortNav(r.rendererContext);
+  const live = !short && !length && liveIn(r.contentImage);
+  return { id: vid, kind: short ? 'short' : live ? 'live' : 'video', title, channel, channelId: channelIdIn(meta), length, views, age, thumb, from };
+}
+
+/** shortsLockupViewModel (2024+) and reelItemRenderer (older): Shorts in shelves and grids. */
+function fromShort(r: O, from: string): FeedCard | null {
+  const nav = find(r, 'reelWatchEndpoint', isObj);
+  let id = typeof get(nav, 'videoId') === 'string' ? (get(nav, 'videoId') as string) : typeof r.videoId === 'string' ? r.videoId : '';
+  if (!VIDEO_ID.test(id) && typeof r.entityId === 'string') id = r.entityId.replace(/^shorts-shelf-item-/, '');
+  if (!VIDEO_ID.test(id)) return null;
+  return {
+    id, kind: 'short', title: text(get(r, 'overlayMetadata', 'primaryText')) || text(r.headline), channel: '', channelId: '', length: '',
+    views: text(get(r, 'overlayMetadata', 'secondaryText')) || text(r.viewCountText), age: '',
+    thumb: bestThumb(get(r, 'thumbnail', 'sources')) || bestThumb(get(r, 'thumbnail', 'thumbnails')) || bestThumb(find(r.thumbnail, 'sources', Array.isArray)), from,
+  };
+}
+
+/** playlistRenderer / compactPlaylistRenderer (older playlist cards). */
+function fromPlaylist(r: O, from: string): FeedCard | null {
+  const id = typeof r.playlistId === 'string' ? r.playlistId : '';
+  if (!LIST_ID.test(id)) return null;
+  const byline = r.shortBylineText ?? r.longBylineText;
+  return { id, kind: 'playlist', title: text(r.title), channel: text(byline), channelId: channelIdIn(byline), length: '', views: '', age: '', thumb: bestThumb(get(r, 'thumbnail', 'thumbnails')) || bestThumb(find(r.thumbnails, 'thumbnails', Array.isArray)), from };
+}
+
+const CARD: Record<string, (r: O, from: string) => FeedCard | null> = {
+  videoWithContextRenderer: fromVideoRenderer, videoRenderer: fromVideoRenderer, compactVideoRenderer: fromVideoRenderer, gridVideoRenderer: fromVideoRenderer, playlistVideoRenderer: fromVideoRenderer,
+  lockupViewModel: fromLockup, shortsLockupViewModel: fromShort, reelItemRenderer: fromShort, playlistRenderer: fromPlaylist, compactPlaylistRenderer: fromPlaylist,
+};
+/** Never cards and never walked into: ads, and the parts of a response that are not the page's content. */
+const SKIP = /^(adSlotRenderer|promotedSparklesWebRenderer|promotedVideoRenderer|inFeedAdLayoutRenderer|displayAdRenderer|adSlot|adPlacements|playerAds|responseContext|frameworkUpdates|playerResponse|microformat|topbar|header|trackingParams)$/;
+/** A renderer name: camelCase letters ending in Renderer or ViewModel (never an id: ids have digits, - or _). */
+export const RENDERER = /^[a-z][a-zA-Z]{2,60}(Renderer|ViewModel)$/;
+
+/** Cards in a YouTube response, in page order, without duplicates. `append` says it continues the previous page (scrolling). */
+export function parseFeed(json: unknown, maxNodes = 200_000): FeedParse {
+  const cards: FeedCard[] = [], seen = new Set<string>(), renderers: Record<string, number> = {};
+  let more = false, budget = maxNodes;
+  const walk = (v: unknown, depth: number): void => {
+    if (budget-- <= 0 || depth > 60 || v === null || typeof v !== 'object') return;
+    if (Array.isArray(v)) { for (const x of v) walk(x, depth + 1); return; }
+    for (const k in v as O) {
+      const val = (v as O)[k];
+      if (SKIP.test(k)) continue;
+      if (RENDERER.test(k)) renderers[k] = (renderers[k] ?? 0) + 1;
+      if (k === 'continuationItemRenderer') { more = true; continue; }
+      const make = CARD[k];
+      if (make && isObj(val)) {
+        const c = make(val, k);
+        if (c) { const key = `${c.kind === 'playlist' ? 'p' : 'v'}:${c.id}`; if (!seen.has(key)) { seen.add(key); cards.push(c); } continue; }
+      }
+      walk(val, depth + 1);
+    }
+  };
+  walk(json, 0);
+  const o = isObj(json) ? json : {};
+  const append = o.contents === undefined && (o.onResponseReceivedActions !== undefined || o.onResponseReceivedCommands !== undefined || o.onResponseReceivedEndpoints !== undefined || o.continuationContents !== undefined);
+  return { cards, more, append, renderers };
+}
+
+/** The pages whose data is a feed of cards. */
+export type FeedPage = 'home' | 'subscriptions' | 'search' | 'channel';
+export const FEED_PAGES: readonly FeedPage[] = ['home', 'subscriptions', 'search', 'channel'];
+export function feedPageOf(path: string): FeedPage | null {
+  if (path === '/' || path === '') return 'home';
+  if (path.startsWith('/feed/subscriptions')) return 'subscriptions';
+  if (path.startsWith('/results')) return 'search';
+  if (path.startsWith('/@') || path.startsWith('/channel/') || path.startsWith('/c/') || path.startsWith('/user/')) return 'channel';
+  return null;
+}
+
+/** Which feed page a response belongs to, from the response itself (an SPA response arrives before the address changes); null when it does not say. */
+export function pageOfResponse(json: unknown): FeedPage | null {
+  if (!isObj(json)) return null;
+  const id = get(json, 'endpoint', 'browseEndpoint', 'browseId');
+  if (id === 'FEwhat_to_watch') return 'home';
+  if (id === 'FEsubscriptions') return 'subscriptions';
+  if (typeof id === 'string' && CHANNEL_ID.test(id)) return 'channel';
+  if (json.estimatedResults !== undefined || get(json, 'endpoint', 'searchEndpoint') !== undefined) return 'search';
+  return null;
+}
+
+/** The YouTube path a card opens. */
+export function cardPath(c: Pick<FeedCard, 'id' | 'kind'>): string {
+  return c.kind === 'short' ? `/shorts/${c.id}` : c.kind === 'playlist' ? `/playlist?list=${c.id}` : `/watch?v=${c.id}`;
+}
+
+/** What the diagnostics report may say about a parsed feed: counts and renderer names only (no titles, channels or ids). */
+export interface FeedInfo {
+  cards: number; kinds: Record<CardKind, number>; missing: Record<'title' | 'channel' | 'channelId' | 'length' | 'thumb', number>;
+  from: Record<string, number>; renderers: Record<string, number>; more: boolean; source: string; pageBy: string; responses: number; appends: number;
+}
+/** source: where the first data came from (initial = ytInitialData, parse = the page's JSON.parse, fetch = Response.json); pageBy: endpoint or path. */
+export function feedInfo(cards: FeedCard[], renderers: Record<string, number>, more: boolean, source: string, responses: number, appends: number, pageBy = 'path'): FeedInfo {
+  const kinds: Record<CardKind, number> = { video: 0, short: 0, live: 0, playlist: 0 };
+  const missing = { title: 0, channel: 0, channelId: 0, length: 0, thumb: 0 };
+  const from: Record<string, number> = {};
+  for (const c of cards) {
+    kinds[c.kind]++;
+    if (!c.title) missing.title++;
+    if (!c.channel && c.kind !== 'short') missing.channel++;
+    if (!c.channelId && c.kind !== 'short') missing.channelId++;
+    if (!c.length && c.kind === 'video') missing.length++;
+    if (!c.thumb) missing.thumb++;
+    from[kebab(c.from)] = (from[kebab(c.from)] ?? 0) + 1;
+  }
+  // the 40 most frequent renderer names, kebab-cased (the report's key filter rejects long camelCase words that could be ids)
+  const top = Object.entries(renderers).filter(([k]) => RENDERER.test(k)).sort((a, b) => b[1] - a[1]).slice(0, 40);
+  return { cards: cards.length, kinds, missing, from, renderers: Object.fromEntries(top.map(([k, n]) => [kebab(k), n])), more, source: /^(initial|fetch|parse|none)$/.test(source) ? source : 'other', pageBy: pageBy === 'endpoint' ? 'endpoint' : 'path', responses, appends };
+}
+export const kebab = (k: string): string => k.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`);

@@ -1,11 +1,11 @@
 /**
  * The diagnostics recipe: WHAT the report measures, as data in the project's repository (diagnostics/recipe.json), so it can change without a
  * new app. The settings page fetches it (only with diagnostics switched on) and hands it to the page script, which can only count elements,
- * list tag and attribute names, read the host of a picture address, read a few layout numbers and describe the shape (key names) of
- * YouTube's data. A recipe is never code. This validates it and turns the results into report lines that cannot hold page text.
+ * list tag and attribute names, read the host of a picture address, read a few layout numbers, describe the shape (key names) of
+ * YouTube's data and count what the app's feed parser made of it (`feed`). A recipe is never code. This validates it and turns the results into report lines that cannot hold page text.
  */
 export const RECIPE_URL = 'https://raw.githubusercontent.com/TurboNZL/turboviewer/main/diagnostics/recipe.json';
-export const MEASURES = ['count', 'tags', 'attrNames', 'srcHost', 'rect', 'style', 'shape', 'videos'] as const;
+export const MEASURES = ['count', 'tags', 'attrNames', 'srcHost', 'rect', 'style', 'shape', 'videos', 'feed'] as const;
 export type Measure = (typeof MEASURES)[number];
 export interface RecipeProbe { id: string; pages?: string[]; selector?: string; measure: Measure; props?: string[]; data?: string; depth?: number }
 export interface Recipe { version: number; note?: string; probes: RecipeProbe[] }
@@ -20,7 +20,7 @@ export function validateRecipe(raw: unknown): Recipe | null {
   const probes: RecipeProbe[] = [];
   for (const p of r.probes.slice(0, 40) as Partial<RecipeProbe>[]) {
     if (!p || typeof p.id !== 'string' || !ID.test(p.id) || !MEASURES.includes(p.measure as Measure)) continue;
-    const needsSel = p.measure !== 'shape' && p.measure !== 'videos';
+    const needsSel = p.measure !== 'shape' && p.measure !== 'videos' && p.measure !== 'feed';
     if (needsSel && (typeof p.selector !== 'string' || !p.selector || p.selector.length > 400)) continue;
     probes.push({
       id: p.id, measure: p.measure as Measure,

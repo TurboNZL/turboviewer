@@ -15,6 +15,8 @@ src/core/            pure TypeScript, no DOM, unit tested (vitest, test/*.test.t
   accounts.ts        profiles ("account" in the data): user labels on Watch.account, never read from Google
   heal.ts            healChannels(): fills Unknown channel / missing channel ids / imported-Shorts kind from other watches
   parity.ts          sanitised "how is history tracked" report section (shapes + recorded-vs-imported twins)
+  feed.ts            parseFeed(): YouTube's page data (home, subscriptions, search, channel) -> our own cards (id, kind, title, channel, length,
+                     views, age, thumbnail on i.ytimg.com only); feedInfo() for the report's `feed` measure (counts and renderer names, no text)
   recipe.ts          the diagnostics recipe: validation, safe printing of results (ENUM_OK, wordKey)
   diagnostics.ts     the opt-in report (markdown) and its upload to TurboNZL/turbofeedback
   look.ts            Look = captions + page theme + video quality; pageCss() (YouTube recoloured with the engine theme)
@@ -24,12 +26,15 @@ src/extension/       the parts that touch the DOM or the browser
   content.ts         youtube.com recorder (extension): DOM + media events -> PlayTracker -> background
   content-android.ts the same recorder injected by the app (posts to TVBridge), plus look, Shorts, diagnostics hooks
   active-video.ts    THE video on screen (Shorts keep neighbours loaded as extra <video>s: never use querySelector('video'))
+  feed-collect.ts    Android: keeps a list of cards per page from what meta.js sees (ytInitialData, fetch, continuations), sends it to TVBridge.feed
   shorts.ts          Android: Shorts autoplay/unmute/nudge fixes + events
   page-look.ts       applies the Look to YouTube's page (colours, caption size by scaling inline px, video quality via the player API)
   background.ts      MV3 service worker: stores watches, opens the stats tab, update alarms, the safety-copy mirror
   db.ts              IndexedDB in the extension; switches to TVNative (SQLite) inside the Android app
   updater.ts         update checks, the helper (native messaging: update, safety copy, phone discovery, QR listener)
-  stats.ts/html/css  the stats + settings page: plain DOM strings, one render(), tabs Overview..This App, plus the app's You screen
+  stats.ts/html/css  the stats + settings page: plain DOM strings, one render(), tabs Overview..This App, plus the app's You screen and
+                     TurboViewer's own Home (drawHome: patched in place, engine tile hooks .card.bt-tile/.bt-cover/.bt-cap-t)
+  motion.css         the engine's motion classes (modules/motion: tk-arrive, tk-swap, tk-pop...), built in after base.css
   appearance.ts      starts the engine's themes (turbothemes), reads the theme tokens
   charts.ts, qr.ts   SVG charts; QR code SVG (qrcode-generator)
 extension/           manifest.json, meta.js (MAIN world: sees the JSON YouTube receives), native.js (Android page script: dock, PiP,
@@ -47,6 +52,7 @@ docs/                this file, guides/ (user guides), native-plan.md (the clien
 - **Two WebViews on purpose.** `yt` loads m.youtube.com with the page scripts injected at document start (adblock.js, meta.js, native.js, content-android.js) and gets `TVBridge` (it can add a watch, report its path, playback, probes, events; it cannot read history). `stats` loads the bundled page from assets (`https://appassets.androidplatform.net`) and gets `TVNative` (SQLite store, file chooser, save dialog, updater, sync, recipe, openYoutube). They share nothing.
 - **Screens.** Dock: Home, Shorts (YouTube view), You, Stats (the web page on a tab), Settings (`SettingsScreen.java`, native; its two buttons open the web page on Data or This App). `appScreen` in MainActivity says which tab lights up; the page is steered with `window.__tvTab(...)`.
 - **One look.** The stats page reads the engine's theme tokens, stores them in `look.theme` (meta), the app colours the dock and system bars from it and pushes it to YouTube's page (`pushLook`), where `page-look.ts` applies it.
+- **Own Home (preview, Settings switch `ownHome`, off by default).** The Home tab shows the stats page's Home screen while `yt` loads YouTube's Home hidden behind it. `feed-collect.ts` in `yt` turns the data into cards and calls `TVBridge.feed(page, json)`; `MainActivity` keeps the latest list per page and pokes `window.__tvFeed` on the stats page, which pulls it with `TVNative.feed('home')`. Load more scrolls the hidden page to YouTube's continuation (`feedMore`); a tap opens the video in the YouTube view, and Back returns to our Home.
 - **History** lives in `NativeStore` (SQLite). The page calls `window.__tvChanged()` / `__tvReload()` when it changes.
 
 ## The extension and the helper
@@ -64,4 +70,4 @@ docs/                this file, guides/ (user guides), native-plan.md (the clien
 - **`instanceof` does not work across a content script's isolated world.** Use `tagName`.
 
 ## Not built yet
-The own-UI YouTube client (docs/native-plan.md), Twitch (docs/twitch-plan.md), Shorts that stay loaded between tabs, Firefox verification, a store listing.
+The rest of the own-UI YouTube client (docs/native-plan.md: own Subscriptions/search/channel pages, player view), Twitch (docs/twitch-plan.md), Shorts that stay loaded between tabs, Firefox verification, a store listing.

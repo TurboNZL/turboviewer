@@ -16,15 +16,17 @@ import { LEGACY_ID, RECORDED_ID, groupOf, groupImports, importIdFor, removeImpor
 import { allWatches, clearWatches, getMeta, putWatches, removeWatches, setMeta } from './db.ts';
 import { findPhones, listenForPhone, type Phone, readSafetyCopy, safetyCopy, type SafetyCopy, autoCheckOn, canUseHelper, helperInfo, installViaHelper, type HelperInfo, canUpdateInPlace, checkNow, currentVersion, installUpdate, isUpdate, lastState, nativeApp, pickFolder, storedFolderName, type UpdateState } from './updater.ts';
 import { qrSvg } from './qr.ts';
+import { cardPath, type FeedCard } from '../core/feed.ts';
 import { calendar, clockChart, esc, hourChart, series, split, weekdayChart } from './charts.ts';
 
-type Tab = 'overview' | 'top' | 'activity' | 'insights' | 'history' | 'data' | 'app' | 'you';
+type Tab = 'overview' | 'top' | 'activity' | 'insights' | 'history' | 'data' | 'app' | 'you' | 'home';
 const TABS: [Tab, string][] = [['overview', 'Overview'], ['top', 'Top'], ['activity', 'Activity'], ['insights', 'Insights'], ['history', 'History'], ['data', 'Data'], ['app', 'This App']];
 
 interface DiagSettings { on: boolean; repo: string; token: string; history: boolean }
 const DEFAULT_DIAG: DiagSettings = { on: false, repo: 'TurboNZL/turbofeedback', token: '', history: false };
 const urlTab = new URLSearchParams(location.search).get('tab');
 const state = {
+  feed: null as null | { cards: FeedCard[]; more: boolean; at: number },
   tab: (TABS.some(([id]) => id === urlTab) ? urlTab : 'overview') as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], shapes: [] as FileShape[], update: null as UpdateState | null, autoUpdate: true, helper: undefined as HelperInfo | null | undefined, safety: undefined as SafetyCopy | null | undefined, safetyOn: true, persisted: undefined as boolean | undefined, copied: false, updateProblem: '', folder: '', updateMsg: '', updateBusy: false, thumbs: false, channelPics: false, diag: DEFAULT_DIAG as DiagSettings, diagShow: false, diagMsg: '', look: normalizeLook(null) as Look, sync: { address: '', code: '', busy: false, msg: '', addrIn: '', codeIn: '', phones: [] as Phone[], finding: false, searched: false, qr: null as null | { link: string; stop: () => void } }, device: 'This browser', account: '', importAccount: '',
   top: { kind: 'channels' as 'channels' | 'videos', by: 'plays' as 'plays' | 'ms' }, metric: 'auto' as 'auto' | 'plays' | 'ms', historyLimit: 100, notice: null as { kind: 'ok' | 'bad'; text: string } | null,
 };
@@ -154,6 +156,75 @@ function youView(now: number): string {
   <h2>Today</h2><div class="card"><p><b>${today.length}</b> watches${ms ? ` · <b>${formatDuration(ms)}</b> measured` : ''}</p></div>
   <h2>Watched recently</h2>${rows ? `<div class="card"><ul class="list">${rows}</ul></div>` : '<p class="muted">Videos you watch in this app appear here, and tapping one opens it again.</p>'}`;
 }
+// ---------- the app's own Home (step 2 of docs/native-plan.md): YouTube's Home feed as our own list ----------
+// The YouTube view loads m.youtube.com behind this page; feed-collect.ts reads the cards from the data the page receives and the app hands them
+// here (`TVNative.feed`). A tap opens the video in the YouTube view. Pictures follow the thumbnails switch, as everywhere else.
+/**
+ * One card of TurboViewer's own Home, built from the engine's tile hooks so every UI style draws it its own way (Expressive's shape morph and pop, Liquid Glass's
+ * lift, Spotify's and YouTube Music's flat tiles): `.card.bt-tile` is the tile, `.bt-cover` the picture, `.bt-cap` / `.bt-cap-t` the caption. A Short gets a portrait cover.
+ */
+function feedCardHtml(c: FeedCard, cls = ''): string {
+  const src = c.thumb || (c.kind === 'video' || c.kind === 'live' ? thumbUrl(c.id) : '');
+  const pic = state.thumbs && src ? `<img class="feed-pic" loading="lazy" referrerpolicy="no-referrer" src="${esc(src)}" alt="">` : `<span class="feed-pic feed-nopic">${initial(c.channel || c.title)}</span>`;
+  const badge = c.kind === 'live' ? '<span class="chip feed-len">live</span>' : c.kind === 'playlist' ? '<span class="chip feed-len">playlist</span>' : c.length ? `<span class="chip feed-len">${esc(c.length)}</span>` : '';
+  const sub = (c.kind === 'short' ? [c.views] : [c.channel, c.views, c.age]).filter(Boolean).map(esc).join(' · ');
+  return `<button class="card bt-tile feed-card${c.kind === 'short' ? ' feed-short' : ''}${cls}" data-yt="${esc(cardPath(c))}" data-key="${esc(c.id)}"><span class="bt-cover feed-cover">${pic}${badge}</span><span class="bt-cap feed-cap"><span class="bt-cap-t feed-t">${esc(c.title || (c.kind === 'short' ? 'Short' : 'Untitled'))}</span>${sub ? `<span class="feed-s muted">${sub}</span>` : ''}</span></button>`;
+}
+/** The three lists of the Home page: the first four videos, the Shorts row, then the rest. */
+function feedLists(cards: FeedCard[]): { top: FeedCard[]; shorts: FeedCard[]; rest: FeedCard[] } {
+  const shorts = cards.filter((c) => c.kind === 'short'), videos = cards.filter((c) => c.kind !== 'short');
+  return { top: videos.slice(0, 4), shorts, rest: videos.slice(4) };
+}
+const feedHead = () => `<div class="feed-head"><h2>Home</h2><button class="btn" id="feedReload">Refresh</button></div><p class="muted feed-note">A first try of TurboViewer’s own Home: YouTube’s suggestions, drawn by the app. Tap one to watch it.</p>`;
+const feedWaiting = () => `<div class="card tk-swap"><p>Waiting for YouTube’s Home…</p><p class="muted">YouTube is loading behind this page. If nothing appears, tap Refresh, or switch this off under Settings to get YouTube’s own Home back.</p></div>`;
+/** Fill one list in place: when the old cards are the start of the new list (Load more), only the new ones are added, with the engine's arrive motion, so the cards already
+ *  on screen are not rebuilt (that would replay the style's entrance and jump the scroll). Anything else (a refresh, the thumbnails switch) replaces the list with a swap. */
+function fillFeedList(el: HTMLElement, cards: FeedCard[], first: boolean): void {
+  const old = [...el.children].map((n) => (n as HTMLElement).dataset.key ?? ''), keys = cards.map((c) => c.id);
+  const sig = `${state.thumbs}`;
+  if (el.dataset.sig === sig && old.length <= keys.length && old.every((k, i) => k === keys[i])) {
+    if (old.length < keys.length) el.insertAdjacentHTML('beforeend', cards.slice(old.length).map((c) => feedCardHtml(c, ' tk-arrive')).join(''));
+    return;
+  }
+  el.dataset.sig = sig;
+  el.innerHTML = cards.map((c) => feedCardHtml(c)).join('');
+  if (!first && cards.length) { el.classList.remove('tk-swap'); void el.offsetWidth; el.classList.add('tk-swap'); }
+}
+/** Draw TurboViewer's own Home into the page, patching what is already there instead of rebuilding it. */
+function drawHome(view: HTMLElement): void {
+  const f = state.feed;
+  const first = view.dataset.page !== 'home';
+  if (first) { view.dataset.page = 'home'; view.innerHTML = `${feedHead()}<div id="feedBody"></div>`; }
+  const body = $('feedBody');
+  if (!f || !f.cards.length) { if (body.dataset.state !== 'wait') { body.dataset.state = 'wait'; body.innerHTML = feedWaiting(); } return; }
+  if (body.dataset.state !== 'list') {
+    body.dataset.state = 'list';
+    body.innerHTML = '<div class="feed-grid" id="feedTop"></div><h2 id="feedShortsTitle" hidden>Shorts</h2><div class="feed-shorts" id="feedShorts"></div><div class="feed-grid" id="feedRest"></div><p class="feed-more" id="feedMoreRow" hidden><button class="btn" id="feedMore">Load more</button></p>';
+  }
+  const l = feedLists(f.cards);
+  fillFeedList($('feedTop'), l.top, first);
+  fillFeedList($('feedShorts'), l.shorts, first);
+  fillFeedList($('feedRest'), l.rest, first);
+  $('feedShortsTitle').hidden = !l.shorts.length;
+  $('feedMoreRow').hidden = !f.more;
+  const more = document.getElementById('feedMore') as HTMLButtonElement | null;
+  if (more && f.more && more.dataset.busy !== String(f.cards.length)) { more.textContent = 'Load more'; more.disabled = false; }
+}
+async function loadFeed(): Promise<void> {
+  const raw = appNative()?.feed?.('home');
+  if (!raw) return;
+  try {
+    const o = JSON.parse(raw) as { cards?: FeedCard[]; more?: boolean; at?: number };
+    // the list comes from YouTube's page: keep only well-formed cards, pictures only from YouTube's image host
+    const str = (v: unknown, n: number) => (typeof v === 'string' ? v.slice(0, n) : '');
+    const cards = Array.isArray(o.cards) ? o.cards.filter((c) => c && /^[A-Za-z0-9_-]{10,64}$/.test(c.id) && ['video', 'short', 'live', 'playlist'].includes(c.kind)).slice(0, 300).map((c): FeedCard => ({
+      id: c.id, kind: c.kind, title: str(c.title, 200), channel: str(c.channel, 100), channelId: str(c.channelId, 40), length: str(c.length, 12), views: str(c.views, 40), age: str(c.age, 40),
+      thumb: /^https:\/\/i\d?\.ytimg\.com\/[^"'\s]+$/.test(c.thumb) ? c.thumb : '', from: '',
+    })) : null;
+    if (cards) state.feed = { cards, more: !!o.more, at: Number(o.at) || 0 };
+  } catch { /* keep the old list */ }
+}
+
 const dayKeyOf = (ts: number) => { const d = new Date(ts); return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`; };
 
 // ---------- tabs ----------
@@ -257,7 +328,7 @@ function youtubeLook(): string {
     <p class="muted">Applies to YouTube’s own captions (turn them on with CC in the player). <button class="btn" id="lk-reset-cap">Reset</button></p></div>`;
 }
 
-interface AppNative { setRecipe?: (json: string) => boolean; recipeVersion?: () => number; openYoutube?: (path: string) => void; adsBlocked?: () => boolean; setAdsBlocked?: (on: boolean) => void; pipAuto?: () => boolean; setPipAuto?: (on: boolean) => void }
+interface AppNative { feed?: (page: string) => string; feedMore?: () => void; feedReload?: () => void; setRecipe?: (json: string) => boolean; recipeVersion?: () => number; openYoutube?: (path: string) => void; adsBlocked?: () => boolean; setAdsBlocked?: (on: boolean) => void; pipAuto?: () => boolean; setPipAuto?: (on: boolean) => void }
 const appNative = () => (globalThis as unknown as { TVNative?: AppNative }).TVNative;
 
 /** Settings that only exist in the Android app (the extension leaves them to the browser). */
@@ -503,8 +574,8 @@ function render(): void {
   const tabsHtml = TABS.map(([id, l]) => `<button role="tab" class="tab" data-tab="${id}" aria-selected="${state.tab === id}">${id === 'app' && !nativeApp() ? 'This extension' : l}</button>`).join('');
   if (tabsHtml !== lastTabs) { tabsEl.innerHTML = tabsHtml; lastTabs = tabsHtml; }
   tabsEl.scrollLeft = tabsX;
-  tabsEl.hidden = state.tab === 'you';
-  const hasData = state.all.length > 0, special = state.tab === 'data' || state.tab === 'app' || state.tab === 'you';
+  tabsEl.hidden = state.tab === 'you' || state.tab === 'home';
+  const hasData = state.all.length > 0, special = state.tab === 'data' || state.tab === 'app' || state.tab === 'you' || state.tab === 'home';
   $('filters').hidden = !hasData || special;
   if (!$('filters').hidden && !$('filters').contains(document.activeElement)) { $('filters').innerHTML = filtersHtml(); themeSelects(); }
   const now = Date.now(), f = state.filter;
@@ -512,6 +583,7 @@ function render(): void {
   let html: string;
   if (!hasData && !special) html = empty();
   else if (state.tab === 'you') html = youView(now);
+  else if (state.tab === 'home') { drawHome(view); lastView = ''; return; }
   else {
     const s = state.tab === 'overview' || state.tab === 'top' || state.tab === 'activity' ? computeStats(applyKind(), filterRange(f, now), { minMs: f.minMs, now }) : null;
     html = updateBanner() + (state.tab === 'overview' ? overview(s!, now) : state.tab === 'top' ? top(s!) : state.tab === 'activity' ? activity(s!, now) : state.tab === 'insights' ? insightsTab(now) : state.tab === 'history' ? history(now) : state.tab === 'app' ? appTab() : data());
@@ -519,6 +591,7 @@ function render(): void {
   // nothing changed: leave the page alone (no rebuild, no jump, and the engine's picker keeps its state)
   if (html === lastView) return;
   lastView = html;
+  delete view.dataset.page;
   // the engine's picker keeps its own open state and selection: it is kept across renders instead of being re-created
   const keepPicker = state.tab === 'app' ? view.querySelector('turbo-themes-picker') : null;
   view.innerHTML = html;
@@ -650,6 +723,8 @@ function wire(): void {
     if (ch) { await setCaption(ch.dataset.choice!, ch.dataset.v!); return; }
     const yl = (e.target as HTMLElement).closest<HTMLElement>('[data-yt]');
     if (yl) { e.preventDefault(); appNative()?.openYoutube?.(yl.dataset.yt!); return; }
+    const fb = (e.target as HTMLElement).closest<HTMLElement>('#feedMore,#feedReload');
+    if (fb) { if (fb.id === 'feedMore') { const b = fb as HTMLButtonElement; b.textContent = 'Loading…'; b.disabled = true; b.dataset.busy = String(state.feed?.cards.length ?? 0); setTimeout(() => { if (b.disabled) { b.textContent = 'Load more'; b.disabled = false; } }, 8000); appNative()?.feedMore?.(); } else { state.feed = null; render(); appNative()?.feedReload?.(); } return; }
     const t = (e.target as HTMLElement).closest<HTMLElement>('#recipeUpdate,#syncFind,#qrShow,#qrStop,[data-phone],#safetyRestore,#syncServe,#syncStop,#syncNow,#updCheck,#updNow,#updCopy,#updRetry,#updApk,#updPick,#updInstall,[data-tab],[data-go],[data-kind],[data-by],[data-metric],[data-del],[data-imp-hide],[data-imp-del],[data-acctdel],#lk-reset-cap,#diagShow,#diagSend,#more,#export,#exportEnc,#wipe,#clear');
     if (!t) return;
     const d = t.dataset;
@@ -800,11 +875,14 @@ function wire(): void {
   // the app's native settings changed something the page also keeps (quality, caption size, pictures): read it again; and open a tab on request
   (window as unknown as { __tvReload?: () => void }).__tvReload = () => { void (async () => { state.look = normalizeLook(await getMeta<unknown>('look', null)); state.thumbs = await getMeta('thumbs', false); state.channelPics = await getMeta('channelPics', false); render(); })(); };
   (window as unknown as { __tvTab?: (t: string) => void }).__tvTab = (t) => {
-    if (t === 'stats') { if (state.tab === 'you' || state.tab === 'app' || state.tab === 'data') state.tab = 'overview'; }
-    else if (t === 'you' || TABS.some(([id]) => id === t)) state.tab = t as Tab;
+    if (t === 'stats') { if (state.tab === 'you' || state.tab === 'home' || state.tab === 'app' || state.tab === 'data') state.tab = 'overview'; }
+    else if (t === 'you' || t === 'home' || TABS.some(([id]) => id === t)) state.tab = t as Tab;
     else return;
+    if (t === 'home') void loadFeed().then(render);
     state.notice = null; render(); window.scrollTo(0, 0);
   };
+  // the app has a new or longer feed list for our Home
+  (window as unknown as { __tvFeed?: () => void }).__tvFeed = () => { void loadFeed().then(() => { if (state.tab === 'home') render(); }); };
   (window as unknown as { __tvPair?: (h: string, p: number, c: string) => void }).__tvPair = (h, p, c) => { void pairFromQr(h, p, c); };
   (window as unknown as { __tvChanged?: () => void }).__tvChanged = () => { void live(); };
   try { new BroadcastChannel('turboviewer').onmessage = () => { void live(); }; } catch { /* the page then refreshes when shown again */ }

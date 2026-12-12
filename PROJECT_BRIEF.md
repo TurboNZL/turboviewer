@@ -29,7 +29,7 @@ Status at 2026-12-12 (see CLAUDE.md "START HERE" for the live list). Done = buil
 2. **Firefox and Firefox for Android.** Not verified.
 3. **Device sync.** Built (typed address + code, UDP discovery and a QR shown on the computer, all sealed with the code); not tested on a real network. Encrypted backup file is the fallback.
 4. **Android app.** Built and in use by the owner: WebView + ad blocking + recorder + stats. Dock: Home, Shorts, You, Stats, Settings. In progress: PiP and Shorts behaviour, native settings.
-5. **Own client UI** (round 8 direction): our local web UI in the engine style, YouTube behind it for auth, playback and data; see `docs/native-plan.md`. Waiting for the owner's shape reports.
+5. **Own client UI** (round 8 direction): our local web UI in the engine style, YouTube behind it for auth, playback and data; see `docs/native-plan.md`. Round 10: own Home started behind a Settings switch, built from synthetic shapes; waiting for a recipe v2 report and the owner's test.
 6. **More Takeout**: subscriptions.csv, search history, comments and likes as extra insights. Not started.
 7. **A store listing** (Chrome Web Store, Firefox Add-ons) so updates are automatic. Not started.
 8. **Twitch** as a second platform: `docs/twitch-plan.md`, decisions pending.

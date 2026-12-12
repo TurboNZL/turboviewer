@@ -2,15 +2,17 @@ import { start } from './content.ts';
 import { applyLook, captionInfo } from './page-look.ts';
 import { normalizeLook } from '../core/look.ts';
 import { startShorts } from './shorts.ts';
+import { startFeeds } from './feed-collect.ts';
 import type { Watch } from '../core/model.ts';
 
 /**
  * The same recorder as the extension's content script, for the TurboViewer Android app: the app injects this bundle at document start
  * into its YouTube WebView. Watches go to the app through the `TVBridge` JavaScript interface (it may appear a moment after the page
  * starts, so sending retries), and the app stores them. The device name and the look are put in front of this script by the app.
- * It also puts the app's look on the page (`__tvLook`) and smooths out Shorts (shorts.ts), reporting what it did through `TVBridge.event`.
+ * It also puts the app's look on the page (`__tvLook`) and smooths out Shorts (shorts.ts), reporting what it did through `TVBridge.event`,
+ * and collects the feed pages' cards for the app's own Home (feed-collect.ts, `TVBridge.feed`).
  */
-declare global { interface Window { TVBridge?: { post(json: string): void; event?(json: string): void }; __TV_DEVICE?: string; __TV_ACCOUNT?: string; __TV_LOOK?: unknown; __tvStarted?: boolean; __tvLook?: (l: unknown) => void; __tvLookInfo?: () => Record<string, number | boolean> } }
+declare global { interface Window { TVBridge?: { post(json: string): void; event?(json: string): void; feed?(page: string, json: string): void }; __TV_DEVICE?: string; __TV_ACCOUNT?: string; __TV_LOOK?: unknown; __tvStarted?: boolean; __tvLook?: (l: unknown) => void; __tvLookInfo?: () => Record<string, number | boolean> } }
 
 if (!window.__tvStarted) {
   window.__tvStarted = true;
@@ -31,4 +33,9 @@ if (!window.__tvStarted) {
   const sendEvents = () => { while (events.length && window.TVBridge?.event) { try { window.TVBridge.event(events[0]!); events.shift(); } catch { return; } } };
   setInterval(sendEvents, 2000);
   startShorts(window, (e) => { if (events.length < 50) events.push(JSON.stringify(e)); sendEvents(); });
+
+  startFeeds(window, (page, json) => {
+    if (!window.TVBridge?.feed) return false;
+    try { window.TVBridge.feed(page, json); return true; } catch { return false; }
+  });
 }

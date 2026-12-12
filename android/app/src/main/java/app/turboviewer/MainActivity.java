@@ -71,8 +71,12 @@ public class MainActivity extends Activity {
     private FrameLayout content, fullscreen;
     private LinearLayout bar;
     private Button tabHome, tabShorts, tabYou, tabStats, tabSettings;
-    /** Which of the app's own screens shows while the YouTube view is hidden: "you", "stats" or "settings" ("" when YouTube shows). */
+    /** Which of the app's own screens shows while the YouTube view is hidden: "home", "you", "stats" or "settings" ("" when YouTube shows). */
     private String appScreen = "";
+    /** The feed lists YouTube's page collected (feed-collect.ts), by page, as JSON for our own Home; never stored. */
+    private final java.util.Map<String, String> feeds = new java.util.concurrent.ConcurrentHashMap<>();
+    /** A video was opened from our own Home: going back to YouTube's Home goes back to ours. */
+    private boolean fromOwnHome;
     private boolean statsLoaded, showingStats, inPip;
     private volatile boolean playing;
     private volatile int videoW, videoH;
@@ -109,7 +113,10 @@ public class MainActivity extends Activity {
 
         bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
-        tabHome = tab("Home", v -> goYoutube("/"));
+        tabHome = tab("Home", v -> {
+            if (ownHome()) showHome(true);
+            else goYoutube("/");
+        });
         tabShorts = tab("Shorts", v -> {
             shortsTapAt = android.os.SystemClock.elapsedRealtime();
             goYoutube("/shorts");
@@ -154,6 +161,20 @@ public class MainActivity extends Activity {
         yt.loadUrl(start != null && Policy.allowedHost(start.getHost()) ? start.toString() : HOME);
         // The stats page is only needed when it is opened (or a little after the first page is up), so it does not compete with YouTube at start.
         yt.postDelayed(this::loadStatsOnce, 6000);
+    }
+
+    /** The preview switch in Settings: Home is our own list of YouTube's Home feed. */
+    private boolean ownHome() {
+        return "true".equals(store.getMeta("ownHome").trim());
+    }
+
+    /** Our own Home: the web page draws the cards, YouTube's Home stays loaded behind it (invisible, but laid out, so it can load more). */
+    private void showHome(boolean navigate) {
+        fromOwnHome = false;
+        showScreen("home", "home");
+        yt.setVisibility(View.INVISIBLE);
+        String cur = Uri.parse(currentUrl).getPath();
+        if (navigate && (cur == null || !cur.equals("/"))) yt.evaluateJavascript("window.__tvGo?__tvGo('/'):location.assign('/')", null);
     }
 
     private void loadStatsOnce() {
@@ -519,6 +540,16 @@ public class MainActivity extends Activity {
             mark("firstNav");
         }
 
+        /** A feed page's cards as our own list (feed-collect.ts): kept in memory for our Home, never stored or sent anywhere. */
+        @JavascriptInterface
+        public void feed(String page, String json) {
+            if (page == null || json == null || json.length() > 1_000_000 || !page.matches("home|subscriptions|search|channel")) return;
+            feeds.put(page, json);
+            if (page.equals("home")) runOnUiThread(() -> {
+                if (showingStats && appScreen.equals("home")) stats.evaluateJavascript("window.__tvFeed&&window.__tvFeed()", null);
+            });
+        }
+
         @JavascriptInterface
         public void post(String json) {
             if (json == null || !store.putOne(json)) return;
@@ -689,11 +720,34 @@ public class MainActivity extends Activity {
             }
         }
 
-        /** Opens a YouTube path (the You screen's links) in the YouTube view. */
+        /** The newest cards of a feed page for our own Home ("" when YouTube's page has not sent any yet). */
+        @JavascriptInterface
+        public String feed(String page) {
+            String f = page == null ? null : feeds.get(page);
+            return f == null ? "" : f;
+        }
+
+        /** Our Home's "Load more": YouTube's hidden page scrolls to its end and asks for the next part itself. */
+        @JavascriptInterface
+        public void feedMore() {
+            runOnUiThread(() -> yt.evaluateJavascript("window.__tvFeedMore&&window.__tvFeedMore()", null));
+        }
+
+        /** Our Home's "Refresh": load YouTube's Home again behind it. */
+        @JavascriptInterface
+        public void feedReload() {
+            runOnUiThread(() -> {
+                feeds.remove("home");
+                yt.loadUrl(HOME);
+            });
+        }
+
+        /** Opens a YouTube path (the You screen's links, our Home's cards) in the YouTube view. */
         @JavascriptInterface
         public void openYoutube(String path) {
             if (path == null || !path.startsWith("/") || path.startsWith("//")) return;
             runOnUiThread(() -> {
+                fromOwnHome = appScreen.equals("home");
                 appScreen = "";
                 goYoutube(path);
             });
@@ -807,13 +861,27 @@ public class MainActivity extends Activity {
             customCallback = null;
             getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
             applyDockTheme();
+        } else if (stats.getVisibility() == View.VISIBLE && appScreen.equals("home")) {
+            super.onBackPressed(); // our Home is the start, as YouTube's Home was
         } else if (stats.getVisibility() == View.VISIBLE) {
             show(false);
+        } else if (fromOwnHome && ownHome() && backGoesHome()) {
+            yt.goBack();
+            showHome(false);
         } else if (yt.canGoBack()) {
             yt.goBack();
         } else {
             super.onBackPressed();
         }
+    }
+
+    /** The YouTube view's previous page is its Home. */
+    private boolean backGoesHome() {
+        android.webkit.WebBackForwardList h = yt.copyBackForwardList();
+        int i = h.getCurrentIndex();
+        if (i < 1) return false;
+        String p = Uri.parse(h.getItemAtIndex(i - 1).getUrl()).getPath();
+        return p == null || p.isEmpty() || p.equals("/");
     }
 
     @Override
@@ -925,7 +993,7 @@ public class MainActivity extends Activity {
         if (showingStats && path != null) return;
         String p = path == null ? "" : path;
         lastHighlight = path;
-        tabHome.setTextColor(!showingStats && (p.equals("/") || p.equals("") || p.equals("/results") || p.startsWith("/watch")) ? accent : dim);
+        tabHome.setTextColor(showingStats ? (appScreen.equals("home") ? accent : dim) : (p.equals("/") || p.equals("") || p.equals("/results") || p.startsWith("/watch")) ? accent : dim);
         tabShorts.setTextColor(!showingStats && p.startsWith("/shorts") ? accent : dim);
         tabYou.setTextColor(showingStats ? (appScreen.equals("you") ? accent : dim) : (p.startsWith("/feed/") || p.startsWith("/playlist") || p.startsWith("/channel") || p.startsWith("/@")) && !p.equals("/feed/explore") ? accent : dim);
         tabStats.setTextColor(showingStats && appScreen.equals("stats") ? accent : dim);

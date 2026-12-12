@@ -1,8 +1,12 @@
 {
-  "version": 1,
+  "version": 2,
   "note": "What the TurboViewer diagnostics report measures on YouTube's pages. Counts, names and shapes only; the app never runs code from this file. Edit it, push, and the next 'Update what the report measures' picks it up.",
   "probes": [
     { "id": "videos", "measure": "videos" },
+    { "id": "feedHome", "pages": ["home"], "measure": "feed" },
+    { "id": "feedSubs", "pages": ["subscriptions"], "measure": "feed" },
+    { "id": "feedSearch", "pages": ["search"], "measure": "feed" },
+    { "id": "feedChannel", "pages": ["channel"], "measure": "feed" },
     { "id": "shapeHome", "pages": ["home"], "measure": "shape", "depth": 8 },
     { "id": "shapeSearch", "pages": ["search"], "measure": "shape", "depth": 8 },
     { "id": "shapeSubs", "pages": ["subscriptions"], "measure": "shape", "depth": 8 },

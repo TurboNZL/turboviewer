@@ -15,7 +15,7 @@ rmSync('dist', { recursive: true, force: true });
   await build({ ...common, entryPoints: { stats: 'src/extension/stats.ts' }, outdir: out, format: 'iife' });
   await build({ ...common, entryPoints: { 'content-android': 'src/extension/content-android.ts' }, outdir: out, format: 'iife' });
   cpSync('src/extension/stats.html', `${out}/stats.html`);
-  writeFileSync(`${out}/stats.css`, `${readFileSync('node_modules/turbothemes/dist/base.css', 'utf8')}\n${readFileSync('src/extension/stats.css', 'utf8')}`);
+  writeFileSync(`${out}/stats.css`, `${readFileSync('node_modules/turbothemes/dist/base.css', 'utf8')}\n${readFileSync('src/extension/motion.css', 'utf8')}\n${readFileSync('src/extension/stats.css', 'utf8')}`);
   cpSync('extension/icons', `${out}/icons`, { recursive: true });
   cpSync('android/app/src/main/assets/adblock.js', `${out}/adblock.js`);
   cpSync('extension/meta.js', `${out}/meta.js`);
@@ -43,8 +43,8 @@ for (const [target, out] of [['chrome', 'dist/extension'], ['firefox', 'dist/fir
   await build({ ...common, entryPoints: { background: 'src/extension/background.ts', stats: 'src/extension/stats.ts' }, outdir: out, format: 'iife' });
   await build({ ...common, entryPoints: { content: 'src/extension/content.ts' }, outdir: out, format: 'iife' });
   cpSync('src/extension/stats.html', `${out}/stats.html`);
-  // the engine's base.css goes in FRONT of ours so our layout wins ties and the themes' component rules stay weaker
-  writeFileSync(`${out}/stats.css`, `${readFileSync('node_modules/turbothemes/dist/base.css', 'utf8')}\n${readFileSync('src/extension/stats.css', 'utf8')}`);
+  // the engine's base.css and its motion classes (modules/motion) go in FRONT of ours so our layout wins ties and the themes' component rules stay weaker
+  writeFileSync(`${out}/stats.css`, `${readFileSync('node_modules/turbothemes/dist/base.css', 'utf8')}\n${readFileSync('src/extension/motion.css', 'utf8')}\n${readFileSync('src/extension/stats.css', 'utf8')}`);
   cpSync('extension/rules.json', `${out}/rules.json`);
   cpSync('extension/meta.js', `${out}/meta.js`);
   cpSync('extension/icons', `${out}/icons`, { recursive: true });

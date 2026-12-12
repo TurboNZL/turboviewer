@@ -1,0 +1,102 @@
+import { describe, expect, it } from 'vitest';
+import { cardPath, feedInfo, feedPageOf, pageOfResponse, parseFeed, text } from '../src/core/feed.ts';
+
+// Synthetic responses in the shapes YouTube's InnerTube API is publicly known to use (no real titles, channels or ids).
+const CH = 'UCaaaaaaaaaaaaaaaaaaaaaa';
+const thumbs = (id: string) => ({ thumbnails: [{ url: `https://i.ytimg.com/vi/${id}/default.jpg`, width: 120 }, { url: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`, width: 480 }, { url: 'https://example.com/x.jpg', width: 999 }] });
+const vwc = (id: string, extra: Record<string, unknown> = {}) => ({
+  videoWithContextRenderer: {
+    videoId: id, headline: { runs: [{ text: `Synthetic video ${id}` }] }, thumbnail: thumbs(id),
+    shortBylineText: { runs: [{ text: 'Synthetic channel', navigationEndpoint: { browseEndpoint: { browseId: CH } } }] },
+    lengthText: { runs: [{ text: '12:34' }] }, shortViewCountText: { runs: [{ text: '1.2K views' }] }, publishedTimeText: { runs: [{ text: '3 days ago' }] },
+    navigationEndpoint: { watchEndpoint: { videoId: id } }, ...extra,
+  },
+});
+const lockup = (id: string, type = 'LOCKUP_CONTENT_TYPE_VIDEO', len = '4:05') => ({
+  lockupViewModel: {
+    contentId: id, contentType: type,
+    contentImage: { thumbnailViewModel: { image: { sources: [{ url: `https://i.ytimg.com/vi/${id}/hq720.jpg`, width: 720 }] }, overlays: [{ thumbnailBottomOverlayViewModel: { badges: [{ thumbnailBadgeViewModel: { text: len, badgeStyle: len ? 'THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT' : 'THUMBNAIL_OVERLAY_BADGE_STYLE_LIVE' } }] } }] } },
+    metadata: { lockupMetadataViewModel: {
+      title: { content: `Synthetic lockup ${id}` },
+      image: { decoratedAvatarViewModel: { rendererContext: { commandContext: { onTap: { innertubeCommand: { browseEndpoint: { browseId: CH } } } } } } },
+      metadata: { contentMetadataViewModel: { metadataRows: [{ metadataParts: [{ text: { content: 'Synthetic channel B' } }] }, { metadataParts: [{ text: { content: '40K views' } }, { text: { content: '1 year ago' } }] }] } },
+    } },
+    rendererContext: { commandContext: { onTap: { innertubeCommand: { watchEndpoint: { videoId: id } } } } },
+  },
+});
+const shortLockup = (id: string) => ({
+  shortsLockupViewModel: { entityId: `shorts-shelf-item-${id}`, thumbnail: { sources: [{ url: `https://i.ytimg.com/vi/${id}/frame0.jpg`, width: 405 }] },
+    onTap: { innertubeCommand: { reelWatchEndpoint: { videoId: id } } }, overlayMetadata: { primaryText: { content: `Synthetic short ${id}` }, secondaryText: { content: '9M views' } } },
+});
+
+const home = {
+  responseContext: { serviceTrackingParams: [] },
+  contents: { singleColumnBrowseResultsRenderer: { tabs: [{ tabRenderer: { content: { richGridRenderer: { contents: [
+    { richItemRenderer: { content: vwc('aaaaaaaaaa1') } },
+    { richItemRenderer: { content: { adSlotRenderer: { fulfillmentContent: vwc('adadadadad1') } } } },
+    { richItemRenderer: { content: lockup('aaaaaaaaaa2') } },
+    { richSectionRenderer: { content: { richShelfRenderer: { contents: [{ richItemRenderer: { content: shortLockup('aaaaaaaaaa3') } }, { richItemRenderer: { content: { reelItemRenderer: { videoId: 'aaaaaaaaaa4', headline: { simpleText: 'Old short' }, thumbnail: thumbs('aaaaaaaaaa4') } } } }] } } } },
+    { richItemRenderer: { content: lockup('PLsyntheticplaylist01', 'LOCKUP_CONTENT_TYPE_PLAYLIST') } },
+    { richItemRenderer: { content: lockup('aaaaaaaaaa5', 'LOCKUP_CONTENT_TYPE_VIDEO', '') } },
+    { richItemRenderer: { content: vwc('aaaaaaaaaa1') } },
+    { continuationItemRenderer: { continuationEndpoint: { continuationCommand: { token: 'synthetic' } } } },
+  ] } } } }] } },
+};
+
+describe('feed parser', () => {
+  it('reads every kind of card in page order, skips ads and duplicates, notices more pages', () => {
+    const p = parseFeed(home);
+    expect(p.cards.map((c) => [c.id, c.kind, c.from])).toEqual([
+      ['aaaaaaaaaa1', 'video', 'videoWithContextRenderer'], ['aaaaaaaaaa2', 'video', 'lockupViewModel'], ['aaaaaaaaaa3', 'short', 'shortsLockupViewModel'],
+      ['aaaaaaaaaa4', 'short', 'reelItemRenderer'], ['PLsyntheticplaylist01', 'playlist', 'lockupViewModel'], ['aaaaaaaaaa5', 'live', 'lockupViewModel'],
+    ]);
+    expect(p.more).toBe(true);
+    expect(p.append).toBe(false);
+    expect(p.cards.some((c) => c.id === 'adadadadad1')).toBe(false);
+  });
+  it('fills the fields of the old and the new card', () => {
+    const [a, b] = parseFeed(home).cards;
+    expect(a).toMatchObject({ title: 'Synthetic video aaaaaaaaaa1', channel: 'Synthetic channel', channelId: CH, length: '12:34', views: '1.2K views', age: '3 days ago', thumb: 'https://i.ytimg.com/vi/aaaaaaaaaa1/hqdefault.jpg' });
+    expect(b).toMatchObject({ title: 'Synthetic lockup aaaaaaaaaa2', channel: 'Synthetic channel B', channelId: CH, length: '4:05', views: '40K views', age: '1 year ago', thumb: 'https://i.ytimg.com/vi/aaaaaaaaaa2/hq720.jpg' });
+  });
+  it('treats a reelWatchEndpoint as a Short and a continuation response as appended', () => {
+    const p = parseFeed({ onResponseReceivedActions: [{ appendContinuationItemsAction: { continuationItems: [vwc('bbbbbbbbbb1', { navigationEndpoint: { reelWatchEndpoint: { videoId: 'bbbbbbbbbb1' } } })] } }] });
+    expect(p.append).toBe(true);
+    expect(p.more).toBe(false);
+    expect(p.cards[0]).toMatchObject({ id: 'bbbbbbbbbb1', kind: 'short' });
+  });
+  it('reads search results (itemSectionRenderer with videoRenderer)', () => {
+    const p = parseFeed({ contents: { sectionListRenderer: { contents: [{ itemSectionRenderer: { contents: [{ videoRenderer: { videoId: 'cccccccccc1', title: { runs: [{ text: 'Found' }] }, ownerText: { runs: [{ text: 'Someone' }] }, lengthText: { simpleText: '1:02:03' } } }, { channelRenderer: { channelId: CH } }] } }] } } });
+    expect(p.cards).toHaveLength(1);
+    expect(p.cards[0]).toMatchObject({ id: 'cccccccccc1', title: 'Found', channel: 'Someone', length: '1:02:03', kind: 'video' });
+    expect(p.renderers.channelRenderer).toBe(1);
+  });
+  it('ignores junk and ids of the wrong form', () => {
+    expect(parseFeed(null).cards).toEqual([]);
+    expect(parseFeed({ videoRenderer: { videoId: 'short' } }).cards).toEqual([]);
+    expect(parseFeed({ contents: { a: { b: [1, 'x', null] } } }).cards).toEqual([]);
+  });
+  it('text() handles every form', () => {
+    expect([text('a'), text({ simpleText: 'b' }), text({ runs: [{ text: 'c' }, { text: 'd' }] }), text({ content: 'e' }), text(5)]).toEqual(['a', 'b', 'cd', 'e', '']);
+  });
+  it('maps pages and card paths', () => {
+    expect(['/', '/feed/subscriptions', '/results', '/@x', '/channel/UCx', '/watch', '/feed/history'].map(feedPageOf)).toEqual(['home', 'subscriptions', 'search', 'channel', 'channel', null, null]);
+    expect([cardPath({ id: 'x', kind: 'video' }), cardPath({ id: 'x', kind: 'short' }), cardPath({ id: 'x', kind: 'live' }), cardPath({ id: 'x', kind: 'playlist' })]).toEqual(['/watch?v=x', '/shorts/x', '/watch?v=x', '/playlist?list=x']);
+  });
+  it('tells the page from the response when it can', () => {
+    expect(pageOfResponse({ endpoint: { browseEndpoint: { browseId: 'FEwhat_to_watch' } } })).toBe('home');
+    expect(pageOfResponse({ endpoint: { browseEndpoint: { browseId: 'FEsubscriptions' } } })).toBe('subscriptions');
+    expect(pageOfResponse({ endpoint: { browseEndpoint: { browseId: CH } } })).toBe('channel');
+    expect(pageOfResponse({ estimatedResults: '100' })).toBe('search');
+    expect(pageOfResponse({ contents: {} })).toBe(null);
+  });
+  it('feedInfo holds only counts and renderer names', () => {
+    const p = parseFeed(home);
+    const info = feedInfo(p.cards, p.renderers, p.more, 'initial', 1, 0);
+    expect(info.kinds).toEqual({ video: 2, short: 2, live: 1, playlist: 1 });
+    expect(info.from['video-with-context-renderer']).toBe(1);
+    expect(info.renderers['rich-item-renderer']).toBeGreaterThan(0);
+    const s = JSON.stringify(info);
+    for (const leak of ['Synthetic', 'aaaaaaaaaa', CH, 'views', 'ago']) expect(s).not.toContain(leak);
+  });
+});

@@ -9,7 +9,8 @@ import { tmpdir } from 'node:os';
 import { join, extname, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
-import { synth } from './fixtures/synth.mjs';
+import { synth, synthFeed } from './fixtures/synth.mjs';
+import { parseFeed } from '../src/core/feed.ts';
 import { makeBackup } from '../src/core/backup.ts';
 
 const { chromium } = createRequire('/opt/node-tools/node_modules/')('playwright');
@@ -108,13 +109,16 @@ assert.equal(puts.length, 1); assert.equal(puts[0][0], 'PUT'); assert.equal(puts
 const adblock = readFileSync(join(web, 'adblock.js'), 'utf8'), meta = readFileSync(join(web, 'meta.js'), 'utf8'), nativeJs = readFileSync(join(web, 'native.js'), 'utf8'), recorder = readFileSync(join(web, 'content-android.js'), 'utf8');
 const yt = await ctx.newPage();
 const errs2 = []; yt.on('pageerror', (e) => errs2.push(e.message));
-await yt.addInitScript(() => { window.__posts = []; window.__navs = []; window.__TV_DEVICE = 'Test phone'; setTimeout(() => { window.TVBridge = { post: (j) => window.__posts.push(JSON.parse(j)), nav: (p) => window.__navs.push(p) }; }, 300); }); // the interface can appear late
+await yt.addInitScript(() => { window.__posts = []; window.__navs = []; window.__TV_DEVICE = 'Test phone'; setTimeout(() => { window.TVBridge = { post: (j) => window.__posts.push(JSON.parse(j)), nav: (p) => window.__navs.push(p), feed: (p, j) => { (window.__feeds ??= []).push([p, JSON.parse(j)]); return true; } }; }, 300); }); // the interface can appear late
 await yt.addInitScript(adblock); await yt.addInitScript(meta); await yt.addInitScript(nativeJs); await yt.addInitScript(recorder);
 const details = (id, title) => ({ videoDetails: { videoId: id, title, author: 'Phone channel', channelId: 'UC' + 'q'.repeat(22), lengthSeconds: '30', isLive: false }, streamingData: {}, adPlacements: [1] });
 await ctx.route('https://m.youtube.com/**', (r) => {
   const u = new URL(r.request().url());
   if (u.pathname === '/clip.webm') return r.fulfill({ status: 200, contentType: 'video/webm', body: clipBytes });
   // like the real player: the data for a Short arrives through fetch() after navigation
+  // YouTube's Home: the first cards come in ytInitialData, more through a browse continuation (shapes from test/fixtures/synth.mjs, never real data)
+  if (u.pathname === '/youtubei/v1/browse') return r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(synthFeed().more) });
+  if (u.pathname === '/') return r.fulfill({ status: 200, contentType: 'text/html', body: `<!doctype html><title>x</title><ytm-rich-grid-renderer></ytm-rich-grid-renderer><script>window.ytInitialData = ${JSON.stringify(synthFeed().home)};</script>` });
   if (u.pathname === '/youtubei/v1/player') return r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(details('bbbbbbbbbbb', 'A short thing')) });
   const first = u.pathname === '/watch';
   // NO title or channel anywhere in the page: only the player data can supply them (the real mobile layout is unknown to us)
@@ -170,6 +174,83 @@ assert.ok(shapeJson.includes('richItemRenderer') && shapeJson.includes('SHORTS')
 for (const secret of ['SECRETVISITORVALUE', 'Private Video Title', 'dQw4w9WgXcQ']) assert.ok(!shapeJson.includes(secret), 'the shape never carries ' + secret);
 assert.ok(rec.results.n >= 1 && Array.isArray(rec.results.vids), 'counts and the video list work');
 assert.deepEqual(errs2, [], 'no page errors on the youtube page');
+
+// ---------- 3. TurboViewer's own Home ----------
+// the hidden YouTube page collects its Home as our own list of cards and hands it to the app (TVBridge.feed); the measure reports counts, never titles or ids
+await yt.goto('https://m.youtube.com/');
+await yt.waitForFunction(() => (window.__feeds ?? []).some(([p, f]) => p === 'home' && f.cards.length >= 9), null, { timeout: 8000 });
+let homeFeed = (await yt.evaluate(() => window.__feeds.filter(([p]) => p === 'home').at(-1)[1]));
+assert.equal(homeFeed.cards.filter((c) => c.kind === 'short').length, 3, 'the Shorts shelf becomes three Short cards');
+assert.equal(homeFeed.cards.filter((c) => c.kind !== 'short').length, 6, 'six videos, and the ad slot is left out');
+assert.ok(homeFeed.more, 'the list knows YouTube has more');
+await yt.evaluate(() => fetch('/youtubei/v1/browse', { method: 'POST' }).then((r) => r.json()));
+await yt.waitForFunction(() => window.__feeds.filter(([p]) => p === 'home').at(-1)[1].cards.length >= 11, null, { timeout: 8000 });
+homeFeed = await yt.evaluate(() => window.__feeds.filter(([p]) => p === 'home').at(-1)[1]);
+assert.equal(homeFeed.cards.filter((c) => c.kind !== 'short').length, 8, 'a continuation adds its videos to the end of the list');
+await yt.evaluate(() => { window.__probes = []; window.__tvRecipe({ version: 8, probes: [{ id: 'feedHome', measure: 'feed', data: 'home' }] }); });
+await yt.waitForFunction(() => window.__probes.some((p) => Object.values(p).some((k) => k.recipe?.v === 8)), null, { timeout: 8000 });
+const feedMeasure = JSON.stringify(await yt.evaluate(() => Object.values(window.__probes.at(-1)).find((k) => k.recipe).recipe.results.feedHome));
+assert.ok(/short/.test(feedMeasure) && /video-with-context-renderer|lockup-view-model/.test(feedMeasure), 'the feed measure names kinds and renderers: ' + feedMeasure.slice(0, 200));
+for (const secret of ['Synthetic', 'v000000000', 's000000000', 'ytimg']) assert.ok(!feedMeasure.includes(secret), 'the feed measure never carries ' + secret);
+assert.deepEqual(errs2, [], 'no page errors on the youtube page (Home)');
+
+// the app's Home page draws that list with the engine's tile hooks, so every UI style dresses it; tapping a card opens it in the YouTube view
+const thumbPng = join(work, 'thumb.png');
+execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=480x360', '-frames:v', '1', thumbPng]);
+const thumbBytes = readFileSync(thumbPng);
+await ctx.route('https://i.ytimg.com/**', (r) => r.fulfill({ status: 200, contentType: 'image/png', body: thumbBytes }));
+const first = parseFeed(synthFeed().home);
+const asJson = (cards, more) => JSON.stringify({ page: 'home', cards, more, at: 1 });
+const evil = { ...first.cards[0], id: 'e0000000001', title: 'Card with a foreign picture', thumb: 'https://evil.example/x.jpg' };
+const home = await ctx.newPage();
+const errs3 = []; home.on('pageerror', (e) => errs3.push(e.message));
+await home.addInitScript(fakeNative);
+await home.addInitScript(([j]) => { window.__feedJson = j; window.__more = 0; window.__reload = 0; const add = () => { if (!window.TVNative) return setTimeout(add, 0); Object.assign(window.TVNative, { feed: (p) => (p === 'home' ? window.__feedJson : ''), feedMore: () => window.__more++, feedReload: () => window.__reload++ }); }; add(); }, [asJson([...first.cards, evil], true)]);
+await home.goto(`${base}/stats.html`);
+await home.evaluate(() => localStorage.setItem('turboviewer.appearance', JSON.stringify({ theme: 'system', ui: 'expressive' })));
+await home.reload();
+await home.evaluate(() => window.__tvTab('home'));
+await home.waitForSelector('.feed-card');
+assert.equal(await home.getAttribute('html', 'data-ui'), 'expressive', 'the page wears Expressive (M3E)');
+assert.ok(await home.$eval('#tabs', (e) => e.hidden), "the stats tabs are hidden on Home");
+assert.equal(await home.$$eval('#feedTop .feed-card', (n) => n.length), 4, 'four videos lead');
+assert.equal(await home.$$eval('#feedShorts .feed-card', (n) => n.length), 3, 'then the Shorts row');
+assert.equal(await home.$$eval('.feed-card.bt-tile.card .bt-cover', (n) => n.length), 10, 'every card is an engine tile with a cover');
+assert.equal(await home.$$eval('img[src*="evil.example"]', (n) => n.length), 0, 'a picture from anywhere but YouTube\'s image host is dropped');
+await home.waitForFunction(() => [...document.querySelectorAll('.feed-pic')].filter((i) => i.tagName === 'IMG').every((i) => i.complete && i.naturalWidth > 0));
+await home.waitForTimeout(600); // the style's entrance animation
+await home.screenshot({ path: join(shots, '8-home-expressive.png'), fullPage: true });
+assert.equal(await home.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0, 'Home never scrolls sideways');
+// Load more: the button asks the app, and the cards that come back are added without rebuilding the ones on screen
+await home.click('#feedMore');
+assert.equal(await home.evaluate(() => window.__more), 1, 'Load more asks the hidden YouTube page for more');
+assert.ok(await home.$eval('#feedMore', (b) => b.disabled), 'and waits');
+await home.evaluate(() => { document.querySelector('#feedTop .feed-card').__mark = 1; });
+const moreCards = [...first.cards, evil, ...parseFeed(synthFeed().more).cards];
+await home.evaluate(([j]) => { window.__feedJson = j; window.__tvFeed(); }, [asJson(moreCards, false)]);
+await home.waitForFunction(() => document.querySelectorAll('#feedRest .feed-card').length === 5);
+assert.equal(await home.evaluate(() => document.querySelector('#feedTop .feed-card').__mark), 1, 'the cards already on screen are kept, not rebuilt');
+assert.equal(await home.$$eval('#feedRest .feed-card.tk-arrive', (n) => n.length), 2, 'the two new cards arrive with the engine motion');
+assert.ok(await home.$eval('#feedMoreRow', (e) => e.hidden), 'no Load more when YouTube has nothing more');
+await home.click('#feedTop .feed-card');
+assert.equal(await home.evaluate(() => window.__opened), '/watch?v=' + first.cards.find((c) => c.kind !== 'short').id, 'tapping a card opens it in the YouTube view');
+await home.click('#feedShorts .feed-card');
+assert.match(await home.evaluate(() => window.__opened), /^\/shorts\/s/, 'a Short opens as a Short');
+// every UI style of the engine dresses the same page (screenshots for a look; the checks are layout only)
+for (const ui of ['liquid', 'expressive', 'holo', 'spotify', 'ytmusic', 'zune']) {
+  await home.evaluate((u) => localStorage.setItem('turboviewer.appearance', JSON.stringify({ theme: 'system', ui: u })), ui);
+  await home.reload();
+  await home.evaluate(() => window.__tvTab('home'));
+  await home.waitForSelector('.feed-card');
+  assert.equal(await home.getAttribute('html', 'data-ui'), ui);
+  await home.waitForFunction(() => [...document.querySelectorAll('.feed-pic')].filter((i) => i.tagName === 'IMG').every((i) => i.complete && i.naturalWidth > 0));
+  await home.waitForTimeout(700);
+  assert.equal(await home.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0, `no sideways scroll in ${ui}`);
+  const w = await home.$eval('#feedTop .feed-card', (e) => e.getBoundingClientRect().width);
+  assert.ok(w > 300, `cards fill the phone's width in ${ui} (${w})`);
+  await home.screenshot({ path: join(shots, `9-home-${ui}.png`) });
+}
+assert.deepEqual(errs3, [], 'no page errors on Home');
 
 await browser.close(); server.close();
 console.log('ANDROID WEB E2E OK');
