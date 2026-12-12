@@ -63,6 +63,13 @@ async function openStats(): Promise<void> {
   api.tabs.create({ url });
 }
 api.action?.onClicked.addListener(() => { void openStats(); });
+// right-click on the toolbar button: TurboViewer in a tab of its own, outside youtube.com (owner, round 13)
+type Menus = { contextMenus?: { create: (o: { id: string; title: string; contexts: string[] }, cb?: () => void) => void; onClicked: { addListener: (f: (i: { menuItemId: string | number }) => void) => void } } };
+const menus = (api as unknown as Menus).contextMenus;
+if (menus) {
+  try { menus.create({ id: 'tv-own-tab', title: 'Open TurboViewer in its own tab', contexts: ['action'] }, () => { void (globalThis as unknown as { chrome?: { runtime?: { lastError?: unknown } } }).chrome?.runtime?.lastError; }); } catch { /* already there */ }
+  menus.onClicked.addListener((i) => { if (i.menuItemId === 'tv-own-tab') api.tabs.create({ url: api.runtime.getURL('stats.html?direct=1&tab=you') }); });
+}
 
 // Updates: a check every 12 hours (when switched on in Data > Updates) puts an arrow on the toolbar button when a newer release exists.
 api.alarms?.create('update-check', { periodInMinutes: 720, delayInMinutes: 5 });
