@@ -34,7 +34,7 @@ const feedback = createFeedback({
   app: 'turboviewer',
   settings: () => ({ enabled: !!(state.diag.on && state.diag.toolbar && state.diag.token.trim()), repo: state.diag.repo, token: state.diag.token }),
   page: () => state.tab,
-  context: () => ({ tab: state.tab, width: String(innerWidth), app: nativeApp() ? 'android' : 'extension', appearance: JSON.stringify(themes.appearance?.() ?? {}).slice(0, 300) }),
+  context: () => ({ tab: state.tab, width: String(innerWidth), app: nativeApp() ? 'android' : 'extension', appearance: JSON.stringify(themes.appearance?.() ?? {}).slice(0, 300), ...(lastJump ? { jump: lastJump } : {}) }),
   storageKey: 'turboviewer.feedbackDraft',
 });
 /** Shown inside youtube.com (takeover.ts): YouTube's pages then open in the same tab, as on YouTube. */
@@ -215,10 +215,14 @@ function feedCardHtml(c: FeedCard, cls = ''): string {
 }
 /** How many cards fit in one row of the Home grid (the grid's own rule: columns of at least 260 px with 14 px gaps). */
 function feedColumns(): number {
-  const w = document.getElementById('view')?.clientWidth || window.innerWidth;
-  // matches stats.css .feed-grid: 260 px cards on a phone, 160 px and at most 6 to a row on a wide window (owner, round 14)
-  const min = window.innerWidth < 700 ? 260 : 160;
-  return Math.max(1, Math.min(6, Math.floor((w + 14) / (min + 14))));
+  // Round 14 cause of "4 videos and 2 empty cells": this used #view's clientWidth, which counts main's 20 px side padding, so it said 4 columns where
+  // the grid drew 3. Now the columns are read from a grid the browser has laid out, and only fall back to the content width (padding taken off).
+  const g = document.querySelector<HTMLElement>('.feed-grid:not(:empty)');
+  const drawn = g ? getComputedStyle(g).gridTemplateColumns.split(' ').filter((s) => s && s !== 'none').length : 0;
+  if (drawn > 0) return drawn;
+  const v = document.getElementById('view'), cs = v ? getComputedStyle(v) : null;
+  const w = v ? v.clientWidth - parseFloat(cs!.paddingLeft) - parseFloat(cs!.paddingRight) : window.innerWidth;
+  return Math.max(1, Math.floor((w + 14) / (260 + 14)));
 }
 /** "1,234,567 views" / "1.2M views" / "12K" → "1.2M": YouTube's short form of a view count. */
 function shortViews(s: string): string {
@@ -240,8 +244,10 @@ function defaultDevice(): string {
 /** The three lists of the Home page: full rows of videos above the Shorts row (never one card alone on a row), the Shorts, then the rest. */
 function feedLists(cards: FeedCard[]): { top: FeedCard[]; shorts: FeedCard[]; rest: FeedCard[] } {
   const shorts = cards.filter((c) => c.kind === 'short'), videos = cards.filter((c) => c.kind !== 'short');
-  const cols = feedColumns(), n = cols === 1 ? 2 : cols >= 4 ? cols : cols * 2;
-  return { top: videos.slice(0, n), shorts, rest: videos.slice(n) };
+  // the first group is two full rows (6 at 3 to a row, owner round 14); the rest only full rows, the leftovers wait for the next load
+  const cols = feedColumns(), n = cols === 1 ? 2 : cols * 2;
+  const rest = videos.slice(n), full = rest.length - (rest.length % cols);
+  return { top: videos.slice(0, n), shorts, rest: full > 0 ? rest.slice(0, full) : rest };
 }
 /** The search field at the top of Home and You (owner, round 13). Results are still YouTube's own results page for now (our own list is a next step). */
 const searchBar = () => `<form class="tv-search" role="search" id="tvSearch"><input type="search" name="q" enterkeyhint="search" autocomplete="off" placeholder="Search YouTube" aria-label="Search YouTube"></form>`;
@@ -720,7 +726,18 @@ let allowJumpUntil = 0;
 function jumpTop(smooth = false): void { allowJumpUntil = performance.now() + 1200; window.scrollTo({ top: 0, behavior: smooth ? 'smooth' : 'auto' }); }
 const guarded = new Map<Element, number>();
 let guardUntil = 0;
+/** What the last jump to the top was: which element scrolled, from where, the click before it and the last script call that scrolls or focuses (no page text). */
+let lastJump = '', lastCall = '';
+const tagOf = (el: unknown) => { const e = el as Element | null; if (!e || !e.tagName) return e === null ? '' : 'document'; return `${e.tagName.toLowerCase()}${e.id ? `#${e.id}` : ''}${typeof e.className === 'string' && e.className ? `.${e.className.trim().split(/\s+/).slice(0, 3).join('.')}` : ''}`; };
+function traceScrollCalls(): void {
+  const note = (what: string, el?: unknown) => { const st = (new Error().stack ?? '').split('\n').slice(2, 5).map((l) => l.trim().replace(/^at /, '').replace(/chrome-extension:\/\/[^/]+\//g, '').replace(/\?[^:)]*/g, '')).join(' < '); lastCall = `${what} ${tagOf(el)} @${Math.round(performance.now())} ${st}`.slice(0, 300); };
+  const wrap = <T extends object>(proto: T, name: keyof T, label: string) => { const f = proto[name] as unknown as (...a: unknown[]) => unknown; if (typeof f !== 'function') return; (proto as Record<string, unknown>)[name as string] = function (this: unknown, ...a: unknown[]) { note(label, this); return f.apply(this, a); }; };
+  wrap(window, 'scrollTo', 'window.scrollTo'); wrap(Element.prototype, 'scrollIntoView', 'scrollIntoView'); wrap(HTMLElement.prototype, 'focus', 'focus'); wrap(Element.prototype, 'scrollTo', 'el.scrollTo');
+}
+let lastClick = '';
 function armScrollGuard(): void {
+  traceScrollCalls();
+  addEventListener('pointerdown', (e) => { lastClick = `${tagOf(e.target)} @${Math.round(performance.now())}`; }, true);
   const se = () => document.scrollingElement ?? document.documentElement;
   addEventListener('pointerdown', (e) => {
     if (e.target === document.documentElement) return; // a scrollbar
@@ -736,7 +753,7 @@ function armScrollGuard(): void {
     if (now > guardUntil || now < allowJumpUntil) return;
     const el = e.target === document ? se() : e.target as Element;
     const was = guarded.get(el);
-    if (was !== undefined && was > 40 && el.scrollTop < 8) el.scrollTop = was;
+    if (was !== undefined && was > 40 && el.scrollTop < 8) { lastJump = `${tagOf(el)} ${Math.round(was)}->${Math.round(el.scrollTop)} @${Math.round(now)} after click ${lastClick}; last call: ${lastCall || 'none (layout, not a script)'}`.slice(0, 500); console.info('[TurboViewer] jump to top undone:', lastJump); el.scrollTop = was; }
   }, true);
 }
 function render(): void {

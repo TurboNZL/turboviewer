@@ -91,8 +91,6 @@ details.more > summary { cursor: pointer; padding: 6px 0; font-weight: 600; }
    this is layout only. Colours are tokens; the cover's corner follows the card's (--card-r) where a style leaves .bt-cover alone. */
 .feed-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .feed-note { margin-top: -4px; }
-body[data-tab='home'] main { max-width: none; }
-/* at most 6 to a row (owner, round 14); feedColumns() in stats.ts uses the same numbers */
 .feed-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 14px; margin-bottom: 14px; }
 .feed-grid:empty, .feed-shorts:empty { display: none; }
 .card.feed-card { display: flex; flex-direction: column; gap: 8px; padding: 8px; text-align: left; font: inherit; color: inherit; cursor: pointer; min-width: 0; overflow: hidden; -webkit-tap-highlight-color: transparent; }
@@ -149,4 +147,3 @@ body[data-tab='you'] #view { padding-top: 12px; }
 .tv-search input:focus { border-color: hsl(var(--accent)); }
 .row img.avatar { object-fit: cover; }
 
-@media (min-width: 700px) { .feed-grid { grid-template-columns: repeat(auto-fill, minmax(max(160px, calc((100% - 70px) / 6)), 1fr)); } }
