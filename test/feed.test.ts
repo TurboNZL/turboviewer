@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cardPath, feedInfo, feedPageOf, pageOfResponse, parseFeed, text } from '../src/core/feed.ts';
+import { avatarIn, cardPath, feedInfo, feedPageOf, pageOfResponse, parseFeed, text } from '../src/core/feed.ts';
 
 // Synthetic responses in the shapes YouTube's InnerTube API is publicly known to use (no real titles, channels or ids).
 const CH = 'UCaaaaaaaaaaaaaaaaaaaaaa';
@@ -99,4 +99,12 @@ describe('feed parser', () => {
     const s = JSON.stringify(info);
     for (const leak of ['Synthetic', 'aaaaaaaaaa', CH, 'views', 'ago']) expect(s).not.toContain(leak);
   });
+});
+
+it('channel pictures come only from YouTube\'s avatar hosts', async () => {
+  const { synthFeed } = await import('./fixtures/synth.mjs');
+  const cards = parseFeed(synthFeed().home).cards.filter((c) => c.kind !== 'short');
+  expect(cards.length).toBeGreaterThan(0);
+  for (const c of cards) expect(c.avatar).toMatch(/^https:\/\/yt3\.(ggpht|googleusercontent)\.com\//);
+  expect(avatarIn({ a: { url: 'https://evil.example/x.jpg', width: 900 }, b: { url: 'https://yt3.ggpht.com/y=s88', width: 88 } })).toBe('https://yt3.ggpht.com/y=s88');
 });

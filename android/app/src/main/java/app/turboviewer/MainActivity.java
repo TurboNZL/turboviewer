@@ -114,8 +114,10 @@ public class MainActivity extends Activity {
         bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         tabHome = tab("Home", v -> {
-            if (ownHome()) showHome(true);
-            else goYoutube("/");
+            if (!ownHome()) goYoutube("/");
+            // tapping Home on our own Home loads YouTube's suggestions again (there is no Refresh button: TurboMusic-style pages have no header)
+            else if (showingStats && appScreen.equals("home")) stats.evaluateJavascript("window.__tvFeedReload&&window.__tvFeedReload()", null);
+            else showHome(true);
         });
         tabShorts = tab("Shorts", v -> {
             shortsTapAt = android.os.SystemClock.elapsedRealtime();
@@ -174,7 +176,8 @@ public class MainActivity extends Activity {
         showScreen("home", "home");
         yt.setVisibility(View.INVISIBLE);
         String cur = Uri.parse(currentUrl).getPath();
-        if (navigate && (cur == null || !cur.equals("/"))) yt.evaluateJavascript("window.__tvGo?__tvGo('/'):location.assign('/')", null);
+        // coming back from Shorts or a video keeps the list we have: YouTube's Home is loaded again only when there is none (or for Load more)
+        if (navigate && !feeds.containsKey("home") && (cur == null || !cur.equals("/"))) yt.evaluateJavascript("window.__tvGo?__tvGo('/'):location.assign('/')", null);
     }
 
     private void loadStatsOnce() {
@@ -730,7 +733,12 @@ public class MainActivity extends Activity {
         /** Our Home's "Load more": YouTube's hidden page scrolls to its end and asks for the next part itself. */
         @JavascriptInterface
         public void feedMore() {
-            runOnUiThread(() -> yt.evaluateJavascript("window.__tvFeedMore&&window.__tvFeedMore()", null));
+            runOnUiThread(() -> {
+                String cur = Uri.parse(currentUrl).getPath();
+                // the hidden page moved on (Shorts, a video): bring YouTube's Home back first; its fresh list replaces ours
+                if (cur == null || !cur.equals("/")) { feeds.remove("home"); yt.loadUrl(HOME); }
+                else yt.evaluateJavascript("window.__tvFeedMore&&window.__tvFeedMore()", null);
+            });
         }
 
         /** Our Home's "Refresh": load YouTube's Home again behind it. */
@@ -896,6 +904,9 @@ public class MainActivity extends Activity {
 
     /** Shows the web page (stats, data, You, appearance and updates) on one of its tabs; `screen` is what the dock lights up. */
     private void showScreen(String screen, String tab) {
+        // switching screens: keep the page invisible until it shows the new one, so the old screen does not flash first (owner, round 10)
+        boolean change = !showingStats || !screen.equals(appScreen);
+        if (change) { stats.setAlpha(0f); stats.postDelayed(() -> stats.setAlpha(1f), 1500); }
         show(true);
         appScreen = screen;
         highlight(null);
@@ -905,7 +916,7 @@ public class MainActivity extends Activity {
     /** The page may still be loading: wait (up to ~25 s) for its tab function. */
     private void statsTab(String tab, int tries) {
         stats.evaluateJavascript("typeof window.__tvTab", v -> {
-            if (v != null && v.contains("function")) stats.evaluateJavascript("window.__tvTab(" + JSONObject.quote(tab) + ")", null);
+            if (v != null && v.contains("function")) stats.evaluateJavascript("window.__tvTab(" + JSONObject.quote(tab) + ")", r -> stats.postDelayed(() -> stats.setAlpha(1f), 32));
             else if (tries > 0) stats.postDelayed(() -> statsTab(tab, tries - 1), 1000);
         });
     }

@@ -16,6 +16,8 @@ export interface FeedCard {
   length: string; views: string; age: string;
   /** a picture address on YouTube's image host, or '' */
   thumb: string;
+  /** the channel's picture on YouTube's avatar hosts (yt3.ggpht.com, yt3.googleusercontent.com), or '' */
+  avatar: string;
   /** which renderer it came from (diagnostics) */
   from: string;
 }
@@ -81,6 +83,25 @@ const channelIdIn = (o: unknown) => { const v = find(o, 'browseId', (x) => typeo
 const lengthIn = (o: unknown) => strings(o).find((s) => LENGTH.test(s.trim()))?.trim() ?? '';
 
 /** Old-style renderers: videoWithContextRenderer (mobile), videoRenderer, compactVideoRenderer, gridVideoRenderer, playlistVideoRenderer. */
+const AVATAR_HOST = /^https:\/\/yt3\.(ggpht|googleusercontent)\.com\//;
+/** The largest channel picture anywhere inside `o` (a channelThumbnail, or a lockup's avatar view model), on YouTube's avatar hosts only. */
+export function avatarIn(o: unknown, depth = 10): string {
+  let best = '', w = -1;
+  const walk = (x: unknown, d: number): void => {
+    if (d < 0 || x === null || typeof x !== 'object') return;
+    if (Array.isArray(x)) { for (const y of x) walk(y, d - 1); return; }
+    const rec = x as O;
+    if (typeof rec.url === 'string') {
+      const url = rec.url.startsWith('//') ? `https:${rec.url}` : rec.url;
+      const width = typeof rec.width === 'number' ? rec.width : 0;
+      if (AVATAR_HOST.test(url) && width > w) { best = url; w = width; }
+    }
+    for (const k in rec) walk(rec[k], d - 1);
+  };
+  walk(o, depth);
+  return best;
+}
+
 function fromVideoRenderer(r: O, from: string): FeedCard | null {
   const id = typeof r.videoId === 'string' ? r.videoId : '';
   if (!VIDEO_ID.test(id)) return null;
@@ -90,7 +111,7 @@ function fromVideoRenderer(r: O, from: string): FeedCard | null {
   const live = !short && !length && (liveIn(r.badges) || liveIn(r.thumbnailOverlays));
   return {
     id, kind: short ? 'short' : live ? 'live' : 'video', title: text(r.headline) || text(r.title), channel: text(byline), channelId: channelIdIn(byline) || channelIdIn(r.channelThumbnail),
-    length, views: text(r.shortViewCountText) || text(r.viewCountText), age: text(r.publishedTimeText), thumb: bestThumb(get(r, 'thumbnail', 'thumbnails')), from,
+    length, views: text(r.shortViewCountText) || text(r.viewCountText), age: text(r.publishedTimeText), thumb: bestThumb(get(r, 'thumbnail', 'thumbnails')), avatar: avatarIn(r.channelThumbnail ?? r.channelThumbnailSupportedRenderers), from,
   };
 }
 
@@ -107,15 +128,16 @@ function fromLockup(r: O, from: string): FeedCard | null {
   const channel = parts[0]?.[0] ?? '';
   const thumb = bestThumb(get(r, 'contentImage', 'thumbnailViewModel', 'image', 'sources')) || bestThumb(find(r.contentImage, 'sources', Array.isArray));
   const title = text(get(meta, 'title'));
+  const avatar = avatarIn(get(meta, 'image'));
   if (type.includes('PLAYLIST') || type.includes('MIX')) {
-    return LIST_ID.test(id) ? { id, kind: 'playlist', title, channel, channelId: channelIdIn(meta), length: '', views: '', age: '', thumb, from } : null;
+    return LIST_ID.test(id) ? { id, kind: 'playlist', title, channel, channelId: channelIdIn(meta), length: '', views: '', age: '', thumb, avatar, from } : null;
   }
   const vid = VIDEO_ID.test(id) ? id : (() => { const v = find(r, 'videoId', (x) => typeof x === 'string' && VIDEO_ID.test(x)); return typeof v === 'string' ? v : ''; })();
   if (!vid || (type && !type.includes('VIDEO'))) return null;
   const length = lengthIn(r.contentImage);
   const short = isShortNav(r.rendererContext);
   const live = !short && !length && liveIn(r.contentImage);
-  return { id: vid, kind: short ? 'short' : live ? 'live' : 'video', title, channel, channelId: channelIdIn(meta), length, views, age, thumb, from };
+  return { id: vid, kind: short ? 'short' : live ? 'live' : 'video', title, channel, channelId: channelIdIn(meta), length, views, age, thumb, avatar, from };
 }
 
 /** shortsLockupViewModel (2024+) and reelItemRenderer (older): Shorts in shelves and grids. */
@@ -127,7 +149,7 @@ function fromShort(r: O, from: string): FeedCard | null {
   return {
     id, kind: 'short', title: text(get(r, 'overlayMetadata', 'primaryText')) || text(r.headline), channel: '', channelId: '', length: '',
     views: text(get(r, 'overlayMetadata', 'secondaryText')) || text(r.viewCountText), age: '',
-    thumb: bestThumb(get(r, 'thumbnail', 'sources')) || bestThumb(get(r, 'thumbnail', 'thumbnails')) || bestThumb(find(r.thumbnail, 'sources', Array.isArray)), from,
+    thumb: bestThumb(get(r, 'thumbnail', 'sources')) || bestThumb(get(r, 'thumbnail', 'thumbnails')) || bestThumb(find(r.thumbnail, 'sources', Array.isArray)), avatar: '', from,
   };
 }
 
@@ -136,7 +158,7 @@ function fromPlaylist(r: O, from: string): FeedCard | null {
   const id = typeof r.playlistId === 'string' ? r.playlistId : '';
   if (!LIST_ID.test(id)) return null;
   const byline = r.shortBylineText ?? r.longBylineText;
-  return { id, kind: 'playlist', title: text(r.title), channel: text(byline), channelId: channelIdIn(byline), length: '', views: '', age: '', thumb: bestThumb(get(r, 'thumbnail', 'thumbnails')) || bestThumb(find(r.thumbnails, 'thumbnails', Array.isArray)), from };
+  return { id, kind: 'playlist', title: text(r.title), channel: text(byline), channelId: channelIdIn(byline), length: '', views: '', age: '', thumb: bestThumb(get(r, 'thumbnail', 'thumbnails')) || bestThumb(find(r.thumbnails, 'thumbnails', Array.isArray)), avatar: '', from };
 }
 
 const CARD: Record<string, (r: O, from: string) => FeedCard | null> = {
@@ -203,13 +225,13 @@ export function cardPath(c: Pick<FeedCard, 'id' | 'kind'>): string {
 
 /** What the diagnostics report may say about a parsed feed: counts and renderer names only (no titles, channels or ids). */
 export interface FeedInfo {
-  cards: number; kinds: Record<CardKind, number>; missing: Record<'title' | 'channel' | 'channelId' | 'length' | 'thumb', number>;
+  cards: number; kinds: Record<CardKind, number>; missing: Record<'title' | 'channel' | 'channelId' | 'length' | 'thumb' | 'avatar', number>;
   from: Record<string, number>; renderers: Record<string, number>; more: boolean; source: string; pageBy: string; responses: number; appends: number;
 }
 /** source: where the first data came from (initial = ytInitialData, parse = the page's JSON.parse, fetch = Response.json); pageBy: endpoint or path. */
 export function feedInfo(cards: FeedCard[], renderers: Record<string, number>, more: boolean, source: string, responses: number, appends: number, pageBy = 'path'): FeedInfo {
   const kinds: Record<CardKind, number> = { video: 0, short: 0, live: 0, playlist: 0 };
-  const missing = { title: 0, channel: 0, channelId: 0, length: 0, thumb: 0 };
+  const missing = { title: 0, channel: 0, channelId: 0, length: 0, thumb: 0, avatar: 0 };
   const from: Record<string, number> = {};
   for (const c of cards) {
     kinds[c.kind]++;
@@ -218,6 +240,7 @@ export function feedInfo(cards: FeedCard[], renderers: Record<string, number>, m
     if (!c.channelId && c.kind !== 'short') missing.channelId++;
     if (!c.length && c.kind === 'video') missing.length++;
     if (!c.thumb) missing.thumb++;
+    if (!c.avatar && c.kind !== 'short') missing.avatar++;
     from[kebab(c.from)] = (from[kebab(c.from)] ?? 0) + 1;
   }
   // the 40 most frequent renderer names, kebab-cased (the report's key filter rejects long camelCase words that could be ids)

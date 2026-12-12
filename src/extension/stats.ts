@@ -27,7 +27,7 @@ const DEFAULT_DIAG: DiagSettings = { on: false, repo: 'TurboNZL/turbofeedback', 
 const urlTab = new URLSearchParams(location.search).get('tab');
 const state = {
   feed: null as null | { cards: FeedCard[]; more: boolean; at: number },
-  tab: (TABS.some(([id]) => id === urlTab) ? urlTab : 'overview') as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], shapes: [] as FileShape[], update: null as UpdateState | null, autoUpdate: true, helper: undefined as HelperInfo | null | undefined, safety: undefined as SafetyCopy | null | undefined, safetyOn: true, persisted: undefined as boolean | undefined, copied: false, updateProblem: '', folder: '', updateMsg: '', updateBusy: false, thumbs: false, channelPics: false, diag: DEFAULT_DIAG as DiagSettings, diagShow: false, diagMsg: '', look: normalizeLook(null) as Look, sync: { address: '', code: '', busy: false, msg: '', addrIn: '', codeIn: '', phones: [] as Phone[], finding: false, searched: false, qr: null as null | { link: string; stop: () => void } }, device: 'This browser', account: '', importAccount: '',
+  tab: (TABS.some(([id]) => id === urlTab) ? urlTab : 'overview') as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], shapes: [] as FileShape[], update: null as UpdateState | null, autoUpdate: true, helper: undefined as HelperInfo | null | undefined, safety: undefined as SafetyCopy | null | undefined, safetyOn: true, persisted: undefined as boolean | undefined, copied: false, updateProblem: '', folder: '', updateMsg: '', updateBusy: false, thumbs: true, channelPics: false, diag: DEFAULT_DIAG as DiagSettings, diagShow: false, diagMsg: '', look: normalizeLook(null) as Look, sync: { address: '', code: '', busy: false, msg: '', addrIn: '', codeIn: '', phones: [] as Phone[], finding: false, searched: false, qr: null as null | { link: string; stop: () => void } }, device: 'This browser', account: '', importAccount: '',
   top: { kind: 'channels' as 'channels' | 'videos', by: 'plays' as 'plays' | 'ms' }, metric: 'auto' as 'auto' | 'plays' | 'ms', historyLimit: 100, notice: null as { kind: 'ok' | 'bad'; text: string } | null,
 };
 
@@ -64,7 +64,7 @@ async function load(): Promise<void> {
   try { state.persisted = (await navigator.storage?.persist?.()) ?? undefined; } catch { /* not available */ }
   state.updateProblem = await getMeta('updateProblem', '');
   state.update = await lastState(); state.autoUpdate = await autoCheckOn(); state.folder = await storedFolderName();
-  state.thumbs = await getMeta('thumbs', false);
+  state.thumbs = await getMeta('thumbs', true); // on by default since round 10 (owner)
   state.channelPics = await getMeta('channelPics', false);
   state.device = await getMeta('device', 'This browser');
   state.account = await getMeta('account', '');
@@ -146,11 +146,21 @@ const YOU_LINKS: [string, string, string][] = [
   ['Subscriptions', 'New videos from your channels', '/feed/subscriptions'], ['History', 'What YouTube remembers you watched', '/feed/history'],
   ['Playlists', 'Your own and saved playlists', '/feed/playlists'], ['Watch later', 'Saved for later', '/playlist?list=WL'], ['Liked videos', 'Everything you liked', '/playlist?list=LL'], ['Library on YouTube', 'YouTube’s own You page', '/feed/library'],
 ];
+/** Lucide icons (ISC licence), drawn in the text colour so every look and palette applies (engine INTEGRATION 2.6). */
+const YOU_ICONS: Record<string, string> = {
+  '/feed/subscriptions': '<rect x="2" y="4" width="20" height="14" rx="2"/><path d="m10 8 5 3-5 3z"/><path d="M8 21h8"/>',
+  '/feed/history': '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>',
+  '/feed/playlists': '<path d="M12 12H3"/><path d="M16 6H3"/><path d="M12 18H3"/><path d="m16 12 5 3-5 3v-6Z"/>',
+  '/playlist?list=WL': '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+  '/playlist?list=LL': '<path d="M7 10v12"/><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z"/>',
+  '/feed/library': '<path d="m16 6 4 14"/><path d="M12 6v14"/><path d="M8 8v12"/><path d="M4 4v16"/>',
+};
+const icon = (paths: string) => `<svg class="icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
 function youView(now: number): string {
   const recent = [...visible()].filter((w) => w.exact).sort((a, b) => b.ts - a.ts).slice(0, 8);
   const today = visible().filter((w) => dayKeyOf(w.ts) === dayKeyOf(now));
   const ms = today.reduce((a, w) => a + w.ms, 0);
-  const links = YOU_LINKS.map(([t, n, path]) => `<button class="you-link card" data-yt="${esc(path)}"><b>${esc(t)}</b><span class="muted">${esc(n)}</span></button>`).join('');
+  const links = YOU_LINKS.map(([t, n, path]) => `<button class="you-link card" data-yt="${esc(path)}">${icon(YOU_ICONS[path] ?? '')}<span class="you-text"><b>${esc(t)}</b><span class="muted">${esc(n)}</span></span></button>`).join('');
   const rows = recent.map((w) => `<li class="row"><span class="avatar">${initial(w.channel)}</span><div class="grow"><div class="t"><a href="#" data-yt="${esc(`/${w.kind === 'short' ? 'shorts/' : 'watch?v='}${w.videoId}`)}">${esc(w.title)}</a></div><div class="s">${esc(w.channel)} · ${new Date(w.ts).toLocaleString()}</div></div><div class="num">${formatDuration(w.ms)}</div></li>`).join('');
   return `<h2>You</h2><div class="you-grid">${links}</div>
   <h2>Today</h2><div class="card"><p><b>${today.length}</b> watches${ms ? ` · <b>${formatDuration(ms)}</b> measured` : ''}</p></div>
@@ -168,20 +178,20 @@ function feedCardHtml(c: FeedCard, cls = ''): string {
   const pic = state.thumbs && src ? `<img class="feed-pic" loading="lazy" referrerpolicy="no-referrer" src="${esc(src)}" alt="">` : `<span class="feed-pic feed-nopic">${initial(c.channel || c.title)}</span>`;
   const badge = c.kind === 'live' ? '<span class="chip feed-len">live</span>' : c.kind === 'playlist' ? '<span class="chip feed-len">playlist</span>' : c.length ? `<span class="chip feed-len">${esc(c.length)}</span>` : '';
   const sub = (c.kind === 'short' ? [c.views] : [c.channel, c.views, c.age]).filter(Boolean).map(esc).join(' · ');
-  return `<button class="card bt-tile feed-card${c.kind === 'short' ? ' feed-short' : ''}${cls}" data-yt="${esc(cardPath(c))}" data-key="${esc(c.id)}"><span class="bt-cover feed-cover">${pic}${badge}</span><span class="bt-cap feed-cap"><span class="bt-cap-t feed-t">${esc(c.title || (c.kind === 'short' ? 'Short' : 'Untitled'))}</span>${sub ? `<span class="feed-s muted">${sub}</span>` : ''}</span></button>`;
+  return `<button class="card bt-tile feed-card${c.kind === 'short' ? ' feed-short' : ''}${cls}" data-yt="${esc(cardPath(c))}" data-key="${esc(c.id)}"><span class="bt-cover feed-cover">${pic}${badge}</span><span class="bt-cap feed-cap">${c.kind !== 'short' && state.channelPics && c.avatar ? `<img class="feed-av" loading="lazy" referrerpolicy="no-referrer" src="${esc(c.avatar)}" alt="">` : ''}<span class="feed-text"><span class="bt-cap-t feed-t">${esc(c.title || (c.kind === 'short' ? 'Short' : 'Untitled'))}</span>${sub ? `<span class="feed-s muted">${sub}</span>` : ''}</span></span></button>`;
 }
 /** The three lists of the Home page: the first four videos, the Shorts row, then the rest. */
 function feedLists(cards: FeedCard[]): { top: FeedCard[]; shorts: FeedCard[]; rest: FeedCard[] } {
   const shorts = cards.filter((c) => c.kind === 'short'), videos = cards.filter((c) => c.kind !== 'short');
   return { top: videos.slice(0, 4), shorts, rest: videos.slice(4) };
 }
-const feedHead = () => `<div class="feed-head"><h2>Home</h2><button class="btn" id="feedReload">Refresh</button></div><p class="muted feed-note">A first try of TurboViewer’s own Home: YouTube’s suggestions, drawn by the app. Tap one to watch it.</p>`;
-const feedWaiting = () => `<div class="card tk-swap"><p>Waiting for YouTube’s Home…</p><p class="muted">YouTube is loading behind this page. If nothing appears, tap Refresh, or switch this off under Settings to get YouTube’s own Home back.</p></div>`;
+// no page header: like TurboMusic, Home starts with the cards (tapping Home in the dock again loads new suggestions)
+const feedWaiting = () => `<div class="card tk-swap feed-wait"><p>Loading YouTube’s suggestions…</p><p class="muted">If nothing appears, tap Home again.</p></div>`;
 /** Fill one list in place: when the old cards are the start of the new list (Load more), only the new ones are added, with the engine's arrive motion, so the cards already
  *  on screen are not rebuilt (that would replay the style's entrance and jump the scroll). Anything else (a refresh, the thumbnails switch) replaces the list with a swap. */
 function fillFeedList(el: HTMLElement, cards: FeedCard[], first: boolean): void {
   const old = [...el.children].map((n) => (n as HTMLElement).dataset.key ?? ''), keys = cards.map((c) => c.id);
-  const sig = `${state.thumbs}`;
+  const sig = `${state.thumbs}${state.channelPics}`;
   if (el.dataset.sig === sig && old.length <= keys.length && old.every((k, i) => k === keys[i])) {
     if (old.length < keys.length) el.insertAdjacentHTML('beforeend', cards.slice(old.length).map((c) => feedCardHtml(c, ' tk-arrive')).join(''));
     return;
@@ -194,7 +204,7 @@ function fillFeedList(el: HTMLElement, cards: FeedCard[], first: boolean): void 
 function drawHome(view: HTMLElement): void {
   const f = state.feed;
   const first = view.dataset.page !== 'home';
-  if (first) { view.dataset.page = 'home'; view.innerHTML = `${feedHead()}<div id="feedBody"></div>`; }
+  if (first) { view.dataset.page = 'home'; view.innerHTML = '<div id="feedBody"></div>'; }
   const body = $('feedBody');
   if (!f || !f.cards.length) { if (body.dataset.state !== 'wait') { body.dataset.state = 'wait'; body.innerHTML = feedWaiting(); } return; }
   if (body.dataset.state !== 'list') {
@@ -219,7 +229,7 @@ async function loadFeed(): Promise<void> {
     const str = (v: unknown, n: number) => (typeof v === 'string' ? v.slice(0, n) : '');
     const cards = Array.isArray(o.cards) ? o.cards.filter((c) => c && /^[A-Za-z0-9_-]{10,64}$/.test(c.id) && ['video', 'short', 'live', 'playlist'].includes(c.kind)).slice(0, 300).map((c): FeedCard => ({
       id: c.id, kind: c.kind, title: str(c.title, 200), channel: str(c.channel, 100), channelId: str(c.channelId, 40), length: str(c.length, 12), views: str(c.views, 40), age: str(c.age, 40),
-      thumb: /^https:\/\/i\d?\.ytimg\.com\/[^"'\s]+$/.test(c.thumb) ? c.thumb : '', from: '',
+      thumb: /^https:\/\/i\d?\.ytimg\.com\/[^"'\s]+$/.test(c.thumb) ? c.thumb : '', avatar: typeof c.avatar === 'string' && /^https:\/\/yt3\.(ggpht|googleusercontent)\.com\/[^"'\s]+$/.test(c.avatar) ? c.avatar : '', from: '',
     })) : null;
     if (cards) state.feed = { cards, more: !!o.more, at: Number(o.at) || 0 };
   } catch { /* keep the old list */ }
@@ -575,6 +585,7 @@ function render(): void {
   if (tabsHtml !== lastTabs) { tabsEl.innerHTML = tabsHtml; lastTabs = tabsHtml; }
   tabsEl.scrollLeft = tabsX;
   tabsEl.hidden = state.tab === 'you' || state.tab === 'home';
+  document.body.dataset.tab = state.tab; // Home shows no app header (stats.css)
   const hasData = state.all.length > 0, special = state.tab === 'data' || state.tab === 'app' || state.tab === 'you' || state.tab === 'home';
   $('filters').hidden = !hasData || special;
   if (!$('filters').hidden && !$('filters').contains(document.activeElement)) { $('filters').innerHTML = filtersHtml(); themeSelects(); }
@@ -882,6 +893,7 @@ function wire(): void {
     state.notice = null; render(); window.scrollTo(0, 0);
   };
   // the app has a new or longer feed list for our Home
+  (window as unknown as { __tvFeedReload?: () => void }).__tvFeedReload = () => { if (state.tab !== 'home') return; state.feed = null; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); appNative()?.feedReload?.(); };
   (window as unknown as { __tvFeed?: () => void }).__tvFeed = () => { void loadFeed().then(() => { if (state.tab === 'home') render(); }); };
   (window as unknown as { __tvPair?: (h: string, p: number, c: string) => void }).__tvPair = (h, p, c) => { void pairFromQr(h, p, c); };
   (window as unknown as { __tvChanged?: () => void }).__tvChanged = () => { void live(); };

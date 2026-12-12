@@ -126,7 +126,7 @@ final class SettingsScreen extends ScrollView {
         }));
 
         section("Pictures");
-        toggle("Show video thumbnails", "Loads each picture from YouTube's image server, which tells Google which videos you look at.", flag("thumbs", false), on -> host.setFlag("thumbs", on));
+        toggle("Show video thumbnails", "Loads each picture from YouTube's image server, which tells Google which videos you look at.", flag("thumbs", true), on -> host.setFlag("thumbs", on));
         toggle("Show channel pictures", "The same for channels. Only channels you watched with TurboViewer have one.", flag("channelPics", false), on -> host.setFlag("channelPics", on));
     }
 
