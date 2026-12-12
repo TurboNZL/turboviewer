@@ -35,11 +35,12 @@
     if (!document.getElementById('tv-pip-css')) {
       var st = document.createElement('style'); st.id = 'tv-pip-css';
       // Everything but the video goes invisible with ONE rule on <body> (visibility is inherited; the video overrides it).
-      // On a Short nothing else changes: YouTube already lays the Short out to fill the window, and the window is the small PiP one.
+      // On a Short nothing else changes: YouTube already lays the Short out to fill the window, and the window is the small PiP one; its own controls
+      // are hidden the way the app's Shorts screen hides them (html.tv-own-shorts, shorts-page.ts), never by hiding <body> (round 12: the Short then sat paused).
       // Only on other pages (the player sits at the top of the page) is the video moved, and only the one video marked below.
       // An earlier version moved EVERY <video> to the same full-window box, including the neighbouring Shorts YouTube keeps loaded;
       // its "which Short is in view" logic then paused and played them in turn, every half second.
-      st.textContent = 'html.tv-pip,html.tv-pip body{background:#000!important;overflow:hidden!important}html.tv-pip body{visibility:hidden!important}html.tv-pip video[data-tv-pip]{visibility:visible!important}html.tv-pip.tv-pip-fill video[data-tv-pip]{position:fixed!important;left:0!important;top:0!important;width:100vw!important;height:100vh!important;z-index:2147483647!important;object-fit:contain!important;background:#000!important;transform:none!important}';
+      st.textContent = 'html.tv-pip,html.tv-pip body{background:#000!important;overflow:hidden!important}html.tv-pip.tv-pip-fill body{visibility:hidden!important}html.tv-pip video[data-tv-pip]{visibility:visible!important}html.tv-pip.tv-pip-fill video[data-tv-pip]{position:fixed!important;left:0!important;top:0!important;width:100vw!important;height:100vh!important;z-index:2147483647!important;object-fit:contain!important;background:#000!important;transform:none!important}';
       (document.head || root).appendChild(st);
     }
     var prev = document.querySelectorAll('video[data-tv-pip]');
@@ -50,6 +51,8 @@
       root.classList.toggle('tv-pip-fill', location.pathname.indexOf('/shorts') !== 0);
     }
     root.classList.toggle('tv-pip', !!on);
+    if (location.pathname.indexOf('/shorts') === 0) root.classList.toggle('tv-own-shorts', !!on || !!window.__tvOwnShortsOn);
+    pipWatch(!!on);
     if (!on) {
       // leaving PiP: YouTube fitted its player to the small window and does not look again when the full size comes back
       var nudge = function () { try { window.dispatchEvent(new Event('resize')); } catch (e) { /* ignore */ } };
@@ -57,6 +60,26 @@
       if (window.__TV_LOOK && window.__tvLook) setTimeout(function () { window.__tvLook(window.__TV_LOOK); }, 300);
     }
   };
+  // What happens to the video in picture in picture, for the diagnostics report (round 12: Shorts and long videos sat paused there). Numbers and
+  // states only. A pause in the first two seconds that the person did not make, while the page still counts as visible, is undone once (the window change, not a
+  // choice); later pauses stay, and a page that counts as hidden is left alone (YouTube decides what plays in the background, not the app).
+  var pipAt = 0, pipResumed = false;
+  function pipEvent(e, extra) {
+    var v = activeVideo(), r = v ? v.getBoundingClientRect() : null, o = { e: e, shorts: location.pathname.indexOf('/shorts') === 0, paused: v ? v.paused : true, ready: v ? v.readyState : -1, vis: document.visibilityState, focus: document.hasFocus(), iw: innerWidth, ih: innerHeight, vw: r ? Math.round(r.width) : 0, vh: r ? Math.round(r.height) : 0, vx: r ? Math.round(r.left) : 0, vy: r ? Math.round(r.top) : 0 };
+    for (var k in extra) o[k] = extra[k];
+    try { if (window.TVBridge && window.TVBridge.event) window.TVBridge.event(JSON.stringify(o)); } catch (err) { /* ignore */ }
+  }
+  function onPipPause(ev) {
+    if (!pipAt || ev.target !== activeVideo()) return;
+    var byApp = Date.now() - (window.__tvPlayPauseAt || 0) < 1500, early = Date.now() - pipAt < 2000;
+    pipEvent('pip-paused', { byApp: byApp, sinceEnter: Date.now() - pipAt });
+    if (!byApp && early && !pipResumed && document.visibilityState === 'visible') { pipResumed = true; var v = activeVideo(); if (v) { var p = v.play(); if (p && p.catch) p.catch(function () {}); } pipEvent('pip-resumed', {}); }
+  }
+  document.addEventListener('pause', onPipPause, true);
+  function pipWatch(on) {
+    if (on && !pipAt) { pipAt = Date.now(); pipResumed = false; pipEvent('pip-enter', {}); setTimeout(function () { if (pipAt) pipEvent('pip-check', {}); }, 1500); }
+    if (!on && pipAt) { pipEvent('pip-leave', { secs: Math.round((Date.now() - pipAt) / 1000) }); pipAt = 0; }
+  }
   // the Short on screen: Shorts keep their neighbours loaded as extra <video>s, and the first one in the page is often not the visible one
   function activeVideo() {
     var all = document.querySelectorAll('video');
@@ -79,6 +102,8 @@
   // scrolling box around the Short that plays (its tag names are YouTube's and change, so it is found by what it does, not by name); the page itself
   // is the fallback. Reported as an event (how it scrolled, never what) so a diagnostics report can say whether it works on the real page.
   window.__tvShortsStep = function (dir) {
+    // the app's Shorts module knows YouTube's own ways to change Short (keyboard, swipe, the lined-up next id); scrolling is the old fallback
+    if (window.__tvShortsGo && location.pathname.indexOf('/shorts') === 0) return window.__tvShortsGo(dir);
     var v = activeVideo(), how = 'none';
     try {
       var el = v ? v.parentElement : null;

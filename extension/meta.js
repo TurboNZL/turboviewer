@@ -21,12 +21,16 @@
     var d = details(o);
     if (!d) return;
     var id = d.videoId;
+    var pr = o.videoDetails ? o : o.playerResponse, mf = pr && pr.microformat && pr.microformat.playerMicroformatRenderer;
     var next = {
       title: String(d.title || ''), channel: String(d.author || ''), channelId: typeof d.channelId === 'string' ? d.channelId : '',
-      length: parseInt(d.lengthSeconds, 10) || 0, live: !!d.isLive
+      length: parseInt(d.lengthSeconds, 10) || 0, live: !!d.isLive,
+      // for the app's own Shorts screen: the counts YouTube gives with the video (digits only)
+      views: mf && /^\d+$/.test(String(mf.viewCount || '')) ? String(mf.viewCount) : (/^\d+$/.test(String(d.viewCount || '')) ? String(d.viewCount) : ''),
+      likes: mf && /^\d+$/.test(String(mf.likeCount || '')) ? String(mf.likeCount) : ''
     };
     var old = cache[id];
-    if (old && old.title === next.title && old.channel === next.channel && old.channelId === next.channelId && old.length === next.length && old.live === next.live) return;
+    if (old && old.title === next.title && old.channel === next.channel && old.channelId === next.channelId && old.length === next.length && old.live === next.live && old.views === next.views && old.likes === next.likes) return;
     if (!old) { order.push(id); if (order.length > 24) delete cache[order.shift()]; }
     cache[id] = next;
     dirty = true;
@@ -43,6 +47,7 @@
   function kindNow() { var p = location.pathname; return p === '/' ? 'home' : p.indexOf('/shorts') === 0 ? 'shorts' : p.indexOf('/watch') === 0 ? 'watch' : p.indexOf('/results') === 0 ? 'search' : p.indexOf('/feed/subscriptions') === 0 ? 'subscriptions' : p.indexOf('/feed') === 0 ? 'library' : (p.indexOf('/@') === 0 || p.indexOf('/channel') === 0) ? 'channel' : 'other'; }
   function keep(o) {
     if (!o || typeof o !== 'object' || Array.isArray(o)) return;
+    if (window.__tvAnySeen) { try { window.__tvAnySeen(o); } catch (e) { /* ignore */ } }
     for (var i = 0; i < shapeKeys.length; i++) if (o[shapeKeys[i]] !== undefined) { shapes[kindNow()] = o; feed(o); return; }
   }
   // The Android app's own Home: every data response also goes to the feed collector (content-android's feed-collect.ts), which turns

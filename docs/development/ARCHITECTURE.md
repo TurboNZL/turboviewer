@@ -28,6 +28,10 @@ src/extension/       the parts that touch the DOM or the browser
   active-video.ts    THE video on screen (Shorts keep neighbours loaded as extra <video>s: never use querySelector('video'))
   feed-collect.ts    Android: keeps a list of cards per page from what meta.js sees (ytInitialData, fetch, continuations), sends it to TVBridge.feed
   shorts.ts          Android: Shorts autoplay/unmute/nudge fixes + events
+  shorts-page.ts     Android: hides YouTube's Shorts UI, publishes the Short's state, runs the overlay's commands (likes, comments, next)
+  shorts-ui.*        Android: the Shorts overlay page (TurboViewer's controls, comments sheet) in its own transparent WebView
+  takeover.ts        extension: youtube.com/ and /feed/you show the extension page full window (the client lives on youtube.com)
+  feedback*.ts       the engine's feedback toolbar (copied module)
   page-look.ts       applies the Look to YouTube's page (colours, caption size by scaling inline px, video quality via the player API)
   background.ts      MV3 service worker: stores watches, opens the stats tab, update alarms, the safety-copy mirror
   db.ts              IndexedDB in the extension; switches to TVNative (SQLite) inside the Android app

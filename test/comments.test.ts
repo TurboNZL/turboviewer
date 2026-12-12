@@ -1,0 +1,57 @@
+import { describe, expect, it } from 'vitest';
+import { findCommentsToken, parseComments, safePicture, textOf } from '../src/core/comments.ts';
+
+describe('comments', () => {
+  it('finds the comments token in a next response, not another continuation', () => {
+    const resp = {
+      contents: { x: { continuationItemRenderer: { continuationEndpoint: { continuationCommand: { token: 'RELATED' } } } } },
+      engagementPanels: [
+        { engagementPanelSectionListRenderer: { panelIdentifier: 'engagement-panel-structured-description', content: { continuationCommand: { token: 'DESC' } } } },
+        { engagementPanelSectionListRenderer: { panelIdentifier: 'engagement-panel-comments-section', content: { sectionListRenderer: { contents: [{ itemSectionRenderer: { contents: [{ continuationItemRenderer: { continuationEndpoint: { continuationCommand: { token: 'COMMENTS' } } } }] } }] } } } },
+      ],
+    };
+    expect(findCommentsToken(resp)).toBe('COMMENTS');
+    expect(findCommentsToken({ a: 1 })).toBe('');
+  });
+
+  it('reads the older commentRenderer shape and the next page token', () => {
+    const resp = {
+      onResponseReceivedEndpoints: [{ reloadContinuationItemsCommand: { continuationItems: [
+        { commentsHeaderRenderer: { countText: { runs: [{ text: '1,234' }, { text: ' Comments' }] } } },
+        { commentThreadRenderer: { comment: { commentRenderer: { authorText: { simpleText: '@someone' }, contentText: { runs: [{ text: 'Nice ' }, { text: 'video' }] }, voteCount: { simpleText: '12' }, publishedTimeText: { runs: [{ text: '2 days ago' }] }, authorThumbnail: { thumbnails: [{ url: 'https://yt3.ggpht.com/a=s48' }, { url: 'https://yt3.ggpht.com/a=s88' }] } } } } },
+        { continuationItemRenderer: { continuationEndpoint: { continuationCommand: { token: 'MORE' } } } },
+      ] } }],
+    };
+    const p = parseComments(resp);
+    expect(p.count).toBe('1,234 Comments');
+    expect(p.next).toBe('MORE');
+    expect(p.items).toEqual([{ author: '@someone', text: 'Nice video', likes: '12', when: '2 days ago', avatar: 'https://yt3.ggpht.com/a=s88', replies: '' }]);
+  });
+
+  it('reads the newer entity shape through the thread keys', () => {
+    const resp = {
+      onResponseReceivedEndpoints: [{ appendContinuationItemsAction: { continuationItems: [
+        { commentThreadRenderer: { commentViewModel: { commentViewModel: { commentKey: 'K1' } } } },
+        { commentThreadRenderer: { commentViewModel: { commentViewModel: { commentKey: 'K2' } } } },
+      ] } }],
+      frameworkUpdates: { entityBatchUpdate: { mutations: [
+        { entityKey: 'K2', payload: { commentEntityPayload: { properties: { content: { content: 'second' }, publishedTime: '1 hour ago' }, author: { displayName: '@b', avatarThumbnailUrl: 'https://evil.example/x.png' }, toolbar: { likeCountNotliked: '3', replyCount: '1' } } } },
+        { entityKey: 'K1', payload: { commentEntityPayload: { properties: { content: { content: 'first' } }, author: { displayName: '@a', avatarThumbnailUrl: 'https://yt3.ggpht.com/z' }, toolbar: {} } } },
+      ] } },
+    };
+    const p = parseComments(resp);
+    expect(p.items.map((c) => c.text)).toEqual(['first', 'second']);
+    expect(p.items[1]).toMatchObject({ author: '@b', likes: '3', replies: '1', avatar: '' });
+    expect(p.items[0]!.avatar).toBe('https://yt3.ggpht.com/z');
+    expect(p.next).toBe('');
+  });
+
+  it('keeps only YouTube picture hosts and reads text objects', () => {
+    expect(safePicture('//yt3.ggpht.com/a')).toBe('https://yt3.ggpht.com/a');
+    expect(safePicture('http://yt3.ggpht.com/a')).toBe('');
+    expect(safePicture('https://i.ytimg.com/vi/x/hq.jpg')).toBe('https://i.ytimg.com/vi/x/hq.jpg');
+    expect(safePicture('javascript:alert(1)')).toBe('');
+    expect(textOf({ runs: [{ text: 'a' }, { text: 'b' }] })).toBe('ab');
+    expect(textOf(null)).toBe('');
+  });
+});

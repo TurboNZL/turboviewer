@@ -62,6 +62,7 @@ public class MainActivity extends Activity {
     private static final String HOME = "https://m.youtube.com/";
     private static final String STATS_URL = "https://appassets.androidplatform.net/assets/web/stats.html";
     private static final String DOCK_URL = "https://appassets.androidplatform.net/assets/web/dock.html";
+    private static final String SHORTS_URL = "https://appassets.androidplatform.net/assets/web/shorts-ui.html";
     private static final int REQ_FILE = 1, REQ_SAVE = 2;
     /** Dock colours: the engine theme chosen in Settings (look.theme), or these until the settings page has told the app. */
     private int accent = 0xFFFF4FB8, dim = 0xFF9A9AA8, barBg = 0xFF15151A, pageBg = 0xFF0B0B0E;
@@ -73,6 +74,9 @@ public class MainActivity extends Activity {
     private LinearLayout bar;
     /** The dock drawn by the engine (dock.html in a small WebView); `bar` (native buttons) is the fallback when it is switched off or does not load. */
     private WebView dockWeb;
+    /** The app's own Shorts screen (shorts-ui.html), laid over the YouTube view while a Short shows. */
+    private WebView shortsWeb;
+    private boolean shortsReady, shortsFailed;
     private LinearLayout dockBox;
     private boolean dockReady;
     private String dockScreen = "";
@@ -132,6 +136,9 @@ public class MainActivity extends Activity {
         stats = new WebView(this);
         content = new FrameLayout(this);
         content.addView(yt, new FrameLayout.LayoutParams(-1, -1));
+        shortsWeb = new WebView(this);
+        shortsWeb.setVisibility(View.GONE);
+        content.addView(shortsWeb, new FrameLayout.LayoutParams(-1, -1));
         content.addView(stats, new FrameLayout.LayoutParams(-1, -1));
         settings = new SettingsScreen(this, settingsHost);
         settings.setVisibility(View.GONE);
@@ -182,6 +189,7 @@ public class MainActivity extends Activity {
         setupYoutube();
         setupStats();
         setupDock();
+        setupShorts();
         show(false);
         AdBlock.ready = () -> runOnUiThread(() -> {
             mark("filtersReady");
@@ -308,6 +316,7 @@ public class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView v, String url) {
                 mark("firstPageFinished");
+                v.evaluateJavascript("window.__tvOwnShorts&&__tvOwnShorts(" + (ownShortsOn() && shortsReady) + ")", null);
                 String hide = AdBlock.enabled(MainActivity.this) ? AdBlock.hidingScript(url) : null;
                 if (hide != null) v.evaluateJavascript(hide, null);
             }
@@ -423,7 +432,7 @@ public class MainActivity extends Activity {
             scriptHandler.remove();
             scriptHandler = null;
         }
-        pageScripts = "window.__TV_DEVICE=" + JSONObject.quote(device) + ";window.__TV_ACCOUNT=" + JSONObject.quote(account) + ";window.__TV_LOOK=" + lookJson() + ";window.__TV_RECIPE=" + recipeJson() + ";\n" + asset("web/adblock.js") + "\n" + asset("web/meta.js") + "\n" + asset("web/native.js") + "\n" + asset("web/content-android.js");
+        pageScripts = "window.__TV_DEVICE=" + JSONObject.quote(device) + ";window.__TV_ACCOUNT=" + JSONObject.quote(account) + ";window.__TV_LOOK=" + lookJson() + ";window.__TV_RECIPE=" + recipeJson() + ";window.__TV_OWN_SHORTS=" + (ownShortsOn() && !shortsFailed) + ";\n" + asset("web/adblock.js") + "\n" + asset("web/meta.js") + "\n" + asset("web/native.js") + "\n" + asset("web/content-android.js");
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             scriptHandler = WebViewCompat.addDocumentStartJavaScript(yt, pageScripts, Collections.singleton("https://*.youtube.com"));
         }
@@ -448,6 +457,7 @@ public class MainActivity extends Activity {
     }
 
     private void refreshPip() {
+        ui.post(this::updateShortsUi);
         if (pipAllowed()) setPictureInPictureParams(pipParams());
     }
 
@@ -472,6 +482,7 @@ public class MainActivity extends Activity {
         super.onPictureInPictureModeChanged(isInPip, cfg);
         inPip = isInPip;
         dockBox.setVisibility(isInPip ? View.GONE : View.VISIBLE);
+        updateShortsUi();
         yt.evaluateJavascript("window.__tvPip&&__tvPip(" + isInPip + ")", null);
         if (isInPip) {
             if (Build.VERSION.SDK_INT >= 33) registerReceiver(pipReceiver, pipFilter(), Context.RECEIVER_NOT_EXPORTED);
@@ -578,8 +589,27 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> {
                 highlight(path);
                 if (wasShorts != path.startsWith("/shorts")) refreshPip(); // previous/next Short buttons come and go with Shorts
+                updateShortsUi();
             });
             mark("firstNav");
+        }
+
+        /** The Short on screen (shorts-page.ts), for the app's own Shorts screen. */
+        @JavascriptInterface
+        public void shorts(String json) {
+            if (json == null || json.length() > 8000) return;
+            ui.post(() -> {
+                if (shortsReady) shortsWeb.evaluateJavascript("window.__tvShortsState&&__tvShortsState(" + JSONObject.quote(json) + ")", null);
+            });
+        }
+
+        /** A page of comments the YouTube side loaded for the app's Shorts screen. */
+        @JavascriptInterface
+        public void shortsComments(String json) {
+            if (json == null || json.length() > 400_000) return;
+            ui.post(() -> {
+                if (shortsReady) shortsWeb.evaluateJavascript("window.__tvShortsComments&&__tvShortsComments(" + JSONObject.quote(json) + ")", null);
+            });
         }
 
         /** A feed page's cards as our own list (feed-collect.ts): kept in memory for our Home, never stored or sent anywhere. */
@@ -707,7 +737,10 @@ public class MainActivity extends Activity {
         public void setMeta(String key, String json) {
             store.setMeta(key, json);
             if (key.equals("account") || key.equals("device") || key.equals("look")) runOnUiThread(() -> pushLook());
-            else if (key.equals("appearance") && dockWeb != null) runOnUiThread(() -> dockWeb.evaluateJavascript("window.__tvDockTheme&&__tvDockTheme()", null));
+            else if (key.equals("appearance")) runOnUiThread(() -> {
+                if (dockWeb != null) dockWeb.evaluateJavascript("window.__tvDockTheme&&__tvDockTheme()", null);
+                if (shortsReady) shortsWeb.evaluateJavascript("window.__tvTheme&&__tvTheme()", null);
+            });
         }
 
         /** LAN sync: serve this sealed history on the local network; returns the address the computer types in ("" when it could not start). */
@@ -1022,6 +1055,7 @@ public class MainActivity extends Activity {
                 return;
             }
             store.setMeta(key, on ? "true" : "false");
+            if (key.equals("ownShorts")) setOwnShorts(on);
             stats.evaluateJavascript("window.__tvReload&&window.__tvReload()", null);
         }
 
@@ -1057,6 +1091,109 @@ public class MainActivity extends Activity {
         if (!screen.equals(dockScreen) && dockWeb != null) {
             dockScreen = screen;
             dockWeb.evaluateJavascript("window.__tvDock&&__tvDock('" + screen + "')", null);
+        }
+    }
+
+    // ---------- the app's own Shorts screen (shorts-ui.html) ----------
+    private boolean ownShortsOn() {
+        return !"false".equals(store.getMeta("ownShorts").trim());
+    }
+
+    private void setupShorts() {
+        if (!ownShortsOn()) return;
+        WebSettings s = shortsWeb.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        shortsWeb.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+        shortsWeb.setVerticalScrollBarEnabled(false);
+        shortsWeb.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        shortsWeb.addJavascriptInterface(new ShortsBridge(), "TVShorts");
+        shortsWeb.setWebViewClient(new WebViewClient() {
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+                return assets.shouldInterceptRequest(r.getUrl());
+            }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                return true; // the Shorts screen never navigates
+            }
+
+            @Override
+            public void onReceivedError(WebView v, WebResourceRequest r, android.webkit.WebResourceError e) {
+                if (r.isForMainFrame()) shortsGiveUp();
+            }
+        });
+        shortsWeb.loadUrl(SHORTS_URL);
+        // a screen that has not drawn after a few seconds is dropped: YouTube's own Shorts controls come back
+        ui.postDelayed(() -> {
+            if (!shortsReady) shortsGiveUp();
+        }, 6000);
+    }
+
+    private void shortsGiveUp() {
+        shortsFailed = true;
+        shortsReady = false;
+        shortsWeb.setVisibility(View.GONE);
+        yt.evaluateJavascript("window.__tvOwnShorts&&__tvOwnShorts(false)", null);
+        mark("shortsUiFailed");
+    }
+
+    /** The settings switch: the app's own Shorts screen, or YouTube's own controls. */
+    private void setOwnShorts(boolean on) {
+        if (on && !shortsReady && !shortsFailed) setupShorts();
+        yt.evaluateJavascript("window.__tvOwnShorts&&__tvOwnShorts(" + (on && shortsReady) + ")", null);
+        updateShortsUi();
+    }
+
+    /** Shown over the YouTube view only while a Short is on screen, the YouTube view is showing, and the window is not picture in picture. */
+    private void updateShortsUi() {
+        if (shortsWeb == null) return;
+        boolean show = shortsReady && ownShortsOn() && !showingStats && !inPip && currentPath.startsWith("/shorts")
+                && yt.getVisibility() == View.VISIBLE && (settings == null || settings.getVisibility() != View.VISIBLE);
+        int want = show ? View.VISIBLE : View.GONE;
+        if (shortsWeb.getVisibility() != want) shortsWeb.setVisibility(want);
+    }
+
+    /** What the Shorts screen may call: a command for the YouTube side, that it has drawn, share a Short, and the look to wear. */
+    private final class ShortsBridge {
+        @JavascriptInterface
+        public void cmd(String json) {
+            if (json == null || json.length() > 2000) return;
+            ui.post(() -> yt.evaluateJavascript("window.__tvShortsCmd&&__tvShortsCmd(" + JSONObject.quote(json) + ")", null));
+        }
+
+        @JavascriptInterface
+        public void ready() {
+            ui.post(() -> {
+                if (shortsFailed) return;
+                shortsReady = true;
+                yt.evaluateJavascript("window.__tvOwnShorts&&__tvOwnShorts(" + ownShortsOn() + ")", null);
+                updateShortsUi();
+                mark("shortsUi");
+            });
+        }
+
+        /** Android's share sheet with the Short's address (the id is checked; nothing else from the page goes in). */
+        @JavascriptInterface
+        public void share(String id) {
+            if (id == null || !id.matches("[\\w-]{6,20}")) return;
+            ui.post(() -> {
+                Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "https://youtube.com/shorts/" + id);
+                try {
+                    startActivity(Intent.createChooser(send, null));
+                } catch (Exception e) {
+                    logNav("share-failed", "app:" + e.getClass().getSimpleName());
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public String appearance() {
+            return store.getMeta("appearance");
         }
     }
 
@@ -1182,6 +1319,7 @@ public class MainActivity extends Activity {
     private void applyDockTheme() {
         // the dock page re-reads the appearance even when the colours did not change: a new UI style (Liquid to Expressive) keeps them
         if (dockWeb != null) dockWeb.evaluateJavascript("window.__tvDockTheme&&__tvDockTheme()", null);
+        if (shortsReady) shortsWeb.evaluateJavascript("window.__tvTheme&&__tvTheme()", null);
         try {
             String m = store.getMeta("look");
             // the stats page saves the look whenever the theme changes, often with the same colours (a caption or quality choice, a radius):

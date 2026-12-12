@@ -1,8 +1,98 @@
 [
-  { "id": 1, "priority": 2, "action": { "type": "redirect", "redirect": { "extensionPath": "/stats.html?tab=overview" } }, "condition": { "regexFilter": "^https?://(www\\.)?turboviewer\\.com/?(\\?.*)?$", "resourceTypes": ["main_frame"] } },
-  { "id": 2, "priority": 3, "action": { "type": "redirect", "redirect": { "extensionPath": "/stats.html?tab=top" } }, "condition": { "regexFilter": "^https?://(www\\.)?turboviewer\\.com/top/?$", "resourceTypes": ["main_frame"] } },
-  { "id": 3, "priority": 3, "action": { "type": "redirect", "redirect": { "extensionPath": "/stats.html?tab=activity" } }, "condition": { "regexFilter": "^https?://(www\\.)?turboviewer\\.com/activity/?$", "resourceTypes": ["main_frame"] } },
-  { "id": 4, "priority": 3, "action": { "type": "redirect", "redirect": { "extensionPath": "/stats.html?tab=insights" } }, "condition": { "regexFilter": "^https?://(www\\.)?turboviewer\\.com/insights/?$", "resourceTypes": ["main_frame"] } },
-  { "id": 5, "priority": 3, "action": { "type": "redirect", "redirect": { "extensionPath": "/stats.html?tab=history" } }, "condition": { "regexFilter": "^https?://(www\\.)?turboviewer\\.com/history/?$", "resourceTypes": ["main_frame"] } },
-  { "id": 6, "priority": 3, "action": { "type": "redirect", "redirect": { "extensionPath": "/stats.html?tab=data" } }, "condition": { "regexFilter": "^https?://(www\\.)?turboviewer\\.com/(data|settings|import)/?$", "resourceTypes": ["main_frame"] } }
+ {
+  "id": 1,
+  "priority": 2,
+  "action": {
+   "type": "redirect",
+   "redirect": {
+    "url": "https://www.youtube.com/feed/you?tvtab=overview"
+   }
+  },
+  "condition": {
+   "regexFilter": "^https?://(www\\.)?turboviewer\\.com/?(\\?.*)?$",
+   "resourceTypes": [
+    "main_frame"
+   ]
+  }
+ },
+ {
+  "id": 2,
+  "priority": 3,
+  "action": {
+   "type": "redirect",
+   "redirect": {
+    "url": "https://www.youtube.com/feed/you?tvtab=top"
+   }
+  },
+  "condition": {
+   "regexFilter": "^https?://(www\\.)?turboviewer\\.com/top/?$",
+   "resourceTypes": [
+    "main_frame"
+   ]
+  }
+ },
+ {
+  "id": 3,
+  "priority": 3,
+  "action": {
+   "type": "redirect",
+   "redirect": {
+    "url": "https://www.youtube.com/feed/you?tvtab=activity"
+   }
+  },
+  "condition": {
+   "regexFilter": "^https?://(www\\.)?turboviewer\\.com/activity/?$",
+   "resourceTypes": [
+    "main_frame"
+   ]
+  }
+ },
+ {
+  "id": 4,
+  "priority": 3,
+  "action": {
+   "type": "redirect",
+   "redirect": {
+    "url": "https://www.youtube.com/feed/you?tvtab=insights"
+   }
+  },
+  "condition": {
+   "regexFilter": "^https?://(www\\.)?turboviewer\\.com/insights/?$",
+   "resourceTypes": [
+    "main_frame"
+   ]
+  }
+ },
+ {
+  "id": 5,
+  "priority": 3,
+  "action": {
+   "type": "redirect",
+   "redirect": {
+    "url": "https://www.youtube.com/feed/you?tvtab=history"
+   }
+  },
+  "condition": {
+   "regexFilter": "^https?://(www\\.)?turboviewer\\.com/history/?$",
+   "resourceTypes": [
+    "main_frame"
+   ]
+  }
+ },
+ {
+  "id": 6,
+  "priority": 3,
+  "action": {
+   "type": "redirect",
+   "redirect": {
+    "url": "https://www.youtube.com/feed/you?tvtab=data"
+   }
+  },
+  "condition": {
+   "regexFilter": "^https?://(www\\.)?turboviewer\\.com/(data|settings|import)/?$",
+   "resourceTypes": [
+    "main_frame"
+   ]
+  }
+ }
 ]

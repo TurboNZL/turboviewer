@@ -24,10 +24,29 @@ function open(): Promise<IDBDatabase> {
   });
 }
 
+
+/**
+ * When the page is shown inside youtube.com (the extension's takeover of youtube.com's Home, round 12), the browser may give the framed
+ * page its own partitioned storage, an empty history. So a framed page asks the background, which owns the real database.
+ */
+type Op = 'putWatches' | 'allWatches' | 'removeWatches' | 'clearWatches' | 'getMeta' | 'setMeta';
+type Rt = { runtime?: { id?: string; sendMessage: (m: unknown, cb: (r: unknown) => void) => void; lastError?: unknown } };
+function remote(): (<T>(op: Op, args: unknown[]) => Promise<T>) | null {
+  if (native() || typeof window === 'undefined') return null;
+  let framed = false; try { framed = window.top !== window; } catch { framed = true; }
+  const rt = ((globalThis as unknown as { chrome?: Rt }).chrome ?? (globalThis as unknown as { browser?: Rt }).browser)?.runtime;
+  if (!framed || !rt?.id) return null;
+  return <T>(op: Op, args: unknown[]) => new Promise<T>((res, rej) => rt.sendMessage({ type: 'db', op, args }, (r) => {
+    const a = r as { ok?: boolean; value?: T; error?: string } | undefined;
+    if (rt.lastError || !a?.ok) rej(new Error(a?.error ?? 'The history could not be reached')); else res(a.value as T);
+  }));
+}
+
 const done = (t: IDBTransaction) => new Promise<void>((res, rej) => { t.oncomplete = () => res(); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error); });
 const req = <T>(r: IDBRequest<T>) => new Promise<T>((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
 
 export async function putWatches(ws: Watch[]): Promise<void> {
+  const r = remote(); if (r) return r('putWatches', [ws]);
   if (!ws.length) return;
   const n = native(); if (n) { n.putWatches(JSON.stringify(ws)); return; }
   const db = await open(), t = db.transaction('watches', 'readwrite'), s = t.objectStore('watches');
@@ -36,6 +55,7 @@ export async function putWatches(ws: Watch[]): Promise<void> {
 }
 
 export async function allWatches(): Promise<Watch[]> {
+  const r = remote(); if (r) return r('allWatches', []);
   const n = native(); if (n) return (JSON.parse(n.getWatches() || '[]') as Watch[]).sort((a, b) => a.ts - b.ts);
   const db = await open();
   const out = await req(db.transaction('watches').objectStore('watches').index('ts').getAll() as IDBRequest<Watch[]>);
@@ -44,6 +64,7 @@ export async function allWatches(): Promise<Watch[]> {
 }
 
 export async function removeWatches(ids: string[]): Promise<void> {
+  const r = remote(); if (r) return r('removeWatches', [ids]);
   const n = native(); if (n) { n.removeWatches(JSON.stringify(ids)); return; }
   const db = await open(), t = db.transaction('watches', 'readwrite');
   for (const id of ids) t.objectStore('watches').delete(id);
@@ -51,6 +72,7 @@ export async function removeWatches(ids: string[]): Promise<void> {
 }
 
 export async function clearWatches(): Promise<void> {
+  const r = remote(); if (r) return r('clearWatches', []);
   const n = native(); if (n) { n.clearWatches(); return; }
   const db = await open(), t = db.transaction('watches', 'readwrite');
   t.objectStore('watches').clear();
@@ -58,6 +80,7 @@ export async function clearWatches(): Promise<void> {
 }
 
 export async function getMeta<T>(key: string, fallback: T): Promise<T> {
+  const r = remote(); if (r) return r('getMeta', [key, fallback]);
   const n = native(); if (n) { const v = n.getMeta(key); return v === '' ? fallback : (JSON.parse(v) as T); }
   const db = await open();
   const v = await req(db.transaction('meta').objectStore('meta').get(key));
@@ -66,8 +89,22 @@ export async function getMeta<T>(key: string, fallback: T): Promise<T> {
 }
 
 export async function setMeta(key: string, value: unknown): Promise<void> {
+  const r = remote(); if (r) return r('setMeta', [key, value]);
   const n = native(); if (n) { n.setMeta(key, JSON.stringify(value) ?? 'null'); return; }
   const db = await open(), t = db.transaction('meta', 'readwrite');
   t.objectStore('meta').put(value, key);
   await done(t); db.close();
+}
+
+/** The background's side of `remote()`: runs one database call for a framed page. */
+export async function serveDb(op: string, args: unknown[]): Promise<unknown> {
+  switch (op) {
+    case 'putWatches': return putWatches(args[0] as Watch[]);
+    case 'allWatches': return allWatches();
+    case 'removeWatches': return removeWatches(args[0] as string[]);
+    case 'clearWatches': return clearWatches();
+    case 'getMeta': return getMeta(String(args[0]), args[1]);
+    case 'setMeta': return setMeta(String(args[0]), args[1]);
+    default: throw new Error('unknown call');
+  }
 }

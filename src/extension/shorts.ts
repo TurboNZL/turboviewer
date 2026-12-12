@@ -13,7 +13,8 @@ export function startShorts(w: Window & typeof globalThis, report: (e: Ev) => vo
   const onShorts = () => w.location.pathname.startsWith('/shorts');
   const kind = () => (onShorts() ? 'shorts' : w.location.pathname.startsWith('/watch') ? 'watch' : 'other');
   let lastTouch = 0, userMuted = false, userPaused = false, openedAt = performance.now(), firstPlayDone = false;
-  const touchedRecently = (ms: number) => performance.now() - lastTouch < ms;
+  // a tap on the app's own Shorts screen never reaches this page (it is another view): the app stamps __tvPlayPauseAt for those
+  const touchedRecently = (ms: number) => performance.now() - lastTouch < ms || Date.now() - ((w as unknown as { __tvPlayPauseAt?: number }).__tvPlayPauseAt ?? 0) < ms;
 
   // 1. the autoplay question YouTube asks (Chrome 112+): a WebView with no gesture requirement may play with sound
   try {

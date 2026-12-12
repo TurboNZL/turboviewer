@@ -1,0 +1,236 @@
+/**
+ * Android app only, inside the YouTube WebView: the YouTube half of TurboViewer's own Shorts screen. The app lays its own Shorts page
+ * (shorts-ui.html, drawn by the engine) over the YouTube view; YouTube is left showing only the video. This module
+ *   - hides YouTube's own Shorts controls (title, channel, like/comment column, progress bar, top bar) while the app's screen is up
+ *     (`html.tv-own-shorts`); they stay in the page, invisible, so the app can still press them (like, dislike);
+ *   - tells the app what is on screen (`TVBridge.shorts`): video id, title, channel, picture, counts, liked, time, length, paused;
+ *   - does what the app's screen asks (`__tvShortsCmd`): play, pause, seek, mute, like, dislike, next, previous, comments, channel;
+ *   - loads comments from YouTube's own data endpoint (the same one YouTube's page calls) and hands them to the app (`TVBridge.shortsComments`).
+ * Nothing here is reported anywhere but to the app on this phone; the events it reports for diagnostics carry names and numbers only.
+ */
+import { activeVideo } from './active-video.ts';
+import { findCommentsToken, parseComments, safePicture } from '../core/comments.ts';
+
+type Ev = Record<string, string | number | boolean>;
+interface Bridge { shorts?(json: string): void; shortsComments?(json: string): void; event?(json: string): void }
+interface Meta { title?: string; channel?: string; channelId?: string; views?: string; likes?: string; length?: number }
+type W = Window & typeof globalThis & {
+  TVBridge?: Bridge; __TV_OWN_SHORTS?: boolean; __tvOwnShortsOn?: boolean; __tvOwnShorts?: (on: boolean) => void; __tvShortsCmd?: (json: string) => void;
+  __tvShortsGo?: (dir: number) => string; __tvAnySeen?: (o: unknown) => void; __tvPlayPauseAt?: number;
+  ytcfg?: { get?: (k: string) => unknown; data_?: Record<string, unknown> };
+};
+
+/** What YouTube keeps loaded behind the Shorts video: these are hidden (never removed, so they can still be pressed). */
+const HIDE = [
+  'yt-reel-player-overlay-view-model', 'ytm-reel-player-overlay-renderer', 'reel-action-bar-view-model', 'yt-mweb-shorts-player-controls',
+  'yt-progress-bar', 'yt-shorts-video-title-view-model', 'yt-reel-metapanel-view-model', 'yt-reel-channel-bar-view-model',
+  'yt-shorts-suggested-action-view-model', 'pivot-button-view-model', 'ytm-mobile-topbar-renderer', 'yt-top-bar-view-model',
+  '.ytp-large-play-button', 'player-user-edu-tooltip', 'ytm-shorts-gesture-overlay-controls', '.caption-window',
+];
+export const OWN_SHORTS_CSS = `html.tv-own-shorts body{background:#000!important}` +
+  HIDE.map((s) => `html.tv-own-shorts ${s}`).join(',') + '{opacity:0!important;pointer-events:none!important}';
+
+export function shortIdOf(path: string): string {
+  const m = /^\/shorts\/([\w-]{6,20})/.exec(path);
+  return m ? m[1]! : '';
+}
+
+/** Short ids in the order YouTube lines them up (its "reel watch sequence" responses), for next/previous when YouTube's own swipe can't be driven. */
+export function sequenceIds(o: unknown): string[] {
+  const out: string[] = [];
+  const walk = (v: unknown, d: number): void => {
+    if (d > 12 || !v || typeof v !== 'object') return;
+    if (Array.isArray(v)) { for (const x of v) walk(x, d + 1); return; }
+    const r = (v as Record<string, unknown>).reelWatchEndpoint as Record<string, unknown> | undefined;
+    if (r && typeof r.videoId === 'string' && /^[\w-]{6,20}$/.test(r.videoId)) out.push(r.videoId);
+    for (const k of Object.keys(v)) if (k !== 'reelWatchEndpoint') walk((v as Record<string, unknown>)[k], d + 1);
+  };
+  walk(o, 0);
+  return out;
+}
+
+export function startShortsPage(w: W, report: (e: Ev) => void): void {
+  const doc = w.document;
+  const css = doc.createElement('style');
+  css.id = 'tv-own-shorts-css';
+  css.textContent = OWN_SHORTS_CSS;
+  const addCss = () => { if (!css.isConnected && (doc.head || doc.documentElement)) (doc.head || doc.documentElement).appendChild(css); };
+  addCss();
+  doc.addEventListener('DOMContentLoaded', addCss);
+
+  let own = !!w.__TV_OWN_SHORTS;
+  const onShorts = () => w.location.pathname.startsWith('/shorts');
+  // also in picture in picture, whether or not the app's screen is on: the small window shows only the Short
+  const mark = () => { const r = doc.documentElement; r?.classList.toggle('tv-own-shorts', (own || !!r?.classList.contains('tv-pip')) && onShorts()); };
+  w.__tvOwnShortsOn = own;
+  w.__tvOwnShorts = (on) => { own = !!on; w.__tvOwnShortsOn = own; mark(); last = ''; };
+
+  // ---- the order of Shorts (for next/previous) ----
+  const queue: string[] = [];
+  const visited: string[] = [];
+  w.__tvAnySeen = (o) => {
+    for (const id of sequenceIds(o)) if (!queue.includes(id)) { queue.push(id); if (queue.length > 200) queue.shift(); }
+  };
+
+  // ---- what is on screen ----
+  const meta = (id: string): Meta => {
+    try { return (JSON.parse(doc.documentElement.getAttribute('data-tv-videos') || '{}') as Record<string, Meta>)[id] ?? {}; } catch { return {}; }
+  };
+  const q = <T extends Element>(s: string) => doc.querySelector<T>(s);
+  const likeButton = () => q<HTMLElement>('like-button-view-model button, like-button-view-model [aria-pressed]');
+  const dislikeButton = () => q<HTMLElement>('dislike-button-view-model button, dislike-button-view-model [aria-pressed]');
+  const commentButton = (): HTMLElement | null => {
+    const bar = q('reel-action-bar-view-model');
+    if (!bar) return null;
+    const bs = Array.from(bar.querySelectorAll<HTMLElement>('button'));
+    return bs.find((b) => /comment/i.test(b.getAttribute('aria-label') || '')) ?? null;
+  };
+  const countText = (el: Element | null | undefined): string => {
+    const t = (el?.closest('button-view-model, like-button-view-model, dislike-button-view-model, toggle-button-view-model')?.textContent || el?.textContent || '').trim();
+    return t.length <= 12 && /\d/.test(t) ? t : '';
+  };
+  const avatar = (): string => {
+    const img = q<HTMLImageElement>('yt-reel-channel-bar-view-model img, yt-decorated-avatar-view-model img, yt-reel-metapanel-view-model img');
+    return safePicture(img?.currentSrc || img?.src || '');
+  };
+  const domTitle = () => (q('yt-shorts-video-title-view-model')?.textContent || '').trim().slice(0, 300);
+  const domChannel = () => (q('yt-reel-channel-bar-view-model a, yt-reel-channel-bar-view-model')?.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 100);
+
+  let last = '', lastSent = 0, lastId = '';
+  const publish = () => {
+    mark();
+    if (!onShorts()) { if (last !== 'off') { last = 'off'; send({ on: false }); } return; }
+    const id = shortIdOf(w.location.pathname);
+    if (id && id !== lastId) { lastId = id; if (visited[visited.length - 1] !== id) visited.push(id); if (visited.length > 100) visited.shift(); }
+    const v = activeVideo(doc) as HTMLVideoElement | null;
+    const m = meta(id);
+    const lb = likeButton(), db = dislikeButton();
+    const st = {
+      on: true, own, id,
+      title: m.title || domTitle(), channel: m.channel || domChannel(), channelId: m.channelId || '', avatar: avatar(),
+      views: m.views || '', likes: countText(lb) || m.likes || '', liked: lb?.getAttribute('aria-pressed') === 'true',
+      disliked: db?.getAttribute('aria-pressed') === 'true', comments: countText(commentButton()),
+      canLike: !!lb, canComment: true,
+      t: v ? Math.round(v.currentTime * 10) / 10 : 0, d: v && isFinite(v.duration) ? Math.round(v.duration * 10) / 10 : (m.length || 0),
+      paused: v ? v.paused : true, muted: v ? v.muted : false, waiting: v ? v.readyState < 3 && !v.paused : false,
+    };
+    const key = JSON.stringify({ ...st, t: 0 });
+    const now = Date.now();
+    if (key !== last || now - lastSent > 450) { last = key; lastSent = now; send(st); }
+  };
+  const send = (st: unknown) => { try { w.TVBridge?.shorts?.(JSON.stringify(st)); } catch { /* the bridge comes later */ } };
+  w.setInterval(publish, 250);
+  for (const t of ['play', 'pause', 'seeked', 'volumechange', 'loadedmetadata']) doc.addEventListener(t, () => w.setTimeout(publish, 0), true);
+
+  // ---- next / previous: YouTube's own keyboard and swipe first, the lined-up id as the last resort ----
+  const fire = (target: EventTarget, type: string, x: number, y: number) => {
+    try {
+      const t = new Touch({ identifier: 7, target: target as Element, clientX: x, clientY: y, pageX: x, pageY: y });
+      target.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, touches: type === 'touchend' ? [] : [t], targetTouches: type === 'touchend' ? [] : [t], changedTouches: [t] }));
+    } catch { /* no Touch constructor */ }
+  };
+  const swipe = (dir: number) => {
+    const target = q('ytm-shorts-gesture-overlay-controls') || q('shorts-carousel') || q('shorts-video') || doc.body;
+    if (!target) return;
+    const x = w.innerWidth / 2, from = dir > 0 ? w.innerHeight * 0.75 : w.innerHeight * 0.25, to = dir > 0 ? w.innerHeight * 0.2 : w.innerHeight * 0.8;
+    fire(target, 'touchstart', x, from);
+    for (let i = 1; i <= 6; i++) fire(target, 'touchmove', x, from + ((to - from) * i) / 6);
+    fire(target, 'touchend', x, to);
+  };
+  const key = (dir: number) => {
+    const k = dir > 0 ? 'ArrowDown' : 'ArrowUp';
+    for (const t of [doc.activeElement || doc.body, doc]) t?.dispatchEvent(new KeyboardEvent('keydown', { key: k, code: k, keyCode: dir > 0 ? 40 : 38, bubbles: true, cancelable: true }));
+  };
+  const target = (dir: number, from: string): string => {
+    if (dir < 0) { const i = visited.lastIndexOf(from); return i > 0 ? visited[i - 1]! : ''; }
+    const i = queue.indexOf(from);
+    if (i >= 0 && i + 1 < queue.length) return queue[i + 1]!;
+    return queue.find((x) => !visited.includes(x)) ?? '';
+  };
+  let stepping = false;
+  const go = (dir: number): string => {
+    if (stepping || !onShorts()) return 'busy';
+    stepping = true;
+    w.__tvPlayPauseAt = Date.now();
+    const from = shortIdOf(w.location.pathname);
+    const moved = () => shortIdOf(w.location.pathname) !== from;
+    const done = (how: string) => { stepping = false; report({ e: 'shorts-step', dir: dir > 0 ? 'next' : 'prev', how, queue: queue.length }); publish(); };
+    key(dir);
+    w.setTimeout(() => {
+      if (moved()) return done('key');
+      swipe(dir);
+      w.setTimeout(() => {
+        if (moved()) return done('swipe');
+        const id = target(dir, from);
+        if (!id) return done('none');
+        if (dir < 0) visited.splice(visited.lastIndexOf(from), 1);
+        w.location.assign('/shorts/' + id);
+        done('address');
+      }, 700);
+    }, 450);
+    return 'started';
+  };
+  w.__tvShortsGo = go;
+
+  // ---- comments, from YouTube's own data endpoint ----
+  const cfg = (k: string): unknown => { try { return w.ytcfg?.get ? w.ytcfg.get(k) : w.ytcfg?.data_?.[k]; } catch { return undefined; } };
+  const innertube = async (body: Record<string, unknown>): Promise<unknown> => {
+    const keyParam = typeof cfg('INNERTUBE_API_KEY') === 'string' ? '&key=' + encodeURIComponent(cfg('INNERTUBE_API_KEY') as string) : '';
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    const name = cfg('INNERTUBE_CONTEXT_CLIENT_NAME'), ver = cfg('INNERTUBE_CONTEXT_CLIENT_VERSION');
+    if (name !== undefined) headers['X-Youtube-Client-Name'] = String(name);
+    if (typeof ver === 'string') headers['X-Youtube-Client-Version'] = ver;
+    const r = await w.fetch('/youtubei/v1/next?prettyPrint=false' + keyParam, { method: 'POST', credentials: 'same-origin', headers, body: JSON.stringify({ context: cfg('INNERTUBE_CONTEXT'), ...body }) });
+    if (!r.ok) throw new Error('http ' + r.status);
+    return JSON.parse(await r.text());
+  };
+  const sendComments = (o: unknown) => { try { w.TVBridge?.shortsComments?.(JSON.stringify(o)); } catch { /* ignore */ } };
+  const comments = async (id: string, token: string) => {
+    const started = Date.now();
+    try {
+      if (!cfg('INNERTUBE_CONTEXT')) throw new Error('no context');
+      let t = token;
+      if (!t) {
+        t = findCommentsToken(await innertube({ videoId: id }));
+        if (!t) { sendComments({ id, items: [], next: '', count: '', state: 'off' }); report({ e: 'comments', ok: 'no-token' }); return; }
+      }
+      const page = parseComments(await innertube({ continuation: t }));
+      sendComments({ id, ...page, more: !!token, state: 'ok' });
+      report({ e: 'comments', ok: 'yes', n: page.items.length, more: !!page.next, ms: Date.now() - started });
+    } catch (err) {
+      sendComments({ id, items: [], next: '', count: '', more: !!token, state: 'failed' });
+      report({ e: 'comments', ok: 'no', why: String((err as Error)?.message || 'error').slice(0, 40) });
+    }
+  };
+
+  // ---- what the app's screen asks ----
+  w.__tvShortsCmd = (json) => {
+    let c: { a?: string; t?: number; token?: string };
+    try { c = JSON.parse(json) as typeof c; } catch { return; }
+    const v = activeVideo(doc) as HTMLVideoElement | null;
+    switch (c.a) {
+      case 'toggle': w.__tvPlayPauseAt = Date.now(); if (v) { if (v.paused) void v.play()?.catch(() => {}); else v.pause(); } break;
+      case 'play': w.__tvPlayPauseAt = Date.now(); void v?.play()?.catch(() => {}); break;
+      case 'pause': w.__tvPlayPauseAt = Date.now(); v?.pause(); break;
+      case 'seek': if (v && typeof c.t === 'number' && isFinite(c.t)) v.currentTime = Math.max(0, Math.min(c.t, (v.duration || c.t) - 0.2)); break;
+      case 'mute': w.__tvPlayPauseAt = Date.now(); if (v) v.muted = !v.muted; break;
+      case 'like': likeButton()?.click(); w.setTimeout(publish, 300); w.setTimeout(publish, 1200); break;
+      case 'dislike': dislikeButton()?.click(); w.setTimeout(publish, 300); w.setTimeout(publish, 1200); break;
+      case 'next': go(1); break;
+      case 'prev': go(-1); break;
+      case 'comments': void comments(shortIdOf(w.location.pathname), typeof c.token === 'string' ? c.token : ''); break;
+      case 'channel': { const id = meta(shortIdOf(w.location.pathname)).channelId; if (id && /^UC[\w-]{20,24}$/.test(id)) w.location.assign('/channel/' + id); break; }
+      default: break;
+    }
+    w.setTimeout(publish, 0);
+  };
+
+  // what the page offered, once per Short, for diagnostics (which of the hidden buttons were found)
+  let reported = '';
+  w.setInterval(() => {
+    const id = shortIdOf(w.location.pathname);
+    if (!id || id === reported || !q('reel-action-bar-view-model')) return;
+    reported = id;
+    report({ e: 'shorts-ui-found', like: !!likeButton(), dislike: !!dislikeButton(), comment: !!commentButton(), avatar: !!avatar(), title: !!(meta(id).title || domTitle()), queue: queue.length, own });
+  }, 2000);
+}

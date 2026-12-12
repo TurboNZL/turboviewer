@@ -1,4 +1,4 @@
-import { allWatches, putWatches, getMeta, setMeta } from './db.ts';
+import { allWatches, putWatches, getMeta, setMeta, serveDb } from './db.ts';
 import { makeBackup } from '../core/backup.ts';
 import { autoCheckOn, checkInstalled, checkNow, lastState, setBadge, writeSafetyCopy } from './updater.ts';
 import type { Watch } from '../core/model.ts';
@@ -24,8 +24,17 @@ api.alarms?.create('mirror-hourly', { periodInMinutes: 60, delayInMinutes: 10 })
 api.runtime.onMessage.addListener((m, _sender, send) => {
   const msg = m as { type?: string; watch?: Watch };
   if (msg?.type === 'watch' && msg.watch) {
-    putWatches([msg.watch]).then(() => { soon(); try { new BroadcastChannel('turboviewer').postMessage('changed'); } catch { /* no BroadcastChannel: the page refreshes when shown */ } send({ ok: true }); }, (e) => send({ ok: false, error: String(e) }));
+    putWatches([msg.watch]).then(() => { soon(); changed(); send({ ok: true }); }, (e) => send({ ok: false, error: String(e) }));
     return true; // answer asynchronously
+  }
+  // the history for the client page shown inside youtube.com (db.ts remote()): only the extension's own pages may ask, never a content script
+  if ((m as { type?: string })?.type === 'db') {
+    const sender = _sender as { id?: string; url?: string; tab?: unknown };
+    const own = api.runtime.getURL('');
+    if (sender?.id !== (api.runtime as unknown as { id?: string }).id || !sender?.url?.startsWith(own)) { send({ ok: false, error: 'not allowed' }); return false; }
+    const d = m as { op: string; args: unknown[] };
+    serveDb(d.op, Array.isArray(d.args) ? d.args : []).then((value) => { if (d.op !== 'allWatches' && d.op !== 'getMeta') changed(); send({ ok: true, value }); }, (e) => send({ ok: false, error: String(e) }));
+    return true;
   }
   if (msg?.type === 'mirror-soon') { soon(); return false; }
   if (msg?.type === 'look') { getMeta('look', null).then((l) => send(l)); return true; }
@@ -34,17 +43,21 @@ api.runtime.onMessage.addListener((m, _sender, send) => {
   return false;
 });
 
+function changed(): void {
+  try { new BroadcastChannel('turboviewer').postMessage('changed'); } catch { /* no BroadcastChannel: the page refreshes when shown */ }
+  try { void Promise.resolve((api.runtime as unknown as { sendMessage: (m: unknown) => unknown }).sendMessage({ type: 'changed' })).catch(() => undefined); } catch { /* nobody listening */ }
+}
+
 /** The toolbar button (and the button on youtube.com) switches to the TurboViewer tab that is already open, and opens one only when there is none. */
 async function openStats(): Promise<void> {
-  const url = api.runtime.getURL('stats.html');
-  let found: Ctx | undefined;
-  try { found = (await api.runtime.getContexts?.({ contextTypes: ['TAB'], documentUrls: [url] }))?.find((c) => (c.tabId ?? -1) >= 0); } catch { /* older browser */ }
-  if (!found) {
-    try { const t = (await api.tabs.query?.({ url: `${url}*` }))?.[0]; if (t?.id !== undefined) found = { tabId: t.id, windowId: t.windowId }; } catch { /* no access: open a new one */ }
-  }
-  if (found?.tabId !== undefined) {
-    await api.tabs.update(found.tabId, { active: true });
-    if (found.windowId !== undefined) await api.windows?.update(found.windowId, { focused: true });
+  // round 12: the client is youtube.com's Home and You (takeover.ts); the button opens You, in the tab already showing TurboViewer if there is one
+  const url = 'https://www.youtube.com/feed/you';
+  let tabs: (Ctx & { id?: number; url?: string })[] = [];
+  try { tabs = (await api.tabs.query?.({ url: 'https://www.youtube.com/*' })) ?? []; } catch { /* no access: open a new one */ }
+  const open = tabs.find((t) => { try { const p = new URL(t.url ?? '').pathname; return p === '/' || p.startsWith('/feed/you'); } catch { return false; } });
+  if (open?.id !== undefined) {
+    await api.tabs.update(open.id, { active: true });
+    if (open.windowId !== undefined) await api.windows?.update(open.windowId, { focused: true });
     return;
   }
   api.tabs.create({ url });

@@ -3,6 +3,7 @@ import { applyLook, captionInfo } from './page-look.ts';
 import { normalizeLook } from '../core/look.ts';
 import { startShorts } from './shorts.ts';
 import { startFeeds } from './feed-collect.ts';
+import { startShortsPage } from './shorts-page.ts';
 import type { Watch } from '../core/model.ts';
 
 /**
@@ -32,7 +33,10 @@ if (!window.__tvStarted) {
   const events: string[] = [];
   const sendEvents = () => { while (events.length && window.TVBridge?.event) { try { window.TVBridge.event(events[0]!); events.shift(); } catch { return; } } };
   setInterval(sendEvents, 2000);
-  startShorts(window, (e) => { if (events.length < 50) events.push(JSON.stringify(e)); sendEvents(); });
+  const ev = (e: Record<string, string | number | boolean>) => { if (events.length < 50) events.push(JSON.stringify(e)); sendEvents(); };
+  startShorts(window, ev);
+  // the YouTube half of the app's own Shorts screen (the app's page draws the controls; this hides YouTube's and does what that page asks)
+  startShortsPage(window as never, ev);
 
   startFeeds(window, (page, json) => {
     if (!window.TVBridge?.feed) return false;

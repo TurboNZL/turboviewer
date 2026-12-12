@@ -18,6 +18,10 @@ rmSync('dist', { recursive: true, force: true });
   await build({ ...common, entryPoints: { dock: 'src/extension/dock.ts' }, outdir: out, format: 'iife' });
   cpSync('src/extension/dock.html', `${out}/dock.html`);
   writeFileSync(`${out}/dock.css`, `${readFileSync('node_modules/turbothemes/dist/base.css', 'utf8')}\n${readFileSync('src/extension/dock-page.css', 'utf8')}`);
+  // the app's own Shorts screen: an engine page laid over the YouTube view, which shows only the video (shorts-ui.ts, shorts-page.ts)
+  await build({ ...common, entryPoints: { 'shorts-ui': 'src/extension/shorts-ui.ts' }, outdir: out, format: 'iife' });
+  cpSync('src/extension/shorts-ui.html', `${out}/shorts-ui.html`);
+  writeFileSync(`${out}/shorts-ui.css`, `${readFileSync('node_modules/turbothemes/dist/base.css', 'utf8')}\n${readFileSync('src/extension/shorts-ui-page.css', 'utf8')}`);
   cpSync('src/extension/stats.html', `${out}/stats.html`);
   writeFileSync(`${out}/stats.css`, `${readFileSync('node_modules/turbothemes/dist/base.css', 'utf8')}\n${readFileSync('src/extension/motion.css', 'utf8')}\n${readFileSync('src/extension/stats.css', 'utf8')}`);
   cpSync('extension/icons', `${out}/icons`, { recursive: true });
@@ -46,6 +50,7 @@ for (const [target, out] of [['chrome', 'dist/extension'], ['firefox', 'dist/fir
   mkdirSync(out, { recursive: true });
   await build({ ...common, entryPoints: { background: 'src/extension/background.ts', stats: 'src/extension/stats.ts' }, outdir: out, format: 'iife' });
   await build({ ...common, entryPoints: { content: 'src/extension/content.ts' }, outdir: out, format: 'iife' });
+  await build({ ...common, entryPoints: { takeover: 'src/extension/takeover.ts' }, outdir: out, format: 'iife' });
   cpSync('src/extension/stats.html', `${out}/stats.html`);
   // the engine's base.css and its motion classes (modules/motion) go in FRONT of ours so our layout wins ties and the themes' component rules stay weaker
   writeFileSync(`${out}/stats.css`, `${readFileSync('node_modules/turbothemes/dist/base.css', 'utf8')}\n${readFileSync('src/extension/motion.css', 'utf8')}\n${readFileSync('src/extension/stats.css', 'utf8')}`);

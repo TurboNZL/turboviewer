@@ -111,8 +111,13 @@ function fromVideoRenderer(r: O, from: string): FeedCard | null {
   const live = !short && !length && (liveIn(r.badges) || liveIn(r.thumbnailOverlays));
   return {
     id, kind: short ? 'short' : live ? 'live' : 'video', title: text(r.headline) || text(r.title), channel: text(byline), channelId: channelIdIn(byline) || channelIdIn(r.channelThumbnail),
-    length, views: text(r.shortViewCountText) || text(r.viewCountText), age: text(r.publishedTimeText), thumb: bestThumb(get(r, 'thumbnail', 'thumbnails')), avatar: avatarIn(r.channelThumbnail ?? r.channelThumbnailSupportedRenderers), from,
+    length, views: text(r.shortViewCountText) || text(r.viewCountText) || viewsIn(r), age: text(r.publishedTimeText), thumb: bestThumb(get(r, 'thumbnail', 'thumbnails')), avatar: avatarIn(r.channelThumbnail ?? r.channelThumbnailSupportedRenderers), from,
   };
+}
+
+/** A view count written anywhere in the card ("1.2M views", "3,401 watching"), for cards whose rows do not hold it where expected. */
+export function viewsIn(r: unknown): string {
+  return strings(r, [], 10).find((s) => s.length < 40 && /^[\d.,\s]+[KMBkmb]?\s*(views?|watching)\b/i.test(s.trim()))?.trim() ?? '';
 }
 
 /** lockupViewModel (the 2025+ card on both sites): videos and playlists. */
@@ -123,7 +128,7 @@ function fromLockup(r: O, from: string): FeedCard | null {
   const rows = get(meta, 'metadata', 'contentMetadataViewModel', 'metadataRows');
   const parts: string[][] = Array.isArray(rows) ? rows.map((row) => { const p = get(row, 'metadataParts'); return Array.isArray(p) ? p.map((x) => text(get(x, 'text'))).filter(Boolean) : []; }) : [];
   const flat = parts.flat();
-  const views = flat.find((s) => /\bviews?\b|\bwatching\b/i.test(s)) ?? '';
+  const views = flat.find((s) => /\bviews?\b|\bwatching\b/i.test(s)) ?? viewsIn(r);
   const age = flat.find((s) => /\bago\b|^Streamed|^Premiere/i.test(s)) ?? '';
   const channel = parts[0]?.[0] ?? '';
   const thumb = bestThumb(get(r, 'contentImage', 'thumbnailViewModel', 'image', 'sources')) || bestThumb(find(r.contentImage, 'sources', Array.isArray));
@@ -148,8 +153,9 @@ function fromShort(r: O, from: string): FeedCard | null {
   if (!VIDEO_ID.test(id)) return null;
   return {
     id, kind: 'short', title: text(get(r, 'overlayMetadata', 'primaryText')) || text(r.headline), channel: '', channelId: '', length: '',
-    views: text(get(r, 'overlayMetadata', 'secondaryText')) || text(r.viewCountText), age: '',
-    thumb: bestThumb(get(r, 'thumbnail', 'sources')) || bestThumb(get(r, 'thumbnail', 'thumbnails')) || bestThumb(find(r.thumbnail, 'sources', Array.isArray)), avatar: '', from,
+    views: text(get(r, 'overlayMetadata', 'secondaryText')) || text(r.viewCountText) || viewsIn(r), age: '',
+    // 2025+: the picture moved under thumbnailViewModel; any `sources` list in the card is the last resort (the UI falls back to the Short's own vertical frame)
+    thumb: bestThumb(get(r, 'thumbnail', 'sources')) || bestThumb(get(r, 'thumbnail', 'thumbnails')) || bestThumb(find(r.thumbnail, 'sources', Array.isArray)) || bestThumb(find(r.thumbnailViewModel, 'sources', Array.isArray)) || bestThumb(find(r, 'sources', Array.isArray)), avatar: '', from,
   };
 }
 

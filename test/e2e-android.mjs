@@ -72,7 +72,8 @@ await goTab(stats, 'app');
 // app-only settings: ad switch, captions, page theme (saved through the native store the page script reads at start)
 await stats.waitForSelector('#adsOn'); await stats.click('#adsOn'); assert.equal(await stats.getAttribute('#adsOn', 'aria-checked'), 'false'); assert.equal(await stats.evaluate(() => localStorage.getItem('fake.ads')), 'off');
 const setSelA = (id, v) => stats.evaluate(([i, x]) => { const e = document.getElementById(i); e.value = x; e.dispatchEvent(new Event('change', { bubbles: true })); }, [id, v]);
-await setSelA('lk-size', '150'); await stats.click('[data-choice="edge"][data-v="outline"]'); await stats.click('#lk-page');
+for (let i = 0; i < 5; i++) await stats.click('[data-capstep="1"]'); // 100% → 150% by the + button (no slider any more)
+await stats.click('[data-choice="edge"][data-v="outline"]'); await stats.click('#lk-page');
 assert.equal(await stats.$$eval('#view select, #view input[type=checkbox], #view input[type=color]', (l) => l.length), 0, 'no OS controls in settings');
 const savedLook = JSON.parse(await stats.evaluate(() => JSON.parse(localStorage.getItem('fake.meta')).find(([k]) => k === 'look')[1]));
 assert.equal(savedLook.captions.size, 150); assert.equal(savedLook.captions.edge, 'outline'); assert.equal(savedLook.page, 'off'); assert.match(savedLook.theme?.bg ?? '', /^#[0-9a-f]{6}$/, 'the engine theme is passed to the app');

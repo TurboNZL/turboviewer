@@ -45,9 +45,12 @@ await ctx.route('https://www.youtube.com/**', (route) => {
 for (const [url, tab] of [['https://turboviewer.com/', 'overview'], ['https://www.turboviewer.com/history', 'history'], ['http://turboviewer.com/data', 'data']]) {
   const t = await ctx.newPage();
   await t.goto(url).catch(() => {});
-  await t.waitForURL(new RegExp(`^chrome-extension://${extId}/stats\\.html\\?tab=${tab}$`), { timeout: 8000 });
-  await t.waitForSelector('#tabs [aria-selected="true"]');
-  assert.equal(await t.getAttribute('#tabs [aria-selected="true"]', 'data-tab'), tab, `${url} opens the ${tab} tab`);
+  // round 12: the client lives on youtube.com (the takeover puts the extension page over YouTube's own Home and You)
+  await t.waitForURL(new RegExp(`^https://www\\.youtube\\.com/feed/you\\?tvtab=${tab}$`), { timeout: 8000 });
+  await t.waitForSelector('iframe#tv-takeover');
+  const fr = t.frameLocator('iframe#tv-takeover');
+  await fr.locator('#tabs [aria-selected="true"]').waitFor();
+  assert.equal(await fr.locator('#tabs [aria-selected="true"]').getAttribute('data-tab'), tab, `${url} opens the ${tab} tab`);
   await t.close();
 }
 
@@ -59,7 +62,7 @@ await page.evaluate(() => document.querySelector('video').play());
 await page.waitForTimeout(6000);
 // LIVE: the watch must already be in the stats while the video is still open and playing (it used to appear only after leaving the page)
 const live = await ctx.newPage();
-await live.goto(`chrome-extension://${extId}/stats.html?tab=history`);
+await live.goto(`chrome-extension://${extId}/stats.html?tab=history&direct=1`);
 await live.waitForSelector('#minMs'); await setSel(live, '#minMs', '0');
 await live.waitForSelector('.row', { timeout: 8000 });
 assert.match(await live.textContent('main'), /First fake video/, 'watch visible while still playing');
@@ -75,7 +78,7 @@ await page.goto('about:blank'); // pagehide flushes video B
 await page.waitForTimeout(1500);
 
 const stats = await ctx.newPage();
-await stats.goto(`chrome-extension://${extId}/stats.html?tab=history`);
+await stats.goto(`chrome-extension://${extId}/stats.html?tab=history&direct=1`);
 await stats.waitForSelector('#minMs');
 await setSel(stats, '#minMs', '0'); // the default (30 s or more) would hide these short test watches
 await stats.waitForSelector('.row');
@@ -116,7 +119,7 @@ await setSel(stats, '#minMs', '30000');
 const { exact, takeoutEntries } = synth();
 writeFileSync(join(work, 'backup.json'), JSON.stringify(makeBackup(exact)));
 writeFileSync(join(work, 'watch-history.json'), JSON.stringify(takeoutEntries));
-await stats.goto(`chrome-extension://${extId}/stats.html?tab=data`);
+await stats.goto(`chrome-extension://${extId}/stats.html?tab=data&direct=1`);
 let dismissNext = false, lastDialog = '';
 let promptAnswer = '';
 stats.on('dialog', (d) => { lastDialog = d.message(); const x = dismissNext; dismissNext = false; return x ? d.dismiss() : d.accept(d.type() === 'prompt' ? promptAnswer : undefined); });
@@ -188,7 +191,7 @@ await ctx.route('https://api.github.com/**', (r) => r.fulfill({ status: 200, con
 await ctx.route('https://github.com/TurboNZL/turboviewer/releases/download/**', (r) => r.fulfill({ status: 200, contentType: 'application/zip', body: zipBytes }));
 // accounts: label what is recorded, assign a file, filter by account, rename, delete with a confirmation
 {
-  await stats.goto(`chrome-extension://${extId}/stats.html?tab=data`); await stats.waitForSelector('#acctLabel');
+  await stats.goto(`chrome-extension://${extId}/stats.html?tab=data&direct=1`); await stats.waitForSelector('#acctLabel');
   const setSel2 = (id, v) => stats.evaluate(([i, x]) => { const e = document.querySelector('#filters #' + i); e.value = x; e.dispatchEvent(new Event('change', { bubbles: true })); }, [id, v]);
   // one list of where the history comes from: what was recorded, and every imported file, each with a profile
   const groups = await stats.$$eval('[data-impacct]', (els) => els.map((e) => e.getAttribute('data-impacct')));
@@ -213,7 +216,7 @@ await ctx.route('https://github.com/TurboNZL/turboviewer/releases/download/**', 
 }
 const up = await ctx.newPage();
 await up.addInitScript(() => { window.showDirectoryPicker = async () => navigator.storage.getDirectory(); });
-await up.goto(`chrome-extension://${extId}/stats.html?tab=app`);
+await up.goto(`chrome-extension://${extId}/stats.html?tab=app&direct=1`);
 await up.evaluate(() => { chrome.runtime.reload = () => { window.__reloaded = true; }; }); // a real reload would close every extension page
 await up.evaluate(async (v) => { const d = await navigator.storage.getDirectory(); const w = await (await d.getFileHandle('manifest.json', { create: true })).createWritable(); await w.write(JSON.stringify({ name: 'TurboViewer', version: v })); await w.close(); }, mf.version === '9999.1.0' ? '0.1.0' : '0.1.0');
 await up.click('#updCheck');
@@ -252,7 +255,7 @@ sys.exit(h.main(sys.argv[1:]))
   const nm = await ctx.newPage();
   nm.on('console', (m) => process.env.DEBUG_E2E && console.log('[nm]', m.text())); nm.on('pageerror', (e) => console.log('[nm pageerror]', e.message)); nm.on('close', () => console.log('[nm closed]'));
   await nm.addInitScript(() => { window.showDirectoryPicker = undefined; });
-  await nm.goto(`chrome-extension://${extId}/stats.html?tab=app`);
+  await nm.goto(`chrome-extension://${extId}/stats.html?tab=app&direct=1`);
   await nm.evaluate(() => { chrome.runtime.reload = () => { window.__reloaded = true; }; }); // a real reload would close the page
   await nm.click('#updCheck');
   await nm.waitForSelector('#updNow', { timeout: 15000 });
@@ -275,7 +278,7 @@ sys.exit(h.main(sys.argv[1:]))
     };
   }), extra);
   assert.equal(mirrored.saved, true, 'the helper stored the safety copy');
-  await nm.goto(`chrome-extension://${extId}/stats.html?tab=data`);
+  await nm.goto(`chrome-extension://${extId}/stats.html?tab=data&direct=1`);
   await nm.waitForSelector('#safetyRestore', { timeout: 10000 });
   await nm.click('#safetyRestore');
   await nm.waitForFunction(() => /Restored 400 watches from the safety copy/.test(document.querySelector('main')?.textContent ?? ''), null, { timeout: 15000 });
@@ -294,7 +297,7 @@ sys.exit(h.main(sys.argv[1:]))
   (await import('node:fs')).rmSync(join(profile, 'NativeMessagingHosts', 'com.turbonzl.turboviewer.json'));
   const no = await ctx.newPage();
   await no.addInitScript(() => { window.showDirectoryPicker = undefined; });
-  await no.goto(`chrome-extension://${extId}/stats.html?tab=app`);
+  await no.goto(`chrome-extension://${extId}/stats.html?tab=app&direct=1`);
   await no.click('#updCheck');
   await no.waitForSelector('#updCmd', { timeout: 15000 });
   assert.match(await no.textContent('#updCmd'), /curl -fsSLO https:\/\/github\.com\/TurboNZL\/turboviewer\/releases\/download\/v9999\.1\.0\/turboviewer-9999\.1\.0-extension\.zip .*bash native\/install\.sh/);

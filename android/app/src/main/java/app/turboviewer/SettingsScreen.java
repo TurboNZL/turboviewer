@@ -103,6 +103,7 @@ final class SettingsScreen extends ScrollView {
         section("YouTube");
         toggle("Block ads and trackers", "Filter lists run inside the app; changing it reloads YouTube.", host.adsBlocked(), host::setAdsBlocked);
         toggle("TurboViewer's own Home (preview)", "Home shows YouTube's suggestions as the app's own list, in your theme. YouTube still loads behind it; tap a video to watch it there.", flag("ownHome", false), on -> host.setFlag("ownHome", on));
+        toggle("TurboViewer's Shorts controls", "Title, likes, comments and the position bar on a Short are drawn by TurboViewer in your theme. Switch it off for YouTube's own.", flag("ownShorts", true), on -> host.setFlag("ownShorts", on));
         toggle("Dock in your theme", "The bar at the bottom is drawn by your app style, like the rest of TurboViewer. Switch it off for plain buttons.", flag("webDock", true), on -> host.setFlag("webDock", on));
         toggle("Picture in picture", "Keep a video playing in a small window when you leave the app.", host.pipAuto(), host::setPipAuto);
         String[][] q = {{"auto", "Auto"}, {"hd2160", "4K"}, {"hd1440", "1440p"}, {"hd1080", "1080p"}, {"hd720", "720p"}, {"large", "480p"}, {"medium", "360p"}, {"small", "240p"}, {"tiny", "144p"}};

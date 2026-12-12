@@ -5,8 +5,8 @@ import { RANGES, computeStats, timeSeries, type Stats, type TopRow } from '../co
 import { computeInsights } from '../core/insights.ts';
 import { DEFAULT_FILTER, activeCount, filterRange, filterWatches, type Filter } from '../core/filter.ts';
 import { RECIPE_URL, validateRecipe } from '../core/recipe.ts';
-import { buildParity, type FileShape } from '../core/parity.ts';
-import { dropTakeoutTwins, parseTakeout, takeoutShape } from '../core/takeout.ts';
+import { dropTakeoutTwins, parseTakeout } from '../core/takeout.ts';
+import { createFeedback } from './feedback.ts';
 import { makeBackup, mergeImports, mergeWatches, parseBackup, seal, unseal, type Sealed } from '../core/backup.ts';
 import { buildReport, sendReport, type AppFacts } from '../core/diagnostics.ts';
 import { SYNC_PATH, makeCode, normalizeAddress, normalizeCode, pairingLink } from '../core/sync.ts';
@@ -29,14 +29,29 @@ const SUBTABS: Partial<Record<Screen, Tab[]>> = { stats: ['overview', 'top', 'ac
 const lastTab: Partial<Record<Screen, Tab>> = { stats: 'overview', settings: 'app' };
 /** The extension's page shows the engine's app shell (side bar or tab bar); the Android app has its own dock. */
 const inExtension = () => !(globalThis as unknown as { TVNative?: unknown }).TVNative;
+/** The engine's feedback toolbar (modules/feedback-toolbar), with the diagnostics token and repository. No capture: notes and marks only. */
+const feedback = createFeedback({
+  app: 'turboviewer',
+  settings: () => ({ enabled: !!(state.diag.on && state.diag.toolbar && state.diag.token.trim()), repo: state.diag.repo, token: state.diag.token }),
+  page: () => state.tab,
+  context: () => ({ tab: state.tab, width: String(innerWidth), app: nativeApp() ? 'android' : 'extension', appearance: JSON.stringify(themes.appearance?.() ?? {}).slice(0, 300) }),
+  storageKey: 'turboviewer.feedbackDraft',
+});
+/** Shown inside youtube.com (takeover.ts): YouTube's pages then open in the same tab, as on YouTube. */
+const framed = (() => { try { return window.top !== window; } catch { return true; } })();
+function openYoutube(path: string): void {
+  const url = `https://www.youtube.com${path}`;
+  if (framed) { try { window.top!.location.href = url; return; } catch { /* the browser refused: a new tab */ } }
+  window.open(url, '_blank', 'noopener');
+}
 
-interface DiagSettings { on: boolean; repo: string; token: string; history: boolean }
+interface DiagSettings { on: boolean; repo: string; token: string; history: boolean; toolbar?: boolean }
 const DEFAULT_DIAG: DiagSettings = { on: false, repo: 'TurboNZL/turbofeedback', token: '', history: false };
 const urlTab = new URLSearchParams(location.search).get('tab');
 const state = {
   feed: null as null | { cards: FeedCard[]; more: boolean; at: number },
   feedState: '' as '' | 'loading' | 'empty' | 'failed' | 'permission', feedMsg: '',
-  tab: (TABS.some(([id]) => id === urlTab) || urlTab === 'home' || urlTab === 'you' ? urlTab : 'overview') as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], shapes: [] as FileShape[], update: null as UpdateState | null, autoUpdate: true, helper: undefined as HelperInfo | null | undefined, safety: undefined as SafetyCopy | null | undefined, safetyOn: true, persisted: undefined as boolean | undefined, copied: false, updateProblem: '', folder: '', updateMsg: '', updateBusy: false, thumbs: true, channelPics: false, diag: DEFAULT_DIAG as DiagSettings, diagShow: false, diagMsg: '', look: normalizeLook(null) as Look, sync: { address: '', code: '', busy: false, msg: '', addrIn: '', codeIn: '', phones: [] as Phone[], finding: false, searched: false, qr: null as null | { link: string; stop: () => void } }, device: 'This browser', account: '', importAccount: '',
+  tab: (TABS.some(([id]) => id === urlTab) || urlTab === 'home' || urlTab === 'you' ? urlTab : 'overview') as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], update: null as UpdateState | null, autoUpdate: true, helper: undefined as HelperInfo | null | undefined, safety: undefined as SafetyCopy | null | undefined, safetyOn: true, persisted: undefined as boolean | undefined, copied: false, updateProblem: '', folder: '', updateMsg: '', updateBusy: false, thumbs: true, channelPics: false, diag: DEFAULT_DIAG as DiagSettings, diagShow: false, diagMsg: '', look: normalizeLook(null) as Look, sync: { address: '', code: '', busy: false, msg: '', addrIn: '', codeIn: '', phones: [] as Phone[], finding: false, searched: false, qr: null as null | { link: string; stop: () => void } }, device: 'This browser', account: '', importAccount: '',
   top: { kind: 'channels' as 'channels' | 'videos', by: 'plays' as 'plays' | 'ms' }, metric: 'auto' as 'auto' | 'plays' | 'ms', historyLimit: 100, notice: null as { kind: 'ok' | 'bad'; text: string } | null,
 };
 
@@ -65,7 +80,6 @@ async function load(): Promise<void> {
   state.all = dropTakeoutTwins(await allWatches());
   await heal();
   state.imports = await getMeta<ImportInfo[]>('imports', []);
-  state.shapes = await getMeta<FileShape[]>('fileShapes', []);
   void helperInfo().then((h) => { state.helper = h; if (state.tab === 'app') render(); });
   state.safetyOn = await getMeta('safetyCopy', true);
   void refreshSafety();
@@ -183,16 +197,23 @@ function youView(now: number): string {
  * lift, Spotify's and YouTube Music's flat tiles): `.card.bt-tile` is the tile, `.bt-cover` the picture, `.bt-cap` / `.bt-cap-t` the caption. A Short gets a portrait cover.
  */
 function feedCardHtml(c: FeedCard, cls = ''): string {
-  const src = c.thumb || (c.kind === 'video' || c.kind === 'live' ? thumbUrl(c.id) : '');
+  // a Short with no picture in the data: YouTube's own vertical frame of it (same image host as every other thumbnail)
+  const src = c.thumb || (c.kind === 'video' || c.kind === 'live' ? thumbUrl(c.id) : c.kind === 'short' ? `https://i.ytimg.com/vi/${encodeURIComponent(c.id)}/oardefault.jpg` : '');
   const pic = state.thumbs && src ? `<img class="feed-pic" loading="lazy" referrerpolicy="no-referrer" src="${esc(src)}" alt="">` : `<span class="feed-pic feed-nopic">${initial(c.channel || c.title)}</span>`;
   const badge = c.kind === 'live' ? '<span class="chip feed-len">live</span>' : c.kind === 'playlist' ? '<span class="chip feed-len">playlist</span>' : c.length ? `<span class="chip feed-len">${esc(c.length)}</span>` : '';
   const sub = (c.kind === 'short' ? [c.views] : [c.channel, c.views, c.age]).filter(Boolean).map(esc).join(' · ');
   return `<button class="card bt-tile feed-card${c.kind === 'short' ? ' feed-short' : ''}${cls}" data-yt="${esc(cardPath(c))}" data-key="${esc(c.id)}"><span class="bt-cover feed-cover">${pic}${badge}</span><span class="bt-cap feed-cap">${c.kind !== 'short' && state.channelPics && c.avatar ? `<img class="feed-av" loading="lazy" referrerpolicy="no-referrer" src="${esc(c.avatar)}" alt="">` : ''}<span class="feed-text"><span class="bt-cap-t feed-t">${esc(c.title || (c.kind === 'short' ? 'Short' : 'Untitled'))}</span>${sub ? `<span class="feed-s muted">${sub}</span>` : ''}</span></span></button>`;
 }
-/** The three lists of the Home page: the first four videos, the Shorts row, then the rest. */
+/** How many cards fit in one row of the Home grid (the grid's own rule: columns of at least 260 px with 14 px gaps). */
+function feedColumns(): number {
+  const w = document.getElementById('view')?.clientWidth || window.innerWidth;
+  return Math.max(1, Math.floor((w + 14) / (260 + 14)));
+}
+/** The three lists of the Home page: full rows of videos above the Shorts row (never one card alone on a row), the Shorts, then the rest. */
 function feedLists(cards: FeedCard[]): { top: FeedCard[]; shorts: FeedCard[]; rest: FeedCard[] } {
   const shorts = cards.filter((c) => c.kind === 'short'), videos = cards.filter((c) => c.kind !== 'short');
-  return { top: videos.slice(0, 4), shorts, rest: videos.slice(4) };
+  const cols = feedColumns(), n = cols === 1 ? 2 : cols >= 4 ? cols : cols * 2;
+  return { top: videos.slice(0, n), shorts, rest: videos.slice(n) };
 }
 // no page header: like TurboMusic, Home starts with the cards (tapping Home in the dock again loads new suggestions)
 const feedWaiting = () => `<div class="card tk-swap feed-wait"><p>Loading YouTube’s suggestions…</p>${inExtension() ? '' : '<p class="muted">If nothing appears, tap Home again.</p>'}</div>`;
@@ -232,7 +253,19 @@ function drawHome(view: HTMLElement): void {
   $('feedMoreRow').hidden = !f.more;
   const more = document.getElementById('feedMore') as HTMLButtonElement | null;
   if (more && f.more && more.dataset.busy !== String(f.cards.length)) { more.textContent = 'Load more'; more.disabled = false; }
+  // more suggestions load by themselves as the end of the list comes near (the button stays as a fallback)
+  if (more && feedObserver) { feedObserver.disconnect(); feedObserver.observe(more); }
 }
+const feedObserver = typeof IntersectionObserver === 'function' ? new IntersectionObserver((es) => {
+  const b = document.getElementById('feedMore') as HTMLButtonElement | null;
+  if (b && !b.disabled && !(b.parentElement as HTMLElement).hidden && es.some((e) => e.isIntersecting)) b.click();
+}, { rootMargin: '900px 0px' }) : null;
+let feedCols = 0;
+window.addEventListener('resize', () => {
+  if (state.tab !== 'home' || !state.feed) return;
+  const c = feedColumns();
+  if (c !== feedCols) { feedCols = c; render(); }
+});
 /** The list comes from YouTube's page: keep only well-formed cards, pictures only from YouTube's image hosts. */
 function cleanCards(list: unknown): FeedCard[] | null {
   if (!Array.isArray(list)) return null;
@@ -287,7 +320,7 @@ async function allowYoutube(): Promise<void> {
 }
 /** The extension's states of Home before there is a list. */
 function feedStateHtml(): string {
-  const open = '<a class="btn" href="https://www.youtube.com/" target="_blank" rel="noopener">Open YouTube</a>';
+  const open = `<a class="btn" href="https://www.youtube.com/?tv=off" target="${framed ? '_top' : '_blank'}" rel="noopener">YouTube’s own Home</a>`;
   switch (state.feedState) {
     case 'permission': return `<div class="card tk-swap feed-wait"><p>Home shows YouTube’s suggestions here, in your theme.</p><p class="muted">TurboViewer reads youtube.com’s Home page for that, as a tab would, signed in as you are there. It runs nothing from the page and sends nothing anywhere else.</p><p class="form"><button class="btn btn-accent" id="feedAllow">Allow</button>${open}</p></div>`;
     case 'empty': return `<div class="card tk-swap feed-wait"><p>YouTube sent no suggestions.</p><p class="muted">YouTube shows none when you are signed out or your watch history is off. If you are signed in at youtube.com, the browser may be keeping its sign-in away from extensions (Brave does this with some Shields settings).</p><p class="form"><button class="btn" id="feedRetry">Try again</button>${open}</p></div>`;
@@ -297,7 +330,7 @@ function feedStateHtml(): string {
 }
 /** A screen from the app shell (extension): its last in-page tab, Home's list, or YouTube's Shorts in a new tab. */
 function goScreen(s: Screen): void {
-  if (s === 'shorts') { window.open('https://www.youtube.com/shorts', '_blank', 'noopener'); return; }
+  if (s === 'shorts') { openYoutube('/shorts'); return; }
   const t: Tab = s === 'home' ? 'home' : s === 'you' ? 'you' : lastTab[s] ?? (s === 'settings' ? 'app' : 'overview');
   if (t === state.tab && t === 'home') { state.feed = null; void fetchHomeExt(); window.scrollTo({ top: 0, behavior: 'smooth' }); return; } // Home again: fresh suggestions
   state.tab = t; state.notice = null;
@@ -394,12 +427,12 @@ const swatches = (name: string, label: string, list: string[], cur: string) => `
 
 /** YouTube's own page: the app's theme on it, and the caption style. Both the app and the extension put these on YouTube. */
 function youtubeLook(): string {
-  const lk = state.look, c = lk.captions, pct = Math.round(((c.size - CAPTION_SIZES.min) / (CAPTION_SIZES.max - CAPTION_SIZES.min)) * 100);
+  const lk = state.look, c = lk.captions;
   const sample = `<div class="cap-stage"><span id="capSample" style="color:${c.color};background:${rgba(c.bg, c.bgOpacity / 100)};text-shadow:${captionShadow(c.edge)};font-family:${captionFamily(c.font)};font-size:${Math.round(16 * c.size / 100)}px">This is how captions look</span></div>`;
   return `<h2>YouTube</h2><div class="card">${sw('lk-page', lk.page === 'app', 'Use this app’s look on YouTube', 'Recolours YouTube’s page, buttons and chips with the theme chosen under Appearance. Best effort: parts YouTube paints itself keep their colours.')}</div>
   <h2>Video quality</h2><div class="card">${choices('quality', 'Quality', QUALITIES, lk.quality)}<p class="muted">Asks YouTube’s player for this quality when a video starts (mobile YouTube hides its own quality menu). If a video does not offer it, the next lower one is used. Auto lets YouTube decide.</p></div>
   <h2>Captions</h2><div class="card">${sample}
-    <div class="form"><label class="lbl" for="lk-size">Size</label><input class="bt-range grow" type="range" id="lk-size" min="${CAPTION_SIZES.min}" max="${CAPTION_SIZES.max}" step="${CAPTION_SIZES.step}" value="${c.size}" style="--p:${pct}%" aria-valuetext="${c.size}%"><b id="lk-size-v">${c.size}%</b></div>
+    <div class="form" role="group" aria-label="Caption size"><span class="muted lbl">Size</span><button type="button" class="btn" data-capstep="-1" aria-label="Smaller captions"${c.size <= CAPTION_SIZES.min ? ' disabled' : ''}>−</button><b id="lk-size-v" aria-live="polite">${c.size}%</b><button type="button" class="btn" data-capstep="1" aria-label="Bigger captions"${c.size >= CAPTION_SIZES.max ? ' disabled' : ''}>+</button></div>
     ${choices('font', 'Font', CAPTION_FONTS, c.font)}
     ${choices('edge', 'Edge', [['none', 'None'], ['shadow', 'Shadow'], ['outline', 'Outline']], c.edge)}
     ${swatches('color', 'Text', CAPTION_TEXT_COLOURS, c.color)}
@@ -442,7 +475,7 @@ function diagInput() {
     unknownChannel: countUnknown(w),
     avatars: w.filter((x) => !!x.avatar).length, recipeVersion: appNative()?.recipeVersion?.(),
     appearance: appearanceFacts(),
-    parity: state.diag.history ? buildParity(w, state.shapes) : null,
+    parity: null, // the sanitised sample is gone (owner, round 12): the recipe-driven report replaces it
     accounts: listAccounts(w).filter((a) => a.name).length, imports: state.imports.length,
     settings: { thumbnails: state.thumbs, captionSize: l.captions.size, captionStyle: l.captions.edge !== 'none' || l.captions.font !== 'default' || l.captions.color !== DEFAULT_CAPTIONS.color, pageTheme: l.page, themeKnown: !!l.theme, themeDark: l.theme?.dark ?? true, autoUpdate: state.autoUpdate },
   };
@@ -452,9 +485,9 @@ function diagCard(): string {
   const d = state.diag;
   return `<h2>Diagnostics</h2><div class="card">${sw('diagOn', d.on, 'Let me send a diagnostics report', 'Off by default; nothing is ever sent by itself.')}
     ${d.on ? `<div class="form"><label for="diagRepo">Send to</label><input class="input" type="text" id="diagRepo" value="${esc(d.repo)}"><label for="diagToken">Token</label><input class="input" type="password" id="diagToken" value="${esc(d.token)}" placeholder="fine-grained token, Contents: read and write" autocomplete="off"></div>
-    ${sw('diagHistory', d.history, 'Include a sanitised sample of my watch history', 'Shapes and numbers only: how long a title is, whether a channel has an id, how recorded watches line up with imported ones. No title, channel, video id or date. Look at the preview first.')}
     <div class="form"><button class="btn" id="diagShow">${state.diagShow ? 'Hide the report' : 'Show exactly what would be sent'}</button><button class="btn btn-accent" id="diagSend"${d.token.trim() ? '' : ' disabled'}>Send now</button></div>
     ${appNative()?.setRecipe ? `<div class="form"><button class="btn" id="recipeUpdate">Update what the report measures</button><span class="muted">now v${appNative()?.recipeVersion?.() ?? 0}</span></div>` : ''}
+    ${sw('diagToolbar', !!d.toolbar, 'Feedback toolbar', 'Draw on this page and pin notes, then send them with the same token (the engine’s feedback toolbar). No screenshot is taken: only your notes and where you drew.')}
     ${state.diagMsg ? `<div class="notice" role="status">${esc(state.diagMsg)}</div>` : ''}
     ${state.diagShow ? `<pre class="muted" style="white-space:pre-wrap;overflow:auto">${esc(buildReport(diagInput()))}</pre>` : ''}
     <p class="muted">The report has counts, versions, startup timings, the shape of recent links, which parts of YouTube's page exist on each kind of page (and which still paint their own colours), and what happened when Shorts started (muted, refused, nudged). It never has a video, channel, search or account name. The token stays on this device.</p>` : ''}</div>`;
@@ -647,12 +680,13 @@ const filtersHtml = () => {
   <span class="muted star-note">${STAR} only TurboViewer can show this: it needs watch time it measured itself, or profiles you made.</span>`;
 };
 
-let lastView = '', lastTabs = '';
+let lastView = '', lastTabs = '', lastFbPage = '';
 function render(): void {
   // Keep the reader where they are: a background refresh (an update check, a new watch) used to rebuild the page and throw the scroll position away.
   const scrollY = window.scrollY, tabsEl = $('tabs'), tabsX = tabsEl.scrollLeft;
   // the in-page tabs of the screen that shows (Stats: Overview … History; Settings: This App, Data); Home and You have none
   const screen = screenOf(state.tab), subs = SUBTABS[screen] ?? [];
+  if (lastTab[screen] !== state.tab || lastFbPage !== state.tab) { lastFbPage = state.tab; try { feedback.pageChanged(); } catch { /* toolbar off */ } }
   lastTab[screen] = state.tab;
   const tabsHtml = subs.map((id) => `<button role="tab" class="tab" data-tab="${id}" aria-selected="${state.tab === id}">${id === 'app' && !nativeApp() ? 'This extension' : TABS.find(([t]) => t === id)?.[1] ?? id}</button>`).join('');
   if (tabsHtml !== lastTabs) { tabsEl.innerHTML = tabsHtml; lastTabs = tabsHtml; }
@@ -680,10 +714,22 @@ function render(): void {
   delete view.dataset.page;
   // the engine's picker keeps its own open state and selection: it is kept across renders instead of being re-created
   const keepPicker = state.tab === 'app' ? view.querySelector('turbo-themes-picker') : null;
-  view.innerHTML = html;
-  if (keepPicker) view.querySelector('turbo-themes-picker')?.replaceWith(keepPicker);
+  // Settings tabs: replace only the cards that changed, so a tap on a switch never rebuilds the page under the finger (owner, round 12: "always sends you back to the top")
+  if ((state.tab === 'app' || state.tab === 'data') && view.dataset.morph === state.tab) morph(view, html);
+  else view.innerHTML = html;
+  view.dataset.morph = state.tab;
+  if (keepPicker) { const p = view.querySelector('turbo-themes-picker'); if (p && p !== keepPicker) p.replaceWith(keepPicker); }
   if (state.tab === 'app' || state.tab === 'data') themeSelects();
   window.scrollTo(0, scrollY);
+  requestAnimationFrame(() => { if (Math.abs(window.scrollY - scrollY) > 2) window.scrollTo(0, scrollY); });
+}
+/** Swaps only the top-level children of `el` whose HTML changed (the engine picker inside an unchanged card is left alone). */
+function morph(el: HTMLElement, html: string): void {
+  const t = document.createElement('template'); t.innerHTML = html;
+  const next = [...t.content.childNodes], cur = [...el.childNodes];
+  const key = (n: ChildNode) => (n.nodeType === 1 ? (n as Element).outerHTML : n.textContent ?? '');
+  if (next.length !== cur.length) { el.replaceChildren(...next); return; }
+  next.forEach((n, i) => { if (key(n) !== key(cur[i])) cur[i].replaceWith(n); });
 }
 /** The extension's side bar and tab bar (the engine's .bt-side/.bt-nav and .bt-tabbar/.bt-tab): built once, then only the chosen entry moves. */
 function drawNav(screen: Screen): void {
@@ -746,7 +792,6 @@ const importTakeout = (files: FileList) => serial(async () => {
       const id = importIdFor(file.name, file.size);
       const json = JSON.parse(await file.text());
       const r = parseTakeout(json, undefined, id);
-      state.shapes = [...state.shapes, takeoutShape(json, r.skipped)].slice(-3); await setMeta('fileShapes', state.shapes);
       const have = new Set(state.all.map((w) => w.id)), m = mergeWatches(state.all, r.watches);
       await putWatches(m.merged.filter((w) => !have.has(w.id)));
       state.all = m.merged;
@@ -785,8 +830,8 @@ async function toggled(id: string, on: boolean): Promise<void> {
   else if (id === 'channelPics') { state.channelPics = on; await setMeta('channelPics', on); render(); }
   else if (id === 'thumbs') { state.thumbs = on; await setMeta('thumbs', on); }
   else if (id === 'safetyOn') { state.safetyOn = on; await setMeta('safetyCopy', on); }
-  else if (id === 'diagHistory') { state.diag.history = on; await setMeta('diag', state.diag); if (state.diagShow) render(); }
-  else if (id === 'diagOn') { state.diag.on = on; await setMeta('diag', state.diag); render(); }
+  else if (id === 'diagToolbar') { state.diag.toolbar = on; await setMeta('diag', state.diag); feedback.refresh(); }
+  else if (id === 'diagOn') { state.diag.on = on; await setMeta('diag', state.diag); render(); feedback.refresh(); }
   else if (id === 'pipOn') appNative()?.setPipAuto?.(on);
   else if (id === 'adsOn') appNative()?.setAdsBlocked?.(on);
   else if (id === 'lk-page') { state.look.page = on ? 'app' : 'off'; await saveLook(); }
@@ -814,6 +859,9 @@ function wire(): void {
   document.addEventListener('click', async (e) => {
     const sw = (e.target as HTMLElement).closest<HTMLElement>('[role=switch]');
     if (sw?.id) { const on = sw.getAttribute('aria-checked') !== 'true'; sw.setAttribute('aria-checked', String(on)); await toggled(sw.id, on); return; }
+    // caption size by buttons, not a slider: a slider changed size when a finger scrolled past it on the phone (owner, round 12)
+    const cs = (e.target as HTMLElement).closest<HTMLElement>('[data-capstep]');
+    if (cs) { const c = state.look.captions; await setCaption('size', String(Math.min(CAPTION_SIZES.max, Math.max(CAPTION_SIZES.min, c.size + Number(cs.dataset.capstep) * CAPTION_SIZES.step)))); render(); return; }
     const ch = (e.target as HTMLElement).closest<HTMLElement>('[data-choice]');
     if (ch) { await setCaption(ch.dataset.choice!, ch.dataset.v!); return; }
     const yl = (e.target as HTMLElement).closest<HTMLElement>('[data-yt]');
@@ -821,7 +869,7 @@ function wire(): void {
       e.preventDefault();
       const path = yl.dataset.yt!;
       if (appNative()?.openYoutube) appNative()!.openYoutube!(path);
-      else if (path.startsWith('/')) window.open(`https://www.youtube.com${path}`, '_blank', 'noopener');
+      else if (path.startsWith('/')) openYoutube(path);
       return;
     }
     // the app shell's entries (extension): a screen of this page, or YouTube's Shorts in a new tab
@@ -960,8 +1008,13 @@ function wire(): void {
 }
 
 (async () => {
+  // round 12: the extension has no page of its own any more; opened directly, it moves to youtube.com, where takeover.ts shows it (`direct=1` is for tests)
+  if (inExtension() && !framed && !new URLSearchParams(location.search).has('direct') && /^chrome-extension:$/.test(location.protocol)) {
+    location.replace(`https://www.youtube.com/feed/you?tvtab=${encodeURIComponent(state.tab)}`); return;
+  }
   if (inExtension()) document.body.classList.add('tv-ext');
-  await load(); wire();
+  if (framed) document.body.classList.add('tv-framed');
+  await load(); wire(); feedback.refresh();
   watchThemeTokens((t) => { void themeChanged(t); });
   // the app's dock (its own small page) wears the same engine look: hand it the appearance whenever it changes (a new UI style keeps the colours)
   if (nativeApp()) { const keep = () => { void setMeta('appearance', themes.appearance()); }; keep(); themes.onAppearance(keep); }
@@ -998,6 +1051,8 @@ function wire(): void {
   (window as unknown as { __tvPair?: (h: string, p: number, c: string) => void }).__tvPair = (h, p, c) => { void pairFromQr(h, p, c); };
   (window as unknown as { __tvChanged?: () => void }).__tvChanged = () => { void live(); };
   try { new BroadcastChannel('turboviewer').onmessage = () => { void live(); }; } catch { /* the page then refreshes when shown again */ }
+  // inside youtube.com the BroadcastChannel may be partitioned away from the background: it also says so by message
+  try { (globalThis as unknown as { chrome?: { runtime?: { onMessage?: { addListener: (f: (m: unknown) => void) => void } } } }).chrome?.runtime?.onMessage?.addListener((m) => { if ((m as { type?: string })?.type === 'changed') void live(); }); } catch { /* not an extension page */ }
   // the "watching now" banner has to go away by itself
   setInterval(() => { if (document.querySelector('.live') && state.tab !== 'data') void live(); }, 5000);
   document.addEventListener('visibilitychange', async () => { if (document.visibilityState === 'visible') { state.all = dropTakeoutTwins(await allWatches()); render(); } });

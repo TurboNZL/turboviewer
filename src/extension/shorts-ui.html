@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>TurboViewer Shorts</title>
+<link rel="stylesheet" href="shorts-ui.css">
+</head>
+<body>
+<main id="stage" class="tv-stage" aria-label="Short">
+  <div id="badge" class="tv-badge" aria-hidden="true"></div>
+  <div id="burst" class="tv-burst" aria-hidden="true"></div>
+  <div class="tv-scrim" aria-hidden="true"></div>
+  <section class="tv-info">
+    <button id="channel" class="tv-channel" type="button"><img id="avatar" alt="" hidden><span id="channelName"></span></button>
+    <p id="title" class="tv-title"></p>
+    <p id="views" class="tv-views"></p>
+  </section>
+  <nav id="actions" class="tv-actions" aria-label="Actions"></nav>
+  <div id="bar" class="tv-bar" role="slider" aria-label="Position" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0">
+    <div class="tv-track"><div id="fill" class="tv-fill"></div><div id="knob" class="tv-knob"></div></div>
+    <div id="time" class="tv-time" hidden></div>
+  </div>
+</main>
+<div id="sheetScrim" class="tv-sheet-scrim" hidden></div>
+<section id="sheet" class="tv-sheet bt-shell" aria-label="Comments" hidden>
+  <header id="sheetHead" class="tv-sheet-head"><span class="tv-grip" aria-hidden="true"></span><h2 id="sheetTitle">Comments</h2><button id="sheetClose" class="tv-icon-btn" type="button" aria-label="Close comments"></button></header>
+  <div id="list" class="tv-list"></div>
+</section>
+<script src="shorts-ui.js"></script>
+</body>
+</html>
