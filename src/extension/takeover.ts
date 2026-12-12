@@ -6,7 +6,7 @@
  */
 import { tabFor } from './takeover-paths.ts';
 
-type Rt = { runtime: { getURL: (p: string) => string; onMessage?: { addListener: (f: (m: unknown) => void) => void } } };
+type Rt = { runtime: { getURL: (p: string) => string; sendMessage?: (m: unknown) => unknown; onMessage?: { addListener: (f: (m: unknown) => void) => void } } };
 const api = ((globalThis as unknown as { browser?: Rt }).browser ?? (globalThis as unknown as { chrome: Rt }).chrome);
 
 function take(tab: string): void {
@@ -26,6 +26,18 @@ function take(tab: string): void {
   const note = d.createElement('div');
   note.setAttribute('style', 'position:fixed;left:16px;right:16px;bottom:16px;z-index:2;padding:12px 16px;border-radius:12px;background:#222;color:#eee;font:14px system-ui,sans-serif;display:none');
   let stage = 'not started';
+  // what this page and the frame saw, kept by the background for the next diagnostics report (round 13: the page stayed blank with no error)
+  const t0 = Date.now(), stages: string[] = []; let loads = 0, frameProbe: Record<string, unknown>[] = [];
+  const word = (v: string) => v.replace(/[^\w .>-]/g, ' ').slice(0, 60);
+  frame.addEventListener('load', () => { loads++; });
+  const report = (when: string) => {
+    try {
+      const r = frame.getBoundingClientRect(), cs = getComputedStyle(frame);
+      const own = { e: 'takeover', when, ms: Date.now() - t0, stage: word(stage), stages: word(stages.join(' > ')), loads, inPage: frame.isConnected, w: Math.round(r.width), h: Math.round(r.height), display: cs.display, visibility: cs.visibility, opacity: Number(cs.opacity), bodyKids: d.body ? d.body.children.length : -1, headKids: d.head ? d.head.children.length : -1, frames: d.querySelectorAll('iframe').length, iw: innerWidth, ih: innerHeight, path: location.pathname === '/' ? 'home' : 'you' };
+      Promise.resolve(api.runtime.sendMessage?.({ type: 'frame-probe', probe: [own, ...frameProbe].slice(0, 30) })).catch(() => { /* background asleep: the next one */ });
+    } catch { /* never break the page for a measurement */ }
+  };
+  setTimeout(() => report('6s'), 6_000); setTimeout(() => report('20s'), 20_000);
   const show = () => {
     note.textContent = '';
     const p = d.createElement('div'); p.textContent = `TurboViewer's page did not finish loading here (${stage}). `;
@@ -34,8 +46,10 @@ function take(tab: string): void {
   };
   window.addEventListener('message', (e) => {
     if (e.source !== frame.contentWindow) return;
+    const pr = (e.data as { tvProbe?: unknown } | null)?.tvProbe;
+    if (Array.isArray(pr)) { frameProbe = pr.filter((x) => x && typeof x === 'object').slice(0, 24) as Record<string, unknown>[]; return; }
     const m = (e.data as { tv?: unknown } | null)?.tv; if (typeof m !== 'string') return;
-    stage = m.slice(0, 200);
+    stage = m.slice(0, 200); stages.push(word(m).slice(0, 20));
     if (stage === 'loaded') note.style.display = 'none'; else if (stage.startsWith('error')) show();
   });
   setTimeout(() => { if (stage !== 'loaded') show(); }, 12_000);

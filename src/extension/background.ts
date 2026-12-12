@@ -36,6 +36,16 @@ api.runtime.onMessage.addListener((m, _sender, send) => {
     serveDb(d.op, Array.isArray(d.args) ? d.args : []).then((value) => { if (d.op !== 'allWatches' && d.op !== 'getMeta') changed(); send({ ok: true, value }); }, (e) => send({ ok: false, error: String(e) }));
     return true;
   }
+  // the layout of the page shown inside youtube.com (takeover.ts), for the next diagnostics report: flat records of numbers and short words only
+  if ((m as { type?: string })?.type === 'frame-probe') {
+    const sender = _sender as { url?: string };
+    if (!sender?.url?.startsWith('https://www.youtube.com/')) { send({ ok: false }); return false; }
+    const raw = (m as { probe?: unknown }).probe;
+    const probe = (Array.isArray(raw) ? raw : []).slice(0, 30).filter((x) => x && typeof x === 'object').map((x) => Object.fromEntries(Object.entries(x as Record<string, unknown>).slice(0, 24)
+      .filter(([k, v]) => /^[a-z][a-z0-9-]{0,40}$/i.test(k) && (typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && /^[\w .>-]{0,60}$/.test(v))))));
+    void setMeta('frameProbe', { at: Date.now(), version: (api.runtime as unknown as { getManifest: () => { version: string } }).getManifest().version, probe });
+    send({ ok: true }); return false;
+  }
   if (msg?.type === 'mirror-soon') { soon(); return false; }
   if (msg?.type === 'look') { getMeta('look', null).then((l) => send(l)); return true; }
   if (msg?.type === 'open-stats') { void openStats(); return false; }

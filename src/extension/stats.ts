@@ -1036,6 +1036,23 @@ function wire(): void {
   // tell the youtube.com page that holds this frame how far it got (takeover.ts shows a way out when it hears nothing)
   const tell = (stage: string) => { if (framed) try { window.parent.postMessage({ tv: stage }, 'https://www.youtube.com'); } catch { /* ignore */ } };
   tell('started');
+  // the page inside youtube.com drew nothing visible on the owner's laptop with no error (round 13): measure its layout (sizes, display,
+  // visibility, opacity, child counts; never text) and hand it to takeover.ts, which stores it through the background for the next report.
+  // Sent at start (before anything is awaited) and after loading, so even a page that hangs leaves a trace.
+  const sendProbe = (when: string) => {
+    if (!framed) return;
+    try {
+      const one = (sel: string): Record<string, unknown> => {
+        const el = document.querySelector<HTMLElement>(sel); if (!el) return { e: 'frame-layout', when, el: sel.replace(/[^\w.-]/g, ''), found: false };
+        const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
+        return { e: 'frame-layout', when, el: sel.replace(/[^\w.-]/g, ''), found: true, w: Math.round(r.width), h: Math.round(r.height), x: Math.round(r.left), y: Math.round(r.top), display: cs.display, visibility: cs.visibility, opacity: Number(cs.opacity), kids: el.children.length, textLen: (el.textContent || '').length, overflow: cs.overflow, position: cs.position };
+      };
+      const probe = [{ e: 'frame-window', when, iw: innerWidth, ih: innerHeight, tab: state.tab, feedState: String(state.feedState || 'none'), bodyClasses: document.body.className.replace(/[^\w .-]/g, '').slice(0, 60), loadError: !!loadError, ready: document.readyState },
+        ...['html', 'body', '.tv-frame', '.tv-sidewrap', '.tv-pane', 'header.top', 'main', '#view', '#feedBody', '.tv-tabbar'].map(one)];
+      window.parent.postMessage({ tvProbe: probe }, 'https://www.youtube.com');
+    } catch { /* never break the page for a measurement */ }
+  };
+  sendProbe('start');
   window.addEventListener('error', (e) => tell(`error: ${String(e.message).slice(0, 160)}`));
   window.addEventListener('unhandledrejection', (e) => tell(`error: ${String((e as PromiseRejectionEvent).reason).slice(0, 160)}`));
   if (inExtension()) document.body.classList.add('tv-ext');
@@ -1053,18 +1070,8 @@ function wire(): void {
   try { await load(); } catch (e) { loadError = `The history could not be loaded: ${e instanceof Error ? e.message : String(e)}`; }
   feedback.refresh();
   tell(loadError ? `error: ${loadError.slice(0, 160)}` : 'loaded');
-  // the page inside youtube.com drew nothing visible on the owner's laptop with no error (round 13): measure its layout (sizes, display,
-  // visibility, opacity, child counts; never text) and keep it, so the next report from the own tab says what is there
-  if (framed) setTimeout(() => {
-    const one = (sel: string): Record<string, unknown> => {
-      const el = document.querySelector<HTMLElement>(sel); if (!el) return { e: 'frame-layout', el: sel.replace(/[^\w.-]/g, ''), found: false };
-      const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
-      return { e: 'frame-layout', el: sel.replace(/[^\w.-]/g, ''), found: true, w: Math.round(r.width), h: Math.round(r.height), x: Math.round(r.left), y: Math.round(r.top), display: cs.display, visibility: cs.visibility, opacity: Number(cs.opacity), kids: el.children.length, textLen: (el.textContent || '').length, overflow: cs.overflow, position: cs.position };
-    };
-    const probe = [{ e: 'frame-window', iw: innerWidth, ih: innerHeight, tab: state.tab, feedState: String(state.feedState || 'none'), bodyClasses: document.body.className.replace(/[^\w .-]/g, '').slice(0, 60), loadError: !!loadError },
-      ...['html', 'body', '.tv-frame', '.tv-sidewrap', '.tv-pane', 'header.top', 'main', '#view', '#feedBody', '.tv-tabbar'].map(one)];
-    void setMeta('frameProbe', { at: Date.now(), version: currentVersion(), probe });
-  }, 4000);
+  // measured again once loaded (2026.12.27 stored this only here and the owner's report had none, so it now goes to the parent too)
+  if (framed) setTimeout(() => sendProbe('after-load'), 4000);
   watchThemeTokens((t) => { void themeChanged(t); });
   // the app's dock (its own small page) wears the same engine look: hand it the appearance whenever it changes (a new UI style keeps the colours)
   if (nativeApp()) { const keep = () => { void setMeta('appearance', themes.appearance()); }; keep(); themes.onAppearance(keep); }
