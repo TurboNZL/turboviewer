@@ -3,16 +3,16 @@
 The long-lived "why and what": goals, who it is for, rules the app must keep, architecture, roadmap with done-criteria. `CLAUDE.md` is the running log; this file changes rarely.
 
 ## Privacy
-TurboViewer has no server, no account, no analytics and no tracking. Everything stays in the browser: watches, backups and settings. The only network traffic is the web page the user is already on, plus (only if the user turns it on) thumbnails from YouTube's image server. This repository is public and must never contain details of any person who uses the app, including the owner's account details, watch history or Takeout files (see `CLAUDE.md`).
+TurboViewer has no server, no account, no analytics and no tracking. Everything stays on the device: watches, backups and settings. The only network traffic is the web page the user is already on, plus: the update check (one anonymous GET of this project's GitHub releases, switchable off); and, only if the user turns each on, thumbnails and channel pictures from YouTube's image servers, the diagnostics report (sent to the owner's own private repository with their token) and the fetch of the diagnostics recipe (a public file in this repository). LAN sync talks only to the user's other device on the same network. A copy of the history may also be kept in a file outside the browser by the helper (`~/.local/share/turboviewer/history`, readable only by the user). This repository is public and must never contain details of any person who uses the app, including the owner's account details, watch history or Takeout files (see `CLAUDE.md`).
 
 ## Goal and user
 One person who wants their YouTube history and stats **on their own device**, seen clearly (stats.fm / TurboMusic style, with interesting insights), preserved and backed up, so that Google's copy matters less and leaving the platform one day means only wiping the Google account. They keep a Google account and keep watching on youtube.com; the app does not replace the site and does not block ads (uBlock Origin or Brave Shields do that).
 
 ## Feature inventory
-Recording of real watch time by a content script; stats (top channels and videos, calendar, heatmaps, streaks, sessions, on this day, ranges and filters); insights; Takeout JSON import; encrypted or plain backup, merge-on-restore; per-device names.
+Recording of real watch time by a content script; stats (top channels and videos, calendar, heatmaps, streaks, sessions, on this day, ranges and filters); insights; Takeout JSON import with every file listed and assignable to a profile; encrypted or plain backup, merge-on-restore, a safety copy outside the browser; LAN sync (typed, discovered, or by QR); per-device names; Android app with ad blocking, PiP, caption/quality/theme control for YouTube; opt-in diagnostics.
 
 ## Rules that must not be broken
-1. **Nothing leaves the browser.** No analytics, no remote fonts, no CDN scripts, no network permissions in the manifest. Thumbnails (loaded from YouTube) are an opt-in setting, off by default.
+1. **Nothing leaves the device unasked.** No analytics, no remote fonts, no CDN scripts. The only requests are the ones listed under Privacy above, each opt-in or switchable off. Thumbnails and channel pictures (loaded from YouTube) are opt-in settings, off by default. A diagnostics report never contains a title, channel, id, search, account or date.
 2. **The history is an append-only log of watches with stable ids**, merged by union. Never store derived numbers as truth; everything on the stats page is computed from the log.
 3. **Never present an estimate as a measurement.** Takeout watches have no duration (`exact: false`); time-based stats and insights use only exact watches and say so.
 4. **Ads and paused time are not watch time.**
@@ -24,16 +24,22 @@ Recording of real watch time by a content script; stats (top channels and videos
 See `docs/development/ARCHITECTURE.md`.
 
 ## Roadmap (with done-criteria)
-1. **First real run on youtube.com.** Done when, on real YouTube in Chrome/Brave, a watched video appears in History with the right title, channel, watched time (excluding an ad and a pause), and Shorts are tagged. Likely fixes: selectors in `content.ts` `readMeta`, ad detection.
-2. **Firefox and Firefox for Android.** Done when the same build loads and records in Firefox (desktop and Android), including the background script (`scripts` vs `service_worker`).
-3. **Device sync.** Done when two devices on one network, paired by a code or QR with no server, converge to the same history (WebRTC data channel, union merge), and the encrypted backup stays the fallback. Test on a real LAN: browsers hide local addresses behind mDNS names, which some networks block.
-4. **Android wrapper** (only if Firefox Android is not good enough): TurboBox's WebView and `AdBlock`/`FilterEngine`, the same content script, the stats page inside the app.
-5. **More Takeout**: subscriptions.csv (subscribed but never watched), search history, comments and likes as extra insights; video metadata (length, category) fetched only on request.
-6. **A store listing** (Chrome Web Store, Firefox Add-ons) so updates are automatic.
+Status at 2026-12-12 (see CLAUDE.md "START HERE" for the live list). Done = built and tested in the sandbox; **nothing marked done has been confirmed on real YouTube or a real phone except what the owner reported working.**
+1. **First real run on youtube.com.** Done when a watched video appears in History with the right title, channel, watched time and Shorts are tagged. The recorder reads YouTube's player data (`meta.js`); the owner has run the Android app and sent reports (the recorder works; selectors for channel pictures do not).
+2. **Firefox and Firefox for Android.** Not verified.
+3. **Device sync.** Built (typed address + code, UDP discovery and a QR shown on the computer, all sealed with the code); not tested on a real network. Encrypted backup file is the fallback.
+4. **Android app.** Built and in use by the owner: WebView + ad blocking + recorder + stats. Dock: Home, Shorts, You, Stats, Settings. In progress: PiP and Shorts behaviour, native settings.
+5. **Own client UI** (round 8 direction): our local web UI in the engine style, YouTube behind it for auth, playback and data; see `docs/native-plan.md`. Waiting for the owner's shape reports.
+6. **More Takeout**: subscriptions.csv, search history, comments and likes as extra insights. Not started.
+7. **A store listing** (Chrome Web Store, Firefox Add-ons) so updates are automatic. Not started.
+8. **Twitch** as a second platform: `docs/twitch-plan.md`, decisions pending.
 
 ## Glossary
 - **Watch**: one continuous stay on one video, from start to leaving, ending, or switching video.
 - **Exact / estimated watch**: measured by the extension / imported from Takeout (time unknown).
 - **Completion**: how much of the video was reached (exact watches with a known length only).
 - **Session**: watches with less than 30 minutes of nothing playing between them.
+- **Profile** (stored as `Watch.account`): a label the user chooses for the Google account a watch or imported file belongs to; never read from Google.
+- **Safety copy**: the history also written to a file outside the browser by the helper.
+- **Recipe**: the data file that says what the diagnostics report measures (`diagnostics/recipe.json`).
 - **Insight**: a sentence-sized finding with a headline number, shown only when there is enough data.

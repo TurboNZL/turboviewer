@@ -1,6 +1,6 @@
 # Plan: a more native app, with YouTube's page inside it
 
-Asked for in round 5: the Android app should feel like native code with the web view peeking through, not a web wrapper with styling. Not started; this is where the next session begins. Keeping Shorts loaded between tabs depends on it (see the last section).
+**Status (2026-12-12): superseded in part.** Round 5 asked for the app to feel native. In round 8 the owner clarified the goal: not native Android code, but our own client UI as local web code styled by the engine, with YouTube behind it (see "Round 8 direction" at the end, which is the live plan). Done from the list below: a native Settings screen (`SettingsScreen.java`, the owner likes it), the dock split (Home, Shorts, You, Stats, Settings) and a You screen. Everything else below is still open. Keeping Shorts loaded between tabs still depends on the client work.
 
 ## What is native today
 - `MainActivity` owns the dock (bottom bar), the system bar colours (`applyDockTheme`) and picture in picture.

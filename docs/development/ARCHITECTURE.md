@@ -1,35 +1,67 @@
 # Architecture
 
+TurboViewer has three deliverables from one TypeScript codebase: a **browser extension** (desktop), an **Android app** (a Java shell around two WebViews, the phone's client) and a small **updater helper** (Python, desktop). Everything the person watches is stored locally; there is no server.
+
 ```
-src/core/          pure TypeScript, no DOM, tested (test/core.test.ts)
-  model.ts         Watch (one watch of one video), completion(), formatting helpers
-  tracker.ts       PlayTracker: player events -> Watch records (fake clock in tests)
-  stats.ts         computeStats(), select(), ranges, timeSeries()
-  filter.ts        Filter (range, min length, kind, source, time of day, weekdays, text)
-  insights.ts      computeInsights(): each insight guards its own data requirement
-  takeout.ts       parseTakeout() for watch-history.json, dropTakeoutTwins()
-  backup.ts        makeBackup / parseBackup / mergeWatches (idempotent by id), seal / unseal (AES-GCM)
-src/extension/     the browser parts
-  content.ts       runs on youtube.com: DOM + media events -> PlayTracker -> message to background
-  background.ts    stores watches (IndexedDB), opens the stats page from the toolbar button
-  db.ts            the extension's IndexedDB (watches, meta)
-  stats.ts/html/css, charts.ts   the stats page (plain DOM, SVG charts, no framework)
-extension/         manifest.json + generated icons (scripts/gen-icons.mjs from branding/logo.json)
-scripts/build.mjs  esbuild -> dist/extension (+ zip)
-test/              unit tests, e2e.mjs (real Chromium + the built extension), fixtures/synth.mjs (synthetic history)
+src/core/            pure TypeScript, no DOM, unit tested (vitest, test/*.test.ts)
+  model.ts           Watch (one watch of one video; optional importId, account, avatar), completion(), safeAvatar(), formatting
+  tracker.ts         PlayTracker: player events -> Watch records (fake clock in tests)
+  stats.ts           computeStats(): tops, streaks, sessions, calendar... (unknown channels excluded from channel lists)
+  filter.ts          Filter (range, min length, kind, source, time of day, weekdays, profile, text)
+  insights.ts        computeInsights(): each insight guards its own data requirement
+  takeout.ts         parseTakeout(), dropTakeoutTwins(), takeoutShape()/urlShape() (diagnostics: file shape, no values)
+  backup.ts          makeBackup / parseBackup / mergeWatches (idempotent by id), seal / unseal (AES-GCM, also the sync payload)
+  imports.ts         imported files as groups: recorded, each file, "earlier imports" (LEGACY_ID); hide / remove / profile
+  accounts.ts        profiles ("account" in the data): user labels on Watch.account, never read from Google
+  heal.ts            healChannels(): fills Unknown channel / missing channel ids / imported-Shorts kind from other watches
+  parity.ts          sanitised "how is history tracked" report section (shapes + recorded-vs-imported twins)
+  recipe.ts          the diagnostics recipe: validation, safe printing of results (ENUM_OK, wordKey)
+  diagnostics.ts     the opt-in report (markdown) and its upload to TurboNZL/turbofeedback
+  look.ts            Look = captions + page theme + video quality; pageCss() (YouTube recoloured with the engine theme)
+  sync.ts            LAN sync codes, addresses and the turboviewer://sync pairing link
+  update.ts, zip.ts  release checks and unzip for the extension's updater
+src/extension/       the parts that touch the DOM or the browser
+  content.ts         youtube.com recorder (extension): DOM + media events -> PlayTracker -> background
+  content-android.ts the same recorder injected by the app (posts to TVBridge), plus look, Shorts, diagnostics hooks
+  active-video.ts    THE video on screen (Shorts keep neighbours loaded as extra <video>s: never use querySelector('video'))
+  shorts.ts          Android: Shorts autoplay/unmute/nudge fixes + events
+  page-look.ts       applies the Look to YouTube's page (colours, caption size by scaling inline px, video quality via the player API)
+  background.ts      MV3 service worker: stores watches, opens the stats tab, update alarms, the safety-copy mirror
+  db.ts              IndexedDB in the extension; switches to TVNative (SQLite) inside the Android app
+  updater.ts         update checks, the helper (native messaging: update, safety copy, phone discovery, QR listener)
+  stats.ts/html/css  the stats + settings page: plain DOM strings, one render(), tabs Overview..This App, plus the app's You screen
+  appearance.ts      starts the engine's themes (turbothemes), reads the theme tokens
+  charts.ts, qr.ts   SVG charts; QR code SVG (qrcode-generator)
+extension/           manifest.json, meta.js (MAIN world: sees the JSON YouTube receives), native.js (Android page script: dock, PiP,
+                     recipe engine, flip detector), rules.json (turboviewer.com redirect), icons (generated), native/ (helper + install.sh)
+android/             Java app (plain Views, minSdk 26): MainActivity (dock, two WebViews, PiP, bridges), SettingsScreen (native settings),
+                     NativeStore (SQLite), LanSync/LanClient (LAN sync), AdBlock/FilterEngine (from TurboBox), AppUpdater, Policy (pure rules)
+diagnostics/         recipe.json: what the diagnostics report measures; fetched on demand, never code
+scripts/             build.mjs (esbuild -> dist/), gen-icons.mjs, sandbox-install.sh, android-check.sh
+test/                vitest unit tests, e2e.mjs (built extension in real Chromium + the real helper), e2e-android.mjs (app web half, bridges faked),
+                     helper_test.py, fixtures/synth.mjs (the only source of test data: synthetic)
+docs/                this file, guides/ (user guides), native-plan.md (the client plan), twitch-plan.md
 ```
 
-## Decisions
-- **Local-first, no server.** Storage is the extension's IndexedDB. The history is an append-only log of watches with stable ids, so merging
-  two devices (a backup file now, a direct sync later) is a union.
-- **Exact vs estimated watches.** The extension measures (`exact: true`). Takeout does not know durations (`exact: false`, `ms: 0`). Time-based
-  stats only use exact watches; count-based stats use both. The UI says so wherever it matters.
-- **Ads are not watching.** The player reports an ad through the `.ad-showing` class; the tracker stops its clock while one shows.
-- **Reconcile, do not trust events.** The content script re-reads the `<video>` state every second; events alone miss a video already playing
-  when the script attached (found by the e2e test).
+## The Android app: how the pieces talk
+- **Two WebViews on purpose.** `yt` loads m.youtube.com with the page scripts injected at document start (adblock.js, meta.js, native.js, content-android.js) and gets `TVBridge` (it can add a watch, report its path, playback, probes, events; it cannot read history). `stats` loads the bundled page from assets (`https://appassets.androidplatform.net`) and gets `TVNative` (SQLite store, file chooser, save dialog, updater, sync, recipe, openYoutube). They share nothing.
+- **Screens.** Dock: Home, Shorts (YouTube view), You, Stats (the web page on a tab), Settings (`SettingsScreen.java`, native; its two buttons open the web page on Data or This App). `appScreen` in MainActivity says which tab lights up; the page is steered with `window.__tvTab(...)`.
+- **One look.** The stats page reads the engine's theme tokens, stores them in `look.theme` (meta), the app colours the dock and system bars from it and pushes it to YouTube's page (`pushLook`), where `page-look.ts` applies it.
+- **History** lives in `NativeStore` (SQLite). The page calls `window.__tvChanged()` / `__tvReload()` when it changes.
+
+## The extension and the helper
+- IndexedDB `turboviewer` (watches, meta). The service worker writes watches; the stats page reads, imports and merges. `BroadcastChannel('turboviewer')` tells open pages.
+- The helper (`extension/native/turboviewer-updater.py`, native messaging host `com.turbonzl.turboviewer`, stdlib only, versioned `HELPER_VERSION`) does what a browser cannot: update the unpacked extension, keep the **safety copy** of the history (`~/.local/share/turboviewer/history`), find phones by UDP and listen for a phone that scanned the QR. It never takes a URL or path from the browser. Tested in `test/helper_test.py` and, over real native messaging, in `test/e2e.mjs`.
+
+## Decisions that keep paying off
+- **Local-first, no server.** The history is an append-only log of watches with stable ids, so merging devices is a union; healing only fills empty fields.
+- **Exact vs estimated watches.** The recorder measures (`exact: true`); Takeout has no durations (`exact: false`, `ms: 0`). Time stats use exact watches only; counts use both. Takeout cannot say which entries were Shorts.
+- **Ads are not watching.** The tracker stops its clock while `.ad-showing`.
+- **Reconcile, do not trust events.** The recorder re-reads the active `<video>` every second.
+- **Titles and channels come from YouTube's player data** (`meta.js` hooks `JSON.parse` / `Response.json`), not from the DOM.
+- **Diagnostics never carry page text.** Counts, tag/attribute names, host names, layout numbers and key names only; strings in a data shape pass only if they are YouTube enum words (`ENUM_OK`).
+- **No third-party requests by default.** Opt-ins: thumbnails and channel pictures (images from YouTube's hosts), diagnostics upload and the recipe fetch (GitHub). The update check (GitHub) can be switched off.
 - **`instanceof` does not work across a content script's isolated world.** Use `tagName`.
-- **No third-party requests.** The CSP allows images only from `'self'`, `data:` and `i.ytimg.com`; thumbnails stay off unless the user opts in.
 
 ## Not built yet
-Device-to-device sync (planned: WebRTC data channel paired by a code or QR, no signalling server; the encrypted backup is the always-works
-fallback), an Android wrapper (TurboBox's WebView + AdBlock engine is the model), Firefox verification, a store listing.
+The own-UI YouTube client (docs/native-plan.md), Twitch (docs/twitch-plan.md), Shorts that stay loaded between tabs, Firefox verification, a store listing.

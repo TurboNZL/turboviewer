@@ -22,7 +22,7 @@ Takeout only says *when a video was opened*, so imported watches count as watche
 computer, is safe. Moving to a new browser is: export, install, restore.
 
 ## Privacy notes
-- The extension has no network permissions and sends nothing anywhere. Everything is stored in the browser's own database for the extension.
-- Thumbnails are off by default: showing them loads each picture from YouTube's image server, which tells Google what you are looking at. You can turn them on under **This App → Settings**.
-- Clearing the browser's data for the extension deletes your history: export a backup first.
+- Everything is stored in the browser's own database for the extension. The only requests it makes by itself are the update check (switchable off) and, if you turn them on, thumbnails, channel pictures and diagnostics.
+- Thumbnails are off by default: showing them loads each picture from YouTube's image server, which tells Google what you are looking at. You can turn them on under **This App → Settings** (channel pictures work the same way).
+- Clearing the browser's data for the extension, or removing the extension, deletes your history: export a backup first, or install the helper (README) so a copy is also kept in `~/.local/share/turboviewer/history`. Signing out of Google or the browser does not touch it.
 - YouTube's own history (the one at myactivity.google.com) is separate. TurboViewer neither changes nor reads it.
