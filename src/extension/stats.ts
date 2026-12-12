@@ -51,7 +51,7 @@ const urlTab = new URLSearchParams(location.search).get('tab');
 const state = {
   feed: null as null | { cards: FeedCard[]; more: boolean; at: number },
   feedState: '' as '' | 'loading' | 'empty' | 'failed' | 'permission', feedMsg: '',
-  tab: (TABS.some(([id]) => id === urlTab) || urlTab === 'home' || urlTab === 'you' ? urlTab : 'overview') as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], update: null as UpdateState | null, autoUpdate: true, helper: undefined as HelperInfo | null | undefined, safety: undefined as SafetyCopy | null | undefined, safetyOn: true, persisted: undefined as boolean | undefined, copied: false, updateProblem: '', folder: '', updateMsg: '', updateBusy: false, thumbs: true, channelPics: false, diag: DEFAULT_DIAG as DiagSettings, diagShow: false, diagMsg: '', look: normalizeLook(null) as Look, sync: { address: '', code: '', busy: false, msg: '', addrIn: '', codeIn: '', phones: [] as Phone[], finding: false, searched: false, qr: null as null | { link: string; stop: () => void } }, device: 'This browser', account: '', importAccount: '',
+  tab: (TABS.some(([id]) => id === urlTab) || urlTab === 'home' || urlTab === 'you' ? urlTab : 'overview') as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], update: null as UpdateState | null, autoUpdate: true, helper: undefined as HelperInfo | null | undefined, safety: undefined as SafetyCopy | null | undefined, safetyOn: true, persisted: undefined as boolean | undefined, copied: false, updateProblem: '', folder: '', updateMsg: '', updateBusy: false, thumbs: true, channelPics: false, frameProbe: null as { at: number; version: string; probe: Record<string, unknown>[] } | null, diag: DEFAULT_DIAG as DiagSettings, diagShow: false, diagMsg: '', look: normalizeLook(null) as Look, sync: { address: '', code: '', busy: false, msg: '', addrIn: '', codeIn: '', phones: [] as Phone[], finding: false, searched: false, qr: null as null | { link: string; stop: () => void } }, device: 'This browser', account: '', importAccount: '',
   top: { kind: 'channels' as 'channels' | 'videos', by: 'plays' as 'plays' | 'ms' }, metric: 'auto' as 'auto' | 'plays' | 'ms', historyLimit: 100, notice: null as { kind: 'ok' | 'bad'; text: string } | null,
 };
 
@@ -90,6 +90,7 @@ async function load(): Promise<void> {
   state.update = await lastState(); state.autoUpdate = await autoCheckOn(); state.folder = await storedFolderName();
   state.thumbs = await getMeta('thumbs', true); // on by default since round 10 (owner)
   state.channelPics = await getMeta('channelPics', false);
+  state.frameProbe = await getMeta<{ at: number; version: string; probe: Record<string, unknown>[] } | null>('frameProbe', null);
   state.device = await getMeta('device', 'This browser');
   state.account = await getMeta('account', '');
   state.diag = { ...DEFAULT_DIAG, ...(await getMeta<Partial<DiagSettings>>('diag', {})) };
@@ -478,6 +479,8 @@ function diagInput() {
   const n = (globalThis as unknown as { TVNative?: { diagnostics?: () => string } }).TVNative;
   try { if (n?.diagnostics) facts = { ...facts, ...(JSON.parse(n.diagnostics()) as AppFacts) }; } catch { /* keep the basics */ }
   const w = state.all, l = state.look;
+  // the layout of the page inside youtube.com, measured there last time it opened (see the framed probe at start)
+  if (state.frameProbe?.probe) facts = { ...facts, events: [...(facts.events ?? []), { e: 'frame-probe-age-min', min: Math.round((Date.now() - state.frameProbe.at) / 60_000), version: state.frameProbe.version }, ...state.frameProbe.probe] };
   return {
     facts, watches: w.length, exact: w.filter((x) => x.exact).length,
     untitled: w.filter((x) => !x.title.trim() || x.title === x.videoId || x.title === 'Untitled').length,
@@ -1050,6 +1053,18 @@ function wire(): void {
   try { await load(); } catch (e) { loadError = `The history could not be loaded: ${e instanceof Error ? e.message : String(e)}`; }
   feedback.refresh();
   tell(loadError ? `error: ${loadError.slice(0, 160)}` : 'loaded');
+  // the page inside youtube.com drew nothing visible on the owner's laptop with no error (round 13): measure its layout (sizes, display,
+  // visibility, opacity, child counts; never text) and keep it, so the next report from the own tab says what is there
+  if (framed) setTimeout(() => {
+    const one = (sel: string): Record<string, unknown> => {
+      const el = document.querySelector<HTMLElement>(sel); if (!el) return { e: 'frame-layout', el: sel.replace(/[^\w.-]/g, ''), found: false };
+      const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
+      return { e: 'frame-layout', el: sel.replace(/[^\w.-]/g, ''), found: true, w: Math.round(r.width), h: Math.round(r.height), x: Math.round(r.left), y: Math.round(r.top), display: cs.display, visibility: cs.visibility, opacity: Number(cs.opacity), kids: el.children.length, textLen: (el.textContent || '').length, overflow: cs.overflow, position: cs.position };
+    };
+    const probe = [{ e: 'frame-window', iw: innerWidth, ih: innerHeight, tab: state.tab, feedState: String(state.feedState || 'none'), bodyClasses: document.body.className.replace(/[^\w .-]/g, '').slice(0, 60), loadError: !!loadError },
+      ...['html', 'body', '.tv-frame', '.tv-sidewrap', '.tv-pane', 'header.top', 'main', '#view', '#feedBody', '.tv-tabbar'].map(one)];
+    void setMeta('frameProbe', { at: Date.now(), version: currentVersion(), probe });
+  }, 4000);
   watchThemeTokens((t) => { void themeChanged(t); });
   // the app's dock (its own small page) wears the same engine look: hand it the appearance whenever it changes (a new UI style keeps the colours)
   if (nativeApp()) { const keep = () => { void setMeta('appearance', themes.appearance()); }; keep(); themes.onAppearance(keep); }
