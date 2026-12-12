@@ -280,19 +280,34 @@ function drawHome(view: HTMLElement): void {
   }
   if (body.dataset.state !== 'list') {
     body.dataset.state = 'list';
-    body.innerHTML = '<div class="feed-grid" id="feedTop"></div><h2 id="feedShortsTitle" hidden>Shorts</h2><div class="feed-shorts" id="feedShorts"></div><div class="feed-grid" id="feedRest"></div><p class="feed-more" id="feedMoreRow" hidden><button class="btn" id="feedMore">Load more</button></p>';
+    body.innerHTML = '<div class="feed-grid" id="feedTop"></div><h2 id="feedShortsTitle" hidden>Shorts</h2><div class="feed-shorts-wrap" id="feedShortsWrap" hidden><button class="btn shorts-nav prev" id="shortsPrev" aria-label="Back" hidden>‹</button><div class="feed-shorts" id="feedShorts"></div><button class="btn shorts-nav next" id="shortsNext" aria-label="More Shorts">›</button></div><div class="feed-grid" id="feedRest"></div><p class="feed-more" id="feedMoreRow" hidden><button class="btn" id="feedMore">Load more</button></p>';
   }
   const l = feedLists(f.cards);
   fillFeedList($('feedTop'), l.top, first);
   fillFeedList($('feedShorts'), l.shorts, first);
   fillFeedList($('feedRest'), l.rest, first);
   $('feedShortsTitle').hidden = !l.shorts.length;
+  $('feedShortsWrap').hidden = !l.shorts.length;
+  syncShortsArrows();
   $('feedMoreRow').hidden = !f.more;
   const more = document.getElementById('feedMore') as HTMLButtonElement | null;
   if (more && f.more && more.dataset.busy !== String(f.cards.length)) { more.textContent = 'Load more'; more.disabled = false; }
   // more suggestions load by themselves as the end of the list comes near (the button stays as a fallback)
   if (more && feedObserver) { feedObserver.disconnect(); feedObserver.observe(more); }
 }
+/** The Shorts row has arrows instead of a scrollbar: back shows once the row has moved, forward until its end. */
+function syncShortsArrows(): void {
+  const r = document.getElementById('feedShorts'); if (!r) return;
+  (document.getElementById('shortsPrev') as HTMLElement).hidden = r.scrollLeft < 8;
+  (document.getElementById('shortsNext') as HTMLElement).hidden = r.scrollLeft + r.clientWidth >= r.scrollWidth - 8;
+}
+document.addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLElement>('#shortsPrev,#shortsNext'); if (!b) return;
+  const r = document.getElementById('feedShorts'); if (!r) return;
+  r.scrollBy({ left: (b.id === 'shortsNext' ? 1 : -1) * r.clientWidth * 0.9, behavior: 'smooth' });
+});
+document.addEventListener('scroll', (e) => { if ((e.target as HTMLElement)?.id === 'feedShorts') syncShortsArrows(); }, true);
+window.addEventListener('resize', syncShortsArrows);
 const feedObserver = typeof IntersectionObserver === 'function' ? new IntersectionObserver((es) => {
   const b = document.getElementById('feedMore') as HTMLButtonElement | null;
   if (b && !b.disabled && !(b.parentElement as HTMLElement).hidden && es.some((e) => e.isIntersecting)) b.click();
@@ -693,9 +708,12 @@ function data(): string {
   ${sourcesCard()}
   ${safetyCard()}
   <h2>Backup and restore</h2><div class="card">
-    <div class="form"><button class="btn" id="export">Export backup</button><span class="muted">or encrypted with a passphrase:</span><input class="input" type="password" id="pass" placeholder="Passphrase" autocomplete="new-password"><button class="btn" id="exportEnc">Export encrypted</button></div>
-    <div class="form"><label class="btn file-btn">Restore from a backup file<input type="file" id="restore" accept=".json,application/json" hidden></label></div>
-    <p class="muted">A backup is one file with every watch. Restoring merges it in and never duplicates, so it is safe to import the same file twice, or a backup from another device.</p></div>
+    <p>A backup is one file with <b>every profile</b>: what TurboViewer recorded and each imported file, with their profiles and hidden settings. Restoring merges it in and never duplicates, so it is safe to restore the same file twice, or a backup from another device.</p>
+    <h3 class="sub">Back up</h3>
+    <div class="form"><button class="btn btn-accent" id="export">Export backup</button></div>
+    <div class="form"><input class="input" type="password" id="pass" placeholder="Passphrase (for an encrypted backup)" autocomplete="new-password"><button class="btn" id="exportEnc">Export encrypted</button></div>
+    <h3 class="sub">Restore</h3>
+    <div class="form"><label class="btn file-btn">Restore from a backup file<input type="file" id="restore" accept=".json,application/json" hidden></label></div></div>
   ${syncCard()}
   <h2>Danger zone</h2><div class="card"><button class="btn danger" id="wipe">Delete all stored history</button></div>`;
 }

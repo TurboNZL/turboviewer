@@ -55,9 +55,9 @@ writeFileSync(join(work, 'backup.json'), JSON.stringify(makeBackup(exact)));
 writeFileSync(join(work, 'watch-history.json'), JSON.stringify(takeoutEntries));
 await stats.waitForSelector('#restore', { state: 'attached' });
 await stats.setInputFiles('#restore', join(work, 'backup.json'));
-await stats.waitForFunction(() => /Restored: \d{3,} new/.test(document.querySelector('.notice')?.textContent ?? ''));
+await stats.waitForFunction(() => /Restored: \d{3,} new/.test([...document.querySelectorAll('.notice')].map((n) => n.textContent).join(' | ')));
 await stats.setInputFiles('#takeout', join(work, 'watch-history.json'));
-await stats.waitForFunction(() => /watch-history\.json: 1588 watches/.test(document.querySelector('.notice')?.textContent ?? ''));
+await stats.waitForFunction(() => /watch-history\.json: 1588 watches/.test([...document.querySelectorAll('.notice')].map((n) => n.textContent).join(' | ')));
 // a reload must find everything again: it came back from the (fake) native store, not from this page
 await stats.reload(); await stats.waitForSelector('#tabs .tab');
 await goTab(stats, 'overview');

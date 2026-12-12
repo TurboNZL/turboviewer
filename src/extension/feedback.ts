@@ -97,7 +97,7 @@ export function createFeedback(o: FeedbackOptions) {
     const r = anchor.getBoundingClientRect(); box.style.left = `${Math.min(r.left, innerWidth - 256)}px`; box.style.top = `${Math.min(r.bottom + 8, innerHeight - 160)}px`;
     ok.onclick = () => { m.note = ta.value; save(); box.remove(); redraw(); };
     del.onclick = () => { session.marks = session.marks.filter((x) => x !== m); save(); box.remove(); redraw(); };
-    document.body.append(box); ta.focus();
+    document.body.append(box); ta.focus({ preventScroll: true });
   }
 
   function stopOverlay() { overlay?.remove(); overlay = null; stopElement?.(); stopElement = null; mode = null; renderBar(); }

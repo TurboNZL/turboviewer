@@ -124,12 +124,12 @@ let dismissNext = false, lastDialog = '';
 let promptAnswer = '';
 stats.on('dialog', (d) => { lastDialog = d.message(); const x = dismissNext; dismissNext = false; return x ? d.dismiss() : d.accept(d.type() === 'prompt' ? promptAnswer : undefined); });
 await stats.click('#wipe');
-await stats.waitForFunction(() => /All history deleted/.test(document.querySelector('.notice')?.textContent ?? ''));
+await stats.waitForFunction(() => /All history deleted/.test([...document.querySelectorAll('.notice')].map((n) => n.textContent).join(' | ')));
 await stats.setInputFiles('#restore', join(work, 'backup.json'));
-await stats.waitForFunction(() => /Restored: \d+ new/.test(document.querySelector('.notice')?.textContent ?? ''));
+await stats.waitForFunction(() => /Restored: \d+ new/.test([...document.querySelectorAll('.notice')].map((n) => n.textContent).join(' | ')));
 const n1 = await stats.textContent('.notice');
 await stats.setInputFiles('#takeout', join(work, 'watch-history.json'));
-await stats.waitForFunction(() => /Read watch-history\.json: \d+ watches/.test(document.querySelector('.notice')?.textContent ?? ''));
+await stats.waitForFunction(() => /Read watch-history\.json: \d+ watches/.test([...document.querySelectorAll('.notice')].map((n) => n.textContent).join(' | ')));
 const n2 = await stats.textContent('.notice');
 console.log(n1, '|', n2);
 assert.match(n1, /Restored: \d{3,} new/); assert.match(n2, /2 ads\/removed\/posts skipped/);
@@ -148,10 +148,10 @@ assert.notEqual(withFile, hidden, 'hiding the file changes the stats');
 await stats.click('[data-imp-hide]');
 assert.equal(await firstTile(), withFile, 'showing it again restores them');
 await stats.click('[data-imp-del]');
-await stats.waitForFunction(() => /Removed the file/.test(document.querySelector('.notice')?.textContent ?? ''));
+await stats.waitForFunction(() => /Removed the file/.test([...document.querySelectorAll('.notice')].map((n) => n.textContent).join(' | ')));
 assert.equal(await stats.$$eval('[data-imp-del]', (e) => e.length), 0);
 await stats.setInputFiles('#takeout', join(work, 'watch-history.json')); // and it can come back
-await stats.waitForFunction(() => /watch-history\.json: 1588 watches, 1588 new/.test(document.querySelector('.notice')?.textContent ?? ''));
+await stats.waitForFunction(() => /watch-history\.json: 1588 watches, 1588 new/.test([...document.querySelectorAll('.notice')].map((n) => n.textContent).join(' | ')));
 
 for (const tab of ['overview', 'top', 'activity', 'insights', 'history']) {
   await goTab(stats, tab);
