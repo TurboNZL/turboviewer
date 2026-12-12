@@ -51,7 +51,7 @@ const urlTab = new URLSearchParams(location.search).get('tab');
 const state = {
   feed: null as null | { cards: FeedCard[]; more: boolean; at: number },
   feedState: '' as '' | 'loading' | 'empty' | 'failed' | 'permission', feedMsg: '',
-  tab: (TABS.some(([id]) => id === urlTab) || urlTab === 'home' || urlTab === 'you' ? urlTab : 'overview') as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], update: null as UpdateState | null, autoUpdate: true, helper: undefined as HelperInfo | null | undefined, safety: undefined as SafetyCopy | null | undefined, safetyOn: true, persisted: undefined as boolean | undefined, copied: false, updateProblem: '', folder: '', updateMsg: '', updateBusy: false, thumbs: true, channelPics: true, frameProbe: null as { at: number; version: string; probe: Record<string, unknown>[] } | null, diag: DEFAULT_DIAG as DiagSettings, diagShow: false, diagMsg: '', look: normalizeLook(null) as Look, sync: { address: '', code: '', busy: false, msg: '', addrIn: '', codeIn: '', phones: [] as Phone[], finding: false, searched: false, qr: null as null | { link: string; stop: () => void } }, device: 'This browser', account: '', importAccount: '',
+  tab: (TABS.some(([id]) => id === urlTab) || urlTab === 'home' || urlTab === 'you' ? urlTab : 'overview') as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], update: null as UpdateState | null, autoUpdate: true, helper: undefined as HelperInfo | null | undefined, safety: undefined as SafetyCopy | null | undefined, safetyOn: true, persisted: undefined as boolean | undefined, copied: false, updateProblem: '', folder: '', updateMsg: '', updateBusy: false, thumbs: true, channelPics: true, appFlags: { ownHome: true, ownShorts: true, webDock: true } as Record<string, boolean>, frameProbe: null as { at: number; version: string; probe: Record<string, unknown>[] } | null, diag: DEFAULT_DIAG as DiagSettings, diagShow: false, diagMsg: '', look: normalizeLook(null) as Look, sync: { address: '', code: '', busy: false, msg: '', addrIn: '', codeIn: '', phones: [] as Phone[], finding: false, searched: false, qr: null as null | { link: string; stop: () => void } }, device: 'This browser', account: '', importAccount: '',
   top: { kind: 'channels' as 'channels' | 'videos', by: 'plays' as 'plays' | 'ms' }, metric: 'auto' as 'auto' | 'plays' | 'ms', historyLimit: 100, notice: null as { kind: 'ok' | 'bad'; text: string } | null,
 };
 
@@ -90,6 +90,7 @@ async function load(): Promise<void> {
   state.update = await lastState(); state.autoUpdate = await autoCheckOn(); state.folder = await storedFolderName();
   state.thumbs = await getMeta('thumbs', true); // on by default since round 10 (owner)
   state.channelPics = await getMeta('channelPics', true);
+  for (const k of Object.keys(state.appFlags)) state.appFlags[k] = await getMeta(k, true);
   state.frameProbe = await getMeta<{ at: number; version: string; probe: Record<string, unknown>[] } | null>('frameProbe', null);
   { const d = await getMeta('device', ''); state.device = d && d !== 'This browser' ? d : defaultDevice(); }
   state.account = await getMeta('account', '');
@@ -477,14 +478,18 @@ function youtubeLook(): string {
     <p class="muted">Applies to YouTube’s own captions (turn them on with CC in the player). <button class="btn" id="lk-reset-cap">Reset</button></p></div>`;
 }
 
-interface AppNative { feed?: (page: string) => string; feedMore?: () => void; feedReload?: () => void; setRecipe?: (json: string) => boolean; recipeVersion?: () => number; openYoutube?: (path: string) => void; adsBlocked?: () => boolean; setAdsBlocked?: (on: boolean) => void; pipAuto?: () => boolean; setPipAuto?: (on: boolean) => void }
+interface AppNative { feed?: (page: string) => string; feedMore?: () => void; feedReload?: () => void; setRecipe?: (json: string) => boolean; recipeVersion?: () => number; openYoutube?: (path: string) => void; adsBlocked?: () => boolean; setAdsBlocked?: (on: boolean) => void; pipAuto?: () => boolean; setPipAuto?: (on: boolean) => void; setFlag?: (key: string, on: boolean) => void }
 const appNative = () => (globalThis as unknown as { TVNative?: AppNative }).TVNative;
 
 /** Settings that only exist in the Android app (the extension leaves them to the browser). */
 function appOnly(): string {
   const n = appNative();
   if (!n?.adsBlocked) return '';
-  return `<h2>Ad blocking</h2><div class="card">${sw('adsOn', n.adsBlocked(), 'Block ads and trackers on YouTube', 'Filter lists run inside the app; switching it off reloads the page.')}</div>
+  const f = state.appFlags;
+  return `<h2>TurboViewer’s own screens</h2><div class="card">${sw('flag-ownHome', f.ownHome, 'TurboViewer’s own Home', 'Home shows YouTube’s suggestions as the app’s own list, in your theme. YouTube still loads behind it; tap a video to watch it there.')}
+  ${sw('flag-ownShorts', f.ownShorts, 'TurboViewer’s Shorts controls', 'Title, likes, comments and the position bar on a Short are drawn by TurboViewer in your theme. Switch it off for YouTube’s own.')}
+  ${sw('flag-webDock', f.webDock, 'Dock in your theme', 'The bar at the bottom is drawn by your app style, like the rest of TurboViewer. Switch it off for plain buttons.')}</div>
+  <h2>Ad blocking</h2><div class="card">${sw('adsOn', n.adsBlocked(), 'Block ads and trackers on YouTube', 'Filter lists run inside the app; switching it off reloads the page.')}</div>
   <h2>Picture in picture</h2><div class="card">${sw('pipOn', n.pipAuto?.() ?? true, 'Keep a video playing in a small window when I leave the app')}</div>`;
 }
 
@@ -908,6 +913,7 @@ async function toggled(id: string, on: boolean): Promise<void> {
   else if (id === 'safetyOn') { state.safetyOn = on; await setMeta('safetyCopy', on); }
   else if (id === 'diagToolbar') { state.diag.toolbar = on; await setMeta('diag', state.diag); feedback.refresh(); }
   else if (id === 'diagOn') { state.diag.on = on; await setMeta('diag', state.diag); render(); feedback.refresh(); }
+  else if (id.startsWith('flag-')) { const k = id.slice(5); if (k in state.appFlags) { state.appFlags[k] = on; await setMeta(k, on); appNative()?.setFlag?.(k, on); } }
   else if (id === 'pipOn') appNative()?.setPipAuto?.(on);
   else if (id === 'adsOn') appNative()?.setAdsBlocked?.(on);
   else if (id === 'lk-page') { state.look.page = on ? 'app' : 'off'; await saveLook(); }

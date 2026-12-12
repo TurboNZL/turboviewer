@@ -143,9 +143,6 @@ public class MainActivity extends Activity {
         shortsWeb.setVisibility(View.GONE);
         content.addView(shortsWeb, new FrameLayout.LayoutParams(-1, -1));
         content.addView(stats, new FrameLayout.LayoutParams(-1, -1));
-        settings = new SettingsScreen(this, settingsHost);
-        settings.setVisibility(View.GONE);
-        content.addView(settings, new FrameLayout.LayoutParams(-1, -1));
 
         bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
@@ -909,6 +906,13 @@ public class MainActivity extends Activity {
             runOnUiThread(MainActivity.this::refreshPip);
         }
 
+        /** The web settings page's switches for own Home, Shorts controls and the themed dock. */
+        @JavascriptInterface
+        public void setFlag(String key, boolean on) {
+            if (!key.equals("ownHome") && !key.equals("ownShorts") && !key.equals("webDock")) return;
+            runOnUiThread(() -> applyFlag(key, on));
+        }
+
         @JavascriptInterface
         public boolean adsBlocked() {
             return AdBlock.enabled(MainActivity.this);
@@ -1032,8 +1036,6 @@ public class MainActivity extends Activity {
         super.onDestroy();
     }
 
-    private SettingsScreen settings;
-
     /** Shows the web page (stats, data, You, appearance and updates) on one of its tabs; `screen` is what the dock lights up. */
     private void showScreen(String screen, String tab) {
         // switching screens: keep the page invisible until it shows the new one, so the old screen does not flash first (owner, round 10)
@@ -1053,81 +1055,24 @@ public class MainActivity extends Activity {
         });
     }
 
-    /** The native settings screen (the dock's Settings); its two top buttons open the web page for stats, data, appearance and updates. */
+    /** The dock's Settings: the web client's This App tab (round 15: no native settings screen any more). */
     private void showSettings() {
-        showingStats = true;
-        appScreen = "settings";
-        stats.setVisibility(View.GONE);
-        yt.setVisibility(View.GONE);
-        settings.setVisibility(View.VISIBLE);
-        highlight(null);
-        refreshPip();
+        showScreen("settings", "app");
     }
 
-    private final SettingsScreen.Host settingsHost = new SettingsScreen.Host() {
-        @Override
-        public NativeStore store() {
-            return store;
+    /** A plain setting the web page also reads (own Home, Shorts controls, dock, pictures): save it and apply what needs applying now. */
+    private void applyFlag(String key, boolean on) {
+        if (key.equals("webDock")) {
+            setWebDock(on);
+            return;
         }
-
-        @Override
-        public boolean adsBlocked() {
-            return AdBlock.enabled(MainActivity.this);
-        }
-
-        @Override
-        public void setAdsBlocked(boolean on) {
-            AdBlock.setEnabled(MainActivity.this, on);
-            if (on) AdBlock.ensure(getApplicationContext());
-            yt.reload();
-        }
-
-        @Override
-        public boolean pipAuto() {
-            return Prefs.sp(MainActivity.this).getBoolean("pipAuto", true);
-        }
-
-        @Override
-        public void setPipAuto(boolean on) {
-            Prefs.sp(MainActivity.this).edit().putBoolean("pipAuto", on).apply();
-            refreshPip();
-        }
-
-        @Override
-        public void editLook(java.util.function.Consumer<JSONObject> edit) {
-            try {
-                String m = store.getMeta("look");
-                JSONObject o = m.isEmpty() ? new JSONObject() : new JSONObject(m);
-                edit.accept(o);
-                store.setMeta("look", o.toString());
-            } catch (Exception e) {
-                return;
-            }
-            pushLook();
-            stats.evaluateJavascript("window.__tvReload&&window.__tvReload()", null);
-        }
-
-        @Override
-        public void setFlag(String key, boolean on) {
-            if (key.equals("webDock")) {
-                setWebDock(on);
-                return;
-            }
-            store.setMeta(key, on ? "true" : "false");
-            if (key.equals("ownShorts")) setOwnShorts(on);
-            stats.evaluateJavascript("window.__tvReload&&window.__tvReload()", null);
-        }
-
-        @Override
-        public void openStats(String tab) {
-            showScreen(tab.equals("app") ? "settings" : "stats", tab);
-        }
-    };
+        store.setMeta(key, on ? "true" : "false");
+        if (key.equals("ownShorts")) setOwnShorts(on);
+    }
 
     private void show(boolean showStats) {
         warmHome = false;
         showingStats = showStats;
-        if (settings != null) settings.setVisibility(View.GONE);
         if (!showStats) appScreen = "";
         if (showStats) loadStatsOnce();
         stats.setVisibility(showStats ? View.VISIBLE : View.GONE);
@@ -1213,7 +1158,7 @@ public class MainActivity extends Activity {
     private void updateShortsUi() {
         if (shortsWeb == null) return;
         boolean show = shortsReady && ownShortsOn() && !showingStats && !inPip && currentPath.startsWith("/shorts")
-                && yt.getVisibility() == View.VISIBLE && (settings == null || settings.getVisibility() != View.VISIBLE);
+                && yt.getVisibility() == View.VISIBLE;
         int want = show ? View.VISIBLE : View.GONE;
         if (shortsWeb.getVisibility() != want) {
             shortsWeb.setVisibility(want);
@@ -1391,7 +1336,6 @@ public class MainActivity extends Activity {
             String key = th == null ? "" : th.toString();
             if (key.equals(lastThemeKey) && !key.isEmpty()) return;
             lastThemeKey = key;
-            if (settings != null) settings.rebuild(); // new colours
             JSONObject t = m.isEmpty() ? null : new JSONObject(m).optJSONObject("theme");
             if (t != null) {
                 barBg = color(t.optString("surface"), barBg);
