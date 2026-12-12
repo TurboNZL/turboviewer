@@ -1,5 +1,5 @@
 /** Pure parts of the feedback toolbar: session shape, folder names, the notes file, the GitHub upload plan. No DOM. */
-export interface Mark { kind: 'pen' | 'pin' | 'element'; page: string; points?: [number, number][]; x?: number; y?: number; rect?: [number, number, number, number]; note?: string; element?: string }
+export interface Mark { kind: 'pen' | 'pin' | 'element'; page: string; points?: [number, number][]; x?: number; y?: number; rect?: [number, number, number, number]; note?: string; element?: string; sx?: number; sy?: number }
 export interface PageShot { page: string; png: string }
 export interface Session { app: string; startedAt: string; marks: Mark[]; pages: PageShot[]; general: string; /** What the app looked like (look, colours, size...), per page the marks were made on. */ context?: Record<string, Record<string, string>> }
 

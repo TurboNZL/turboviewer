@@ -16,7 +16,7 @@ describe('the look on YouTube', () => {
     expect(l.page).toBe('app');
     expect(l.captions).toMatchObject({ size: 150, edge: 'shadow', color: '#ffff00', bg: '#000000', font: 'default' });
     expect(normalizeLook({ page: 'off' }).page).toBe('off');
-    expect(normalizeLook({ captions: { size: 9000, edge: 'bogus', color: 'red' } }).captions).toMatchObject({ size: 300, edge: 'none', color: '#ffffff' });
+    expect(normalizeLook({ captions: { size: 9000, edge: 'bogus', color: 'red' } }).captions).toMatchObject({ size: 300, edge: 'shadow', color: '#ffffff' });
   });
   it('refuses tokens that are not colours', () => {
     expect(normalizeTokens(tokens)).toEqual(tokens);
@@ -24,8 +24,8 @@ describe('the look on YouTube', () => {
   });
   it('recolours YouTube only when switched on and the theme is known', () => {
     expect(lookCss(normalizeLook({ page: 'app', theme: tokens }))).toContain('--yt-spec-base-background:#101014!important');
-    expect(lookCss(normalizeLook({ page: 'off', theme: tokens }))).toBe('');
-    expect(lookCss(normalizeLook({ page: 'app' }))).toBe('');
+    expect(lookCss(normalizeLook({ page: 'off', theme: tokens, captions: { bgOpacity: 75, edge: 'none' } }))).toBe('');
+    expect(lookCss(normalizeLook({ page: 'app', captions: { bgOpacity: 75, edge: 'none' } }))).toBe('');
     expect(lookCss(normalizeLook({ captions: { edge: 'outline' } }))).toContain('.ytp-caption-segment');
   });
   it('scales the size YouTube writes on each caption', () => {

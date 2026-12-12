@@ -26,7 +26,7 @@ const css = `
 .fb-bar{position:fixed;z-index:2147483000;right:12px;bottom:84px;display:flex;gap:4px;padding:6px;border-radius:14px;background:rgba(20,20,26,.92);color:#fff;font:13px system-ui;box-shadow:0 6px 24px rgba(0,0,0,.45);align-items:center}
 .fb-bar button{all:unset;cursor:pointer;padding:6px 10px;border-radius:9px}.fb-bar button:hover,.fb-bar button[data-on=true]{background:rgba(255,255,255,.18)}
 .fb-bar{user-select:none}.fb-bar .fb-grip{cursor:grab;padding:6px 4px;opacity:.6;touch-action:none;user-select:none}.fb-bar .fb-grip:active{cursor:grabbing}.fb-bar .fb-count{opacity:.7;padding:0 6px}.fb-ov{position:fixed;inset:0;z-index:2147482990;cursor:crosshair;touch-action:none}
-.fb-pin{position:fixed;z-index:2147482995;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;background:#e5484d;color:#fff;font:700 12px/22px system-ui;text-align:center;box-shadow:0 2px 8px rgba(0,0,0,.5);cursor:pointer}
+.fb-pin{position:absolute;z-index:2147482995;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;background:#e5484d;color:#fff;font:700 12px/22px system-ui;text-align:center;box-shadow:0 2px 8px rgba(0,0,0,.5);cursor:pointer}
 .fb-note{position:fixed;z-index:2147483001;width:240px;padding:8px;border-radius:12px;background:#1b1b22;color:#fff;box-shadow:0 8px 28px rgba(0,0,0,.5);font:13px system-ui}
 .fb-note textarea{width:100%;box-sizing:border-box;height:70px;border-radius:8px;border:1px solid #444;background:#111;color:#fff;padding:6px;font:inherit}
 .fb-note button{all:unset;cursor:pointer;padding:5px 10px;border-radius:8px;background:rgba(255,255,255,.15);margin:6px 6px 0 0}
@@ -67,9 +67,12 @@ export function createFeedback(o: FeedbackOptions) {
     ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#e5484d';
     for (const m of session.marks) {
       if (m.page !== page()) continue;
+      // marks are drawn where they were made on the page, not where they were on the screen (owner, round 14)
+      ctx.setTransform(1, 0, 0, 1, (m.sx ?? scrollX) - scrollX, (m.sy ?? scrollY) - scrollY);
       if (m.kind === 'pen' && m.points) { ctx.beginPath(); m.points.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.stroke(); }
       if (m.kind === 'element' && m.rect) { ctx.save(); ctx.lineWidth = 2; ctx.setLineDash([6, 4]); ctx.strokeRect(m.rect[0], m.rect[1], m.rect[2], m.rect[3]); ctx.restore(); }
     }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
   }
   /** Everything that shows the marks: pins, strokes, outlines and the bar's count. */
   function redraw() { drawPins(); paintView(); renderBar(); }
@@ -81,7 +84,7 @@ export function createFeedback(o: FeedbackOptions) {
       if (m.page !== page()) continue;
       n++;
       if (m.kind === 'pin' || m.kind === 'element') {
-        const p = el('div', 'fb-pin', String(n)); p.style.left = `${m.x}px`; p.style.top = `${m.y}px`; p.title = m.note ?? '';
+        const p = el('div', 'fb-pin', String(n)); p.style.left = `${(m.x ?? 0) + (m.sx ?? 0)}px`; p.style.top = `${(m.y ?? 0) + (m.sy ?? 0)}px`; p.title = m.note ?? '';
         p.onclick = () => editNote(m, p); document.body.append(p); pins.set(m, p);
       }
     }
@@ -117,7 +120,7 @@ export function createFeedback(o: FeedbackOptions) {
       e.preventDefault(); e.stopPropagation();
       const t = pick(e.clientX, e.clientY) ?? target; if (!t) return;
       const r = t.getBoundingClientRect();
-      const mark: Mark = { kind: 'element', page: page(), x: Math.max(11, r.left), y: Math.max(11, r.top), rect: [r.left, r.top, r.width, r.height], note: '', element: describe(t) };
+      const mark: Mark = { kind: 'element', page: page(), sx: scrollX, sy: scrollY, x: Math.max(11, r.left), y: Math.max(11, r.top), rect: [r.left, r.top, r.width, r.height], note: '', element: describe(t) };
       session.marks.push(mark); save(); stopOverlay(); redraw(); marked();
       const p = pins.get(mark); if (p) editNote(mark, p);
     };
@@ -142,7 +145,7 @@ export function createFeedback(o: FeedbackOptions) {
       if (m === 'pin') {
         c.style.pointerEvents = 'none';
         const under = document.elementFromPoint(e.clientX, e.clientY); c.style.pointerEvents = '';
-        const mark: Mark = { kind: 'pin', page: page(), x: e.clientX, y: e.clientY, note: '', element: describe(under) };
+        const mark: Mark = { kind: 'pin', page: page(), sx: scrollX, sy: scrollY, x: e.clientX, y: e.clientY, note: '', element: describe(under) };
         session.marks.push(mark); save(); stopOverlay(); redraw(); marked();
         const p = pins.get(mark); if (p) editNote(mark, p);
         return;
@@ -152,7 +155,7 @@ export function createFeedback(o: FeedbackOptions) {
     c.onpointermove = (e) => { if (!cur) return; cur.push([e.clientX, e.clientY]); ctx.lineTo(e.clientX, e.clientY); ctx.stroke(); };
     c.onpointerup = () => {
       // The stroke joins the saved marks and is drawn by the persistent layer; the input canvas is wiped so Undo/Discard show at once.
-      if (cur && cur.length > 1) { session.marks.push({ kind: 'pen', page: page(), points: cur.filter((_, i) => i % 2 === 0 || i === cur!.length - 1) }); save(); ctx.clearRect(0, 0, c.width, c.height); redraw(); marked(); }
+      if (cur && cur.length > 1) { session.marks.push({ kind: 'pen', page: page(), sx: scrollX, sy: scrollY, points: cur.filter((_, i) => i % 2 === 0 || i === cur!.length - 1) }); save(); ctx.clearRect(0, 0, c.width, c.height); redraw(); marked(); }
       cur = null;
     };
     renderBar();
@@ -254,6 +257,6 @@ export function createFeedback(o: FeedbackOptions) {
     renderBar();
   }
   const onNav = () => { if (bar) { drawPins(); paintView(); } };
-  if (typeof window !== 'undefined') { window.addEventListener('popstate', onNav); window.addEventListener('resize', () => { sizeView(); if (bar && bar.style.left) place(bar.offsetLeft, bar.offsetTop); }); window.addEventListener('hashchange', onNav); }
+  if (typeof window !== 'undefined') { window.addEventListener('popstate', onNav); window.addEventListener('resize', () => { sizeView(); if (bar && bar.style.left) place(bar.offsetLeft, bar.offsetTop); }); window.addEventListener('hashchange', onNav); window.addEventListener('scroll', () => { paintView(); document.querySelector<HTMLElement>('.fb-hl')?.style.setProperty('display', 'none'); }, { passive: true }); }
   return { refresh, send, session: () => session, pageChanged: onNav };
 }

@@ -51,7 +51,7 @@ const urlTab = new URLSearchParams(location.search).get('tab');
 const state = {
   feed: null as null | { cards: FeedCard[]; more: boolean; at: number },
   feedState: '' as '' | 'loading' | 'empty' | 'failed' | 'permission', feedMsg: '',
-  tab: (TABS.some(([id]) => id === urlTab) || urlTab === 'home' || urlTab === 'you' ? urlTab : 'overview') as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], update: null as UpdateState | null, autoUpdate: true, helper: undefined as HelperInfo | null | undefined, safety: undefined as SafetyCopy | null | undefined, safetyOn: true, persisted: undefined as boolean | undefined, copied: false, updateProblem: '', folder: '', updateMsg: '', updateBusy: false, thumbs: true, channelPics: false, frameProbe: null as { at: number; version: string; probe: Record<string, unknown>[] } | null, diag: DEFAULT_DIAG as DiagSettings, diagShow: false, diagMsg: '', look: normalizeLook(null) as Look, sync: { address: '', code: '', busy: false, msg: '', addrIn: '', codeIn: '', phones: [] as Phone[], finding: false, searched: false, qr: null as null | { link: string; stop: () => void } }, device: 'This browser', account: '', importAccount: '',
+  tab: (TABS.some(([id]) => id === urlTab) || urlTab === 'home' || urlTab === 'you' ? urlTab : 'overview') as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], update: null as UpdateState | null, autoUpdate: true, helper: undefined as HelperInfo | null | undefined, safety: undefined as SafetyCopy | null | undefined, safetyOn: true, persisted: undefined as boolean | undefined, copied: false, updateProblem: '', folder: '', updateMsg: '', updateBusy: false, thumbs: true, channelPics: true, frameProbe: null as { at: number; version: string; probe: Record<string, unknown>[] } | null, diag: DEFAULT_DIAG as DiagSettings, diagShow: false, diagMsg: '', look: normalizeLook(null) as Look, sync: { address: '', code: '', busy: false, msg: '', addrIn: '', codeIn: '', phones: [] as Phone[], finding: false, searched: false, qr: null as null | { link: string; stop: () => void } }, device: 'This browser', account: '', importAccount: '',
   top: { kind: 'channels' as 'channels' | 'videos', by: 'plays' as 'plays' | 'ms' }, metric: 'auto' as 'auto' | 'plays' | 'ms', historyLimit: 100, notice: null as { kind: 'ok' | 'bad'; text: string } | null,
 };
 
@@ -89,9 +89,9 @@ async function load(): Promise<void> {
   state.updateProblem = await getMeta('updateProblem', '');
   state.update = await lastState(); state.autoUpdate = await autoCheckOn(); state.folder = await storedFolderName();
   state.thumbs = await getMeta('thumbs', true); // on by default since round 10 (owner)
-  state.channelPics = await getMeta('channelPics', false);
+  state.channelPics = await getMeta('channelPics', true);
   state.frameProbe = await getMeta<{ at: number; version: string; probe: Record<string, unknown>[] } | null>('frameProbe', null);
-  state.device = await getMeta('device', 'This browser');
+  { const d = await getMeta('device', ''); state.device = d && d !== 'This browser' ? d : defaultDevice(); }
   state.account = await getMeta('account', '');
   state.diag = { ...DEFAULT_DIAG, ...(await getMeta<Partial<DiagSettings>>('diag', {})) };
   state.look = normalizeLook(await getMeta<unknown>('look', null));
@@ -209,13 +209,33 @@ function feedCardHtml(c: FeedCard, cls = ''): string {
   const src = c.thumb || (c.kind === 'video' || c.kind === 'live' ? thumbUrl(c.id) : c.kind === 'short' ? `https://i.ytimg.com/vi/${encodeURIComponent(c.id)}/oardefault.jpg` : '');
   const pic = state.thumbs && src ? `<img class="feed-pic" loading="lazy" referrerpolicy="no-referrer" src="${esc(src)}" alt="">` : `<span class="feed-pic feed-nopic">${initial(c.channel || c.title)}</span>`;
   const badge = c.kind === 'live' ? '<span class="chip feed-len">live</span>' : c.kind === 'playlist' ? '<span class="chip feed-len">playlist</span>' : c.length ? `<span class="chip feed-len">${esc(c.length)}</span>` : '';
-  const sub = (c.kind === 'short' ? [c.views] : [c.channel, c.views, c.age]).filter(Boolean).map(esc).join(' · ');
+  const views = c.views ? `\u25B6\uFE0E\u00A0${shortViews(c.views)}` : ''; // play symbol and the short number (owner, round 14)
+  const sub = (c.kind === 'short' ? [views] : [c.channel, views, c.age]).filter(Boolean).map(esc).join(' · ');
   return `<button class="card bt-tile feed-card${c.kind === 'short' ? ' feed-short' : ''}${cls}" data-yt="${esc(cardPath(c))}" data-key="${esc(c.id)}"><span class="bt-cover feed-cover">${pic}${badge}</span><span class="bt-cap feed-cap">${c.kind !== 'short' && state.channelPics && c.avatar ? `<img class="feed-av" loading="lazy" referrerpolicy="no-referrer" src="${esc(c.avatar)}" alt="">` : ''}<span class="feed-text"><span class="bt-cap-t feed-t">${esc(c.title || (c.kind === 'short' ? 'Short' : 'Untitled'))}</span>${sub ? `<span class="feed-s muted">${sub}</span>` : ''}</span></span></button>`;
 }
 /** How many cards fit in one row of the Home grid (the grid's own rule: columns of at least 260 px with 14 px gaps). */
 function feedColumns(): number {
   const w = document.getElementById('view')?.clientWidth || window.innerWidth;
-  return Math.max(1, Math.floor((w + 14) / (260 + 14)));
+  // matches stats.css .feed-grid: 260 px cards on a phone, 160 px and at most 6 to a row on a wide window (owner, round 14)
+  const min = window.innerWidth < 700 ? 260 : 160;
+  return Math.max(1, Math.min(6, Math.floor((w + 14) / (min + 14))));
+}
+/** "1,234,567 views" / "1.2M views" / "12K" → "1.2M": YouTube's short form of a view count. */
+function shortViews(s: string): string {
+  const m = /([\d][\d.,\s]*)\s*([KMB])?/i.exec(s);
+  if (!m) return s;
+  if (m[2]) return `${m[1].trim()}${m[2].toUpperCase()}`;
+  const n = Number(m[1].replace(/[^\d]/g, ''));
+  return Number.isFinite(n) ? new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(n) : s;
+}
+/** A real default name for this device: "Linux on Brave". Browsers do not tell a page the computer's own name. */
+function defaultDevice(): string {
+  const n = navigator as Navigator & { brave?: unknown; userAgentData?: { platform?: string; brands?: { brand: string }[] } };
+  const ua = navigator.userAgent;
+  const os = n.userAgentData?.platform || (/Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows' : /Mac OS X/.test(ua) ? 'macOS' : /CrOS/.test(ua) ? 'ChromeOS' : /Linux/.test(ua) ? 'Linux' : 'This device');
+  const brands = (n.userAgentData?.brands ?? []).map((b) => b.brand).filter((b) => !/Not.?A.?Brand|Chromium/i.test(b));
+  const browser = n.brave ? 'Brave' : /Helium/i.test(ua) || brands.some((b) => /Helium/i.test(b)) ? 'Helium' : /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /Vivaldi/.test(ua) ? 'Vivaldi' : /Firefox\//.test(ua) ? 'Firefox' : brands[0] || (/Chrome\//.test(ua) ? 'Chrome' : 'a browser');
+  return `${os} on ${browser}`.slice(0, 40);
 }
 /** The three lists of the Home page: full rows of videos above the Shorts row (never one card alone on a row), the Shorts, then the rest. */
 function feedLists(cards: FeedCard[]): { top: FeedCard[]; shorts: FeedCard[]; rest: FeedCard[] } {
@@ -342,10 +362,10 @@ function feedStateHtml(): string {
 function goScreen(s: Screen): void {
   if (s === 'shorts') { openYoutube('/shorts'); return; }
   const t: Tab = s === 'home' ? 'home' : s === 'you' ? 'you' : lastTab[s] ?? (s === 'settings' ? 'app' : 'overview');
-  if (t === state.tab && t === 'home') { state.feed = null; void fetchHomeExt(); window.scrollTo({ top: 0, behavior: 'smooth' }); return; } // Home again: fresh suggestions
+  if (t === state.tab && t === 'home') { state.feed = null; void fetchHomeExt(); jumpTop(true); return; } // Home again: fresh suggestions
   state.tab = t; state.notice = null;
   if (t === 'home') void loadFeed();
-  render(); window.scrollTo(0, 0); $('view').focus({ preventScroll: true });
+  render(); jumpTop(); $('view').focus({ preventScroll: true });
 }
 
 const dayKeyOf = (ts: number) => { const d = new Date(ts); return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`; };
@@ -693,6 +713,32 @@ const filtersHtml = () => {
 };
 
 let lastView = '', lastTabs = '', lastFbPage = '';
+// ---------- scroll guard (owner, rounds 12-14: "clicking anything snaps me back to the top") ----------
+// The cause on the owner's browsers is not found (the page keeps its scroll in every sandbox test). So: a jump to the very top that comes right after a
+// click, with no wheel, drag or scrolling key from the person, is undone. Only jumpTop() (a tab change, Home pressed again) may go to the top on purpose.
+let allowJumpUntil = 0;
+function jumpTop(smooth = false): void { allowJumpUntil = performance.now() + 1200; window.scrollTo({ top: 0, behavior: smooth ? 'smooth' : 'auto' }); }
+const guarded = new Map<Element, number>();
+let guardUntil = 0;
+function armScrollGuard(): void {
+  const se = () => document.scrollingElement ?? document.documentElement;
+  addEventListener('pointerdown', (e) => {
+    if (e.target === document.documentElement) return; // a scrollbar
+    guarded.clear(); guarded.set(se(), se().scrollTop);
+    for (let el = e.target as Element | null; el; el = el.parentElement) if (el.scrollTop > 0) guarded.set(el, el.scrollTop);
+    guardUntil = performance.now() + 1500;
+  }, true);
+  const stop = () => { guardUntil = 0; };
+  addEventListener('wheel', stop, { capture: true, passive: true }); addEventListener('touchmove', stop, { capture: true, passive: true });
+  addEventListener('keydown', (e) => { if (/^(Page(Up|Down)|Home|End|Arrow(Up|Down)| )$/.test(e.key) && !(e.target as Element)?.closest?.('input, textarea, select, [contenteditable]')) stop(); }, true);
+  addEventListener('scroll', (e) => {
+    const now = performance.now();
+    if (now > guardUntil || now < allowJumpUntil) return;
+    const el = e.target === document ? se() : e.target as Element;
+    const was = guarded.get(el);
+    if (was !== undefined && was > 40 && el.scrollTop < 8) el.scrollTop = was;
+  }, true);
+}
 function render(): void {
   // Keep the reader where they are: a background refresh (an update check, a new watch) used to rebuild the page and throw the scroll position away.
   const scrollY = window.scrollY, tabsEl = $('tabs'), tabsX = tabsEl.scrollLeft;
@@ -877,6 +923,7 @@ function wire(): void {
     (f.querySelector('input') as HTMLInputElement | null)?.blur();
     if (appNative()?.openYoutube) appNative()!.openYoutube!(path); else openYoutube(path);
   });
+  armScrollGuard();
   document.addEventListener('click', async (e) => {
     const sw = (e.target as HTMLElement).closest<HTMLElement>('[role=switch]');
     if (sw?.id) { const on = sw.getAttribute('aria-checked') !== 'true'; sw.setAttribute('aria-checked', String(on)); await toggled(sw.id, on); return; }
@@ -934,7 +981,7 @@ function wire(): void {
     if (t.id === 'syncServe') { await phoneSyncStart(); return; }
     if (t.id === 'syncStop') { syncNative()?.syncStop?.(); clearInterval(syncTimer); Object.assign(state.sync, { code: '', msg: '' }); render(); return; }
     if (t.id === 'syncNow') { await computerSync(); return; }
-    if (d.tab || d.go) { state.tab = (d.tab ?? d.go) as Tab; state.notice = null; render(); window.scrollTo(0, 0); $('view').focus({ preventScroll: true }); if (d.anchor) document.getElementById(d.anchor)?.scrollIntoView({ block: 'start' }); }
+    if (d.tab || d.go) { state.tab = (d.tab ?? d.go) as Tab; state.notice = null; render(); jumpTop(); $('view').focus({ preventScroll: true }); if (d.anchor) document.getElementById(d.anchor)?.scrollIntoView({ block: 'start' }); }
     else if (d.kind) { state.top.kind = d.kind as 'channels' | 'videos'; render(); }
     else if (d.by) { state.top.by = d.by as 'plays' | 'ms'; render(); }
     else if (d.impHide) {
@@ -1002,7 +1049,7 @@ function wire(): void {
     if (el.dataset?.impacct !== undefined) { await assignFile(el.dataset.impacct, el.value); return; }
     if (id === 'syncAddr') { state.sync.addrIn = el.value; return; }
     if (id === 'syncCode') { state.sync.codeIn = el.value; return; }
-    if (id === 'device') { state.device = el.value.trim() || 'This browser'; await setMeta('device', state.device); return; }
+    if (id === 'device') { state.device = el.value.trim() || defaultDevice(); await setMeta('device', state.device); return; }
     if (id === 'range') f.range = el.value as Filter['range'];
     else if (id === 'from') f.from = el.value; else if (id === 'to') f.to = el.value;
     else if (id === 'minMs') f.minMs = Number(el.value);
@@ -1061,7 +1108,7 @@ function wire(): void {
   // The app opens straight to Home since round 13 and showed a blank page until then (owner: "nothing is loading").
   wire();
   if (state.tab === 'home') {
-    state.thumbs = await getMeta('thumbs', true); state.channelPics = await getMeta('channelPics', false);
+    state.thumbs = await getMeta('thumbs', true); state.channelPics = await getMeta('channelPics', true);
     (window as unknown as { __tvFeed?: () => void }).__tvFeed = () => { void loadFeed().then(() => { if (state.tab === 'home') render(); }); };
     render(); void loadFeed().then(() => { if (state.tab === 'home') render(); });
   }
@@ -1094,16 +1141,16 @@ function wire(): void {
   };
   // the Android app calls this when it stored a watch and when the stats view is shown (there is no BroadcastChannel between its two WebViews)
   // the app's native settings changed something the page also keeps (quality, caption size, pictures): read it again; and open a tab on request
-  (window as unknown as { __tvReload?: () => void }).__tvReload = () => { void (async () => { state.look = normalizeLook(await getMeta<unknown>('look', null)); state.thumbs = await getMeta('thumbs', false); state.channelPics = await getMeta('channelPics', false); render(); })(); };
+  (window as unknown as { __tvReload?: () => void }).__tvReload = () => { void (async () => { state.look = normalizeLook(await getMeta<unknown>('look', null)); state.thumbs = await getMeta('thumbs', false); state.channelPics = await getMeta('channelPics', true); render(); })(); };
   (window as unknown as { __tvTab?: (t: string) => void }).__tvTab = (t) => {
     if (t === 'stats') { if (screenOf(state.tab) !== 'stats') state.tab = lastTab.stats ?? 'overview'; }
     else if (t === 'you' || t === 'home' || TABS.some(([id]) => id === t)) state.tab = t as Tab;
     else return;
     if (t === 'home') void loadFeed().then(render);
-    state.notice = null; render(); window.scrollTo(0, 0);
+    state.notice = null; render(); jumpTop();
   };
   // the app has a new or longer feed list for our Home
-  (window as unknown as { __tvFeedReload?: () => void }).__tvFeedReload = () => { if (state.tab !== 'home') return; state.feed = null; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); appNative()?.feedReload?.(); };
+  (window as unknown as { __tvFeedReload?: () => void }).__tvFeedReload = () => { if (state.tab !== 'home') return; state.feed = null; render(); jumpTop(true); appNative()?.feedReload?.(); };
   (window as unknown as { __tvFeed?: () => void }).__tvFeed = () => { void loadFeed().then(() => { if (state.tab === 'home') render(); }); };
   (window as unknown as { __tvPair?: (h: string, p: number, c: string) => void }).__tvPair = (h, p, c) => { void pairFromQr(h, p, c); };
   (window as unknown as { __tvChanged?: () => void }).__tvChanged = () => { void live(); };

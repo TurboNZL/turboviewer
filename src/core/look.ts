@@ -21,7 +21,7 @@ export function pickQuality(want: string, offered: string[]): string | null {
 }
 
 export const CAPTION_SIZES = { min: 50, max: 300, step: 10 } as const;
-export const DEFAULT_CAPTIONS: Captions = { size: 100, color: '#ffffff', bg: '#000000', bgOpacity: 75, edge: 'none', font: 'default' };
+export const DEFAULT_CAPTIONS: Captions = { size: 100, color: '#ffffff', bg: '#000000', bgOpacity: 0, edge: 'shadow', font: 'default' };
 export const DEFAULT_LOOK: Look = { captions: { ...DEFAULT_CAPTIONS }, page: 'app', theme: null, quality: 'auto' };
 /** Caption colours offered as swatches (no colour wheel: a native colour input is the OS's control, not the theme's). */
 export const CAPTION_TEXT_COLOURS = ['#ffffff', '#ffff00', '#00ffff', '#00ff00', '#ff79c6', '#000000'];
@@ -40,8 +40,8 @@ export function normalizeLook(raw: unknown): Look {
   const captions: Captions = {
     size: Number.isFinite(size) ? clamp(Math.round(size), CAPTION_SIZES.min, CAPTION_SIZES.max) : 100,
     color: hexOr(c.color, DEFAULT_CAPTIONS.color), bg: hexOr(c.bg, DEFAULT_CAPTIONS.bg),
-    bgOpacity: Number.isFinite(Number(c.bgOpacity)) ? clamp(Number(c.bgOpacity), 0, 100) : 75,
-    edge: c.edge === 'shadow' || c.edge === 'outline' ? c.edge : 'none',
+    bgOpacity: Number.isFinite(Number(c.bgOpacity)) ? clamp(Number(c.bgOpacity), 0, 100) : DEFAULT_CAPTIONS.bgOpacity,
+    edge: c.edge === 'shadow' || c.edge === 'outline' || c.edge === 'none' ? c.edge : DEFAULT_CAPTIONS.edge,
     font: CAPTION_FONTS.some(([v]) => v === c.font) ? c.font! : 'default',
   };
   return { captions, page: r.page === 'off' ? 'off' : 'app', theme: normalizeTokens(r.theme), quality: QUALITIES.some(([v]) => v === r.quality) ? (r.quality as string) : 'auto' };
@@ -83,7 +83,8 @@ export const captionFamily = (f: string) => FAMILIES[f] ?? 'inherit';
 
 /** Caption CSS. The size is not here: YouTube writes each caption's size inline in px, so the page script scales that number (see page-look.ts). */
 export function captionCss(c: Captions): string {
-  const base = c.color === DEFAULT_CAPTIONS.color && c.bg === DEFAULT_CAPTIONS.bg && c.bgOpacity === DEFAULT_CAPTIONS.bgOpacity && c.edge === 'none' && c.font === 'default';
+  // YouTube's own caption look (white on 75% black, no edge): nothing to override
+  const base = c.color === '#ffffff' && c.bg === '#000000' && c.bgOpacity === 75 && c.edge === 'none' && c.font === 'default';
   if (base) return '';
   return `.ytp-caption-segment,.caption-visual-line .ytp-caption-segment,.captions-text .ytp-caption-segment{color:${c.color}!important;background-color:${rgba(c.bg, c.bgOpacity / 100)}!important;text-shadow:${EDGES[c.edge]}!important;font-family:${captionFamily(c.font)}!important}`;
 }
