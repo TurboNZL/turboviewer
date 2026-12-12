@@ -1030,6 +1030,11 @@ function wire(): void {
   if (inExtension() && !framed && !new URLSearchParams(location.search).has('direct') && /^chrome-extension:$/.test(location.protocol)) {
     location.replace(`https://www.youtube.com/feed/you?tvtab=${encodeURIComponent(state.tab)}`); return;
   }
+  // tell the youtube.com page that holds this frame how far it got (takeover.ts shows a way out when it hears nothing)
+  const tell = (stage: string) => { if (framed) try { window.parent.postMessage({ tv: stage }, 'https://www.youtube.com'); } catch { /* ignore */ } };
+  tell('started');
+  window.addEventListener('error', (e) => tell(`error: ${String(e.message).slice(0, 160)}`));
+  window.addEventListener('unhandledrejection', (e) => tell(`error: ${String((e as PromiseRejectionEvent).reason).slice(0, 160)}`));
   if (inExtension()) document.body.classList.add('tv-ext');
   if (framed) document.body.classList.add('tv-framed');
   // Home needs no history: draw it (and take taps) before the history loads, which takes seconds with tens of thousands of watches on a phone.
@@ -1044,6 +1049,7 @@ function wire(): void {
   if (state.tab !== 'home') { const v = document.getElementById('view'); if (v && !v.innerHTML.trim()) v.innerHTML = '<div class="card"><p>Loading your history…</p></div>'; }
   try { await load(); } catch (e) { loadError = `The history could not be loaded: ${e instanceof Error ? e.message : String(e)}`; }
   feedback.refresh();
+  tell(loadError ? `error: ${loadError.slice(0, 160)}` : 'loaded');
   watchThemeTokens((t) => { void themeChanged(t); });
   // the app's dock (its own small page) wears the same engine look: hand it the appearance whenever it changes (a new UI style keeps the colours)
   if (nativeApp()) { const keep = () => { void setMeta('appearance', themes.appearance()); }; keep(); themes.onAppearance(keep); }

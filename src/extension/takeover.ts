@@ -22,7 +22,24 @@ function take(tab: string): void {
   frame.id = 'tv-takeover';
   frame.src = api.runtime.getURL(`stats.html?tab=${encodeURIComponent(tab)}&framed=1`);
   frame.allow = 'clipboard-write; fullscreen';
-  body.append(frame);
+  // a note under the frame: hidden once the page inside says it loaded, shown with the reason (and a way to YouTube's own page) when it does not
+  const note = d.createElement('div');
+  note.setAttribute('style', 'position:fixed;left:16px;right:16px;bottom:16px;z-index:2;padding:12px 16px;border-radius:12px;background:#222;color:#eee;font:14px system-ui,sans-serif;display:none');
+  let stage = 'not started';
+  const show = () => {
+    note.textContent = '';
+    const p = d.createElement('div'); p.textContent = `TurboViewer's page did not finish loading here (${stage}). `;
+    const a = d.createElement('a'); a.href = `${location.pathname}?tv=off`; a.textContent = 'Open YouTube’s own page'; a.style.color = '#8cf';
+    note.append(p, a); note.style.display = 'block';
+  };
+  window.addEventListener('message', (e) => {
+    if (e.source !== frame.contentWindow) return;
+    const m = (e.data as { tv?: unknown } | null)?.tv; if (typeof m !== 'string') return;
+    stage = m.slice(0, 200);
+    if (stage === 'loaded') note.style.display = 'none'; else if (stage.startsWith('error')) show();
+  });
+  setTimeout(() => { if (stage !== 'loaded') show(); }, 12_000);
+  body.append(frame, note);
   root.append(head, body);
   frame.focus();
 }

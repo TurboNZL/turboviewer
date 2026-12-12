@@ -136,6 +136,9 @@ public class MainActivity extends Activity {
         stats = new WebView(this);
         content = new FrameLayout(this);
         content.addView(yt, new FrameLayout.LayoutParams(-1, -1));
+        // In PiP the window is tiny; if YouTube's page shrank with it, YouTube stopped playing (owner, round 13). The page keeps the phone's width:
+        // it is laid out at that width with the PiP window's shape and drawn scaled down, so YouTube never sees a tiny viewport.
+        content.addOnLayoutChangeListener((lv, l1, t1, r1, b1, l0, t0, r0, b0) -> { if (r1 - l1 != r0 - l0 || b1 - t1 != b0 - t0) ui.post(this::fitPip); });
         shortsWeb = new WebView(this);
         shortsWeb.setVisibility(View.GONE);
         content.addView(shortsWeb, new FrameLayout.LayoutParams(-1, -1));
@@ -495,10 +498,33 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT < 31 && playing && !showingStats && Prefs.sp(this).getBoolean("pipAuto", true)) enterPip();
     }
 
+    /** Width of the page before PiP, in px (kept so the page is never laid out narrower than the phone). */
+    private int pagePxW = 0;
+
+    private void fitPip() {
+        int pw = content.getWidth(), ph = content.getHeight();
+        if (!inPip || pw <= 0 || ph <= 0) {
+            if (yt.getScaleX() != 1f || yt.getLayoutParams().width != -1) {
+                yt.setScaleX(1f); yt.setScaleY(1f);
+                yt.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
+            }
+            if (!inPip && pw > 0) pagePxW = pw;
+            return;
+        }
+        int w = Math.max(pw, pagePxW > 0 ? pagePxW : pw), h = Math.max(1, Math.round(w * (ph / (float) pw)));
+        float k = pw / (float) w;
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) yt.getLayoutParams();
+        if (lp.width != w || lp.height != h) yt.setLayoutParams(new FrameLayout.LayoutParams(w, h));
+        yt.setPivotX(0f); yt.setPivotY(0f); yt.setScaleX(k); yt.setScaleY(k);
+        addEvent("{\"e\":\"pip-fit\",\"pw\":" + pw + ",\"ph\":" + ph + ",\"w\":" + w + ",\"h\":" + h + "}");
+    }
+
     @Override
     public void onPictureInPictureModeChanged(boolean isInPip, Configuration cfg) {
         super.onPictureInPictureModeChanged(isInPip, cfg);
+        if (isInPip && content.getWidth() > 0 && pagePxW == 0) pagePxW = content.getWidth();
         inPip = isInPip;
+        fitPip();
         dockBox.setVisibility(isInPip ? View.GONE : View.VISIBLE);
         updateShortsUi();
         yt.evaluateJavascript("window.__tvPip&&__tvPip(" + isInPip + ")", null);
