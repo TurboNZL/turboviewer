@@ -11,8 +11,12 @@ const api = ((globalThis as unknown as { browser?: Rt }).browser ?? (globalThis 
 
 function take(tab: string): void {
   try { window.stop(); } catch { /* already stopped */ }
+  // round 13: with YouTube's half-loaded document kept (stop + replaceChildren), the browser laid the frame out but never painted it (owner: the frame's
+  // page was there with visible styles, yet nothing showed and nothing could be picked in DevTools). A fresh empty document has nothing holding rendering back.
+  try { document.open(); document.close(); } catch { /* keep the old document and empty it below */ }
   const d = document, root = d.documentElement;
   root.replaceChildren();
+  for (const a of [...root.attributes]) root.removeAttribute(a.name);
   const head = d.createElement('head'), body = d.createElement('body');
   const title = d.createElement('title'); title.textContent = 'TurboViewer';
   const style = d.createElement('style');
@@ -56,6 +60,14 @@ function take(tab: string): void {
   body.append(frame, note);
   root.append(head, body);
   frame.focus();
+  // if this page still does not paint (no animation frame comes while it is shown), open TurboViewer's own page in this tab instead of a blank one
+  let painted = false;
+  requestAnimationFrame(() => { painted = true; });
+  setTimeout(() => {
+    if (painted || d.visibilityState !== 'visible') return;
+    stages.push('no paint');
+    location.replace(api.runtime.getURL(`stats.html?tab=${encodeURIComponent(tab)}&direct=1`));
+  }, 3_000);
 }
 
 const first = tabFor(location.pathname, location.search);
