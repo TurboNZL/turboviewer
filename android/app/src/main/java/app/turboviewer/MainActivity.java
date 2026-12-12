@@ -203,12 +203,25 @@ public class MainActivity extends Activity {
         boolean deep = start != null && Policy.allowedHost(start.getHost());
         yt.loadUrl(deep ? start.toString() : HOME);
         // a cold start opens TurboViewer's own Home, not YouTube's page behind it (owner, round 13)
-        if (!deep && ownHome()) showHome(false);
+        // YouTube must load VISIBLE once: a WebView hidden from the start counts as a hidden page, and YouTube then holds back the Home data our list
+        // is built from (2026.12.22 opened with nothing loading). It stays visible under the stats page until the Home cards arrive.
+        if (!deep && ownHome()) { statsStartTab = "home"; showHome(false); yt.setVisibility(View.VISIBLE); warmHome = true; yt.postDelayed(this::endWarmHome, 15000); }
         // The stats page is only needed when it is opened (or a little after the first page is up), so it does not compete with YouTube at start.
         yt.postDelayed(this::loadStatsOnce, 6000);
     }
 
     /** The preview switch in Settings: Home is our own list of YouTube's Home feed. */
+    /** True from a cold start on our Home until YouTube's Home data has arrived (YouTube stays visible underneath meanwhile). */
+    private boolean warmHome = false;
+    /** The tab the stats page opens on when it is first loaded (null: its own default), so a cold start on Home never shows another screen first. */
+    private String statsStartTab = null;
+
+    private void endWarmHome() {
+        if (!warmHome) return;
+        warmHome = false;
+        if (showingStats && appScreen.equals("home")) yt.setVisibility(View.INVISIBLE);
+    }
+
     private boolean ownHome() {
         return !"false".equals(store.getMeta("ownHome").trim()); // on unless switched off (owner, round 13: it works well now)
     }
@@ -227,7 +240,7 @@ public class MainActivity extends Activity {
         if (statsLoaded) return;
         statsLoaded = true;
         mark("statsPageLoadStarted");
-        stats.loadUrl(STATS_URL);
+        stats.loadUrl(statsStartTab == null ? STATS_URL : STATS_URL + "?tab=" + statsStartTab);
     }
 
     private void goYoutube(String path) {
@@ -621,6 +634,7 @@ public class MainActivity extends Activity {
             if (page == null || json == null || json.length() > 1_000_000 || !page.matches("home|subscriptions|search|channel")) return;
             feeds.put(page, json);
             if (page.equals("home")) runOnUiThread(() -> {
+                endWarmHome();
                 if (showingStats && appScreen.equals("home")) stats.evaluateJavascript("window.__tvFeed&&window.__tvFeed()", null);
             });
         }
@@ -986,7 +1000,7 @@ public class MainActivity extends Activity {
         show(true);
         appScreen = screen;
         highlight(null);
-        statsTab(tab, 25);
+        statsTab(tab, 60);
     }
 
     /** The page may still be loading: wait (up to ~25 s) for its tab function. */
@@ -1069,6 +1083,7 @@ public class MainActivity extends Activity {
     };
 
     private void show(boolean showStats) {
+        warmHome = false;
         showingStats = showStats;
         if (settings != null) settings.setVisibility(View.GONE);
         if (!showStats) appScreen = "";

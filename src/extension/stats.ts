@@ -124,7 +124,8 @@ function empty(): string {
 
 /** A small notice on every tab when a newer release is out; the Data tab has the controls. */
 function updateBanner(): string {
-  return isUpdate(state.update) && state.tab !== 'data' ? `<div class="notice" role="status">TurboViewer ${esc(state.update.latest.version)} is available (you have ${esc(currentVersion())}). <button class="btn" data-go="data">Update</button></div>` : '';
+  // the Updates card lives on This App (owner, round 13: the button opened Data)
+  return isUpdate(state.update) && state.tab !== 'app' ? `<div class="notice" role="status">TurboViewer ${esc(state.update.latest.version)} is available (you have ${esc(currentVersion())}). <button class="btn" data-go="app" data-anchor="updates">Update</button></div>` : '';
 }
 
 const isFirefox = () => /Firefox\//.test(navigator.userAgent);
@@ -151,7 +152,7 @@ function updatesCard(): string {
     ? `${helperSteps(u.latest)}${inPlace ? `<p class="muted">Or, in this browser, pick the extension's folder once and install from here:</p><div class="form"><button class="btn" id="updPick">${state.folder ? `Folder: ${esc(state.folder)} (change)` : 'Choose the extension folder'}</button><button class="btn" id="updInstall"${state.folder && !state.updateBusy ? '' : ' disabled'}>Install ${esc(u.latest.version)}</button></div>` : ''}`
     : isFirefox() ? `<p class="muted">Firefox updates this extension by itself when it was installed from the signed .xpi from the releases page (it checks about once a day). To update right now: Firefox menu → Add-ons → TurboViewer → ⋯ → Check for updates.</p><div class="form"><a class="btn" style="text-decoration:none" href="${esc(u.latest.page)}" target="_blank" rel="noreferrer noopener">Open the release page</a></div>`
     : `<div class="form"><a class="btn btn-accent" style="text-decoration:none" href="${esc(u.latest.zipUrl ?? u.latest.page)}" target="_blank" rel="noreferrer noopener">Download ${esc(u.latest.version)}</a></div><p class="muted">This browser cannot write to the extension folder. A signed Firefox install updates itself; otherwise download the zip and replace the files.</p>`;
-  return `<h2>Updates</h2><div class="card">${head}${how}${state.updateMsg ? `<div class="notice" role="status">${esc(state.updateMsg)}</div>` : ''}
+  return `<h2 id="updates">Updates</h2><div class="card">${head}${how}${state.updateMsg ? `<div class="notice" role="status">${esc(state.updateMsg)}</div>` : ''}
     ${state.updateProblem ? `<div class="notice bad" role="status">${esc(state.updateProblem)}</div>` : ''}
     ${sw('autoUpdate', state.autoUpdate, 'Check for updates every 12 hours')}<div class="form"><button class="btn" id="updCheck"${state.updateBusy ? ' disabled' : ''}>Check now</button></div>
     <p class="muted">A check is one anonymous request to this project's GitHub releases page, with nothing about you in it. Turn it off and nothing is ever sent.</p></div>`;
@@ -927,7 +928,7 @@ function wire(): void {
     if (t.id === 'syncServe') { await phoneSyncStart(); return; }
     if (t.id === 'syncStop') { syncNative()?.syncStop?.(); clearInterval(syncTimer); Object.assign(state.sync, { code: '', msg: '' }); render(); return; }
     if (t.id === 'syncNow') { await computerSync(); return; }
-    if (d.tab || d.go) { state.tab = (d.tab ?? d.go) as Tab; state.notice = null; render(); window.scrollTo(0, 0); $('view').focus({ preventScroll: true }); }
+    if (d.tab || d.go) { state.tab = (d.tab ?? d.go) as Tab; state.notice = null; render(); window.scrollTo(0, 0); $('view').focus({ preventScroll: true }); if (d.anchor) document.getElementById(d.anchor)?.scrollIntoView({ block: 'start' }); }
     else if (d.kind) { state.top.kind = d.kind as 'channels' | 'videos'; render(); }
     else if (d.by) { state.top.by = d.by as 'plays' | 'ms'; render(); }
     else if (d.impHide) {
@@ -1028,7 +1029,15 @@ function wire(): void {
   }
   if (inExtension()) document.body.classList.add('tv-ext');
   if (framed) document.body.classList.add('tv-framed');
-  await load(); wire(); feedback.refresh();
+  // Home needs no history: draw it (and take taps) before the history loads, which takes seconds with tens of thousands of watches on a phone.
+  // The app opens straight to Home since round 13 and showed a blank page until then (owner: "nothing is loading").
+  wire();
+  if (state.tab === 'home') {
+    state.thumbs = await getMeta('thumbs', true); state.channelPics = await getMeta('channelPics', false);
+    (window as unknown as { __tvFeed?: () => void }).__tvFeed = () => { void loadFeed().then(() => { if (state.tab === 'home') render(); }); };
+    render(); void loadFeed().then(() => { if (state.tab === 'home') render(); });
+  }
+  await load(); feedback.refresh();
   watchThemeTokens((t) => { void themeChanged(t); });
   // the app's dock (its own small page) wears the same engine look: hand it the appearance whenever it changes (a new UI style keeps the colours)
   if (nativeApp()) { const keep = () => { void setMeta('appearance', themes.appearance()); }; keep(); themes.onAppearance(keep); }
