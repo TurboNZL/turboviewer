@@ -12,6 +12,8 @@ import assert from 'node:assert/strict';
 import { synth, synthFeed } from './fixtures/synth.mjs';
 import { parseFeed } from '../src/core/feed.ts';
 import { makeBackup } from '../src/core/backup.ts';
+/** Opens one of the stats page's tabs. The in-page tab strip only lists the tabs of the screen that shows (Stats or Settings), so tests go through the page's own __tvTab. */
+const goTab = async (p, t) => { await p.evaluate((x) => window.__tvTab(x), t); await p.waitForFunction((x) => document.body.dataset.tab === x, t); };
 
 const { chromium } = createRequire('/opt/node-tools/node_modules/')('playwright');
 const web = resolve('dist/android-assets/web'), work = mkdtempSync(join(tmpdir(), 'tv-and-'));
@@ -58,15 +60,15 @@ await stats.setInputFiles('#takeout', join(work, 'watch-history.json'));
 await stats.waitForFunction(() => /watch-history\.json: 1588 watches/.test(document.querySelector('.notice')?.textContent ?? ''));
 // a reload must find everything again: it came back from the (fake) native store, not from this page
 await stats.reload(); await stats.waitForSelector('#tabs .tab');
-await stats.click('[data-tab="overview"]');
+await goTab(stats, 'overview');
 assert.match(await stats.textContent('.tile b'), /^2927$|^2801$|^\d{4}$/, 'history survives a reload through the native store');
-for (const tab of ['top', 'activity', 'insights', 'history']) { await stats.click(`[data-tab="${tab}"]`); assert.equal(await stats.$eval('main', (m) => /NaN|undefined/.test(m.textContent)), false, tab); }
+for (const tab of ['top', 'activity', 'insights', 'history']) { await goTab(stats, tab); assert.equal(await stats.$eval('main', (m) => /NaN|undefined/.test(m.textContent)), false, tab); }
 // export goes through the app's save dialog, not a blob download
-await stats.click('[data-tab="data"]'); await stats.click('#export');
+await goTab(stats, 'data'); await stats.click('#export');
 const saved = await stats.evaluate(() => window.__saved);
 assert.equal(saved.length, 1); assert.match(saved[0][0], /^turboviewer-backup-.*\.json$/); assert.ok(saved[0][1] > 100_000);
 // the app updater: the page sees the app's version and offers the .apk through the app
-await stats.click('[data-tab="app"]');
+await goTab(stats, 'app');
 // app-only settings: ad switch, captions, page theme (saved through the native store the page script reads at start)
 await stats.waitForSelector('#adsOn'); await stats.click('#adsOn'); assert.equal(await stats.getAttribute('#adsOn', 'aria-checked'), 'false'); assert.equal(await stats.evaluate(() => localStorage.getItem('fake.ads')), 'off');
 const setSelA = (id, v) => stats.evaluate(([i, x]) => { const e = document.getElementById(i); e.value = x; e.dispatchEvent(new Event('change', { bubbles: true })); }, [id, v]);
@@ -83,7 +85,7 @@ assert.equal(await stats.$$eval('.you-link', (l) => l.length), 6);
 assert.equal(await stats.evaluate(() => getComputedStyle(document.getElementById('tabs')).display + getComputedStyle(document.getElementById('filters')).display), 'nonenone', 'the tab bar and filters are hidden on You');
 await stats.click('.you-link >> nth=0'); assert.equal(await stats.evaluate(() => window.__opened), '/feed/subscriptions', 'Subscriptions lives under You');
 await stats.screenshot({ path: process.env.SHOTS ? process.env.SHOTS + '/7-you.png' : '/tmp/you.png', fullPage: true });
-await stats.evaluate(() => window.__tvTab('stats')); await stats.waitForFunction(() => document.querySelector('#tabs [aria-selected=true]')?.dataset.tab === 'overview');
+await stats.evaluate(() => window.__tvTab('stats')); await stats.waitForFunction(() => document.querySelector('#tabs [aria-selected=true]')?.dataset.tab === 'history'); // Stats comes back on its last tab
 await stats.evaluate(() => window.__tvTab('app')); // back to where the test was
 await stats.click('#updCheck');
 await stats.waitForSelector('#updApk');
@@ -95,7 +97,7 @@ assert.ok(overflow <= 1, `no sideways scroll on a phone: ${overflow}`);
 assert.deepEqual(errors, [], 'no page errors on the stats page');
 
 // diagnostics: off until switched on, shows exactly what would go, sends one PUT to the repo contents API
-await stats.click('[data-tab="app"]');
+await goTab(stats, 'app');
 assert.equal(await stats.$('#diagSend'), null, 'nothing to send while the switch is off');
 await stats.click('#diagOn'); await stats.fill('#diagToken', 'ghp_faketoken'); await stats.dispatchEvent('#diagToken', 'change'); await stats.waitForSelector('#diagSend:not([disabled])');
 await stats.click('#diagShow');
@@ -251,6 +253,27 @@ for (const ui of ['liquid', 'expressive', 'holo', 'spotify', 'ytmusic', 'zune'])
   await home.screenshot({ path: join(shots, `9-home-${ui}.png`) });
 }
 assert.deepEqual(errs3, [], 'no page errors on Home');
+
+// ---------- 4. the dock, drawn by the engine (dock.html in its own small WebView) ----------
+const dock = await ctx.newPage();
+const errs4 = []; dock.on('pageerror', (e) => errs4.push(e.message));
+await dock.setViewportSize({ width: 390, height: 90 });
+await dock.addInitScript(() => { window.__taps = []; window.__h = 0; window.__look = JSON.stringify({ theme: 'system', ui: 'expressive' }); window.TVDock = { tap: (id) => window.__taps.push(id), height: (px) => { window.__h = px; }, ready: () => { window.__ready = true; }, appearance: () => window.__look }; });
+await dock.goto(`${base}/dock.html`);
+await dock.waitForFunction(() => window.__ready && window.__h > 0);
+assert.equal(await dock.$$eval('#dock .bt-tab', (e) => e.length), 5, 'five dock entries');
+assert.equal(await dock.getAttribute('html', 'data-ui'), 'expressive', 'the dock wears the look the settings page chose');
+await dock.click('[data-screen="stats"]');
+assert.deepEqual(await dock.evaluate(() => window.__taps), ['stats']);
+for (const ui of ['liquid', 'expressive', 'holo', 'spotify', 'ytmusic', 'zune']) {
+  await dock.evaluate((u) => { window.__look = JSON.stringify({ theme: 'system', ui: u }); window.__tvDockTheme(); window.__tvDock('home'); }, ui);
+  await dock.waitForTimeout(500);
+  assert.equal(await dock.getAttribute('html', 'data-ui'), ui);
+  const h = await dock.evaluate(() => window.__h);
+  assert.ok(h >= 48 && h <= 120, `dock height in ${ui}: ${h}`);
+  await dock.screenshot({ path: join(shots, `10-dock-${ui}.png`) });
+}
+assert.deepEqual(errs4, [], 'no page errors in the dock');
 
 await browser.close(); server.close();
 console.log('ANDROID WEB E2E OK');

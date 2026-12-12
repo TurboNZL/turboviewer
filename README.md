@@ -22,7 +22,7 @@ and if you ever leave, your history comes with you.
 - **Update checks**: one anonymous request to this project's GitHub releases every 12 hours (switchable off) puts an arrow on the toolbar button. Installing is always your press of *Update now*; Firefox updates a signed install on its own.
 - **`turboviewer.com`** typed in the address bar opens the stats page (the browser redirects it; the site is never contacted).
 - **Themes** from the TurboNZL engine (Liquid Glass and friends), built in; nothing downloaded.
-- **Private by construction**: it only contacts GitHub for update checks (off switch), has no analytics, and thumbnails are off by default (they would be fetched from YouTube).
+- **Private by construction**: it contacts GitHub only for update checks (off switch) and YouTube only for what you open there (thumbnails, which can be switched off, and youtube.com's Home when you open TurboViewer's Home), and has no analytics.
 
 ## Install
 **Android:** download `turboviewer-<version>-android.apk` from the [latest release](https://github.com/turbonzl/turboviewer/releases/latest) and open it (see [`docs/guides/PHONE.md`](docs/guides/PHONE.md)).

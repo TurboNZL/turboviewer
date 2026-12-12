@@ -63,6 +63,18 @@ final class Policy {
     }
 
     /** Android refuses a picture-in-picture window outside 1:2.39 .. 2.39:1; a video of unknown size is 16:9. Returns {width, height}. */
+    /** A Short on YouTube (m.youtube.com/shorts/...): picture in picture then gets previous/next Short buttons. */
+    static boolean isShortsUrl(String url) {
+        if (url == null) return false;
+        try {
+            java.net.URI u = new java.net.URI(url);
+            String host = u.getHost(), path = u.getPath();
+            return host != null && (host.equals("youtube.com") || host.endsWith(".youtube.com")) && path != null && path.startsWith("/shorts");
+        } catch (java.net.URISyntaxException | RuntimeException e) {
+            return false;
+        }
+    }
+
     static int[] pipRatio(int w, int h) {
         if (w <= 0 || h <= 0) return new int[]{16, 9};
         double r = (double) w / h;

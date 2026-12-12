@@ -8,14 +8,23 @@
 <link rel="stylesheet" href="stats.css">
 </head>
 <body>
-<header class="top bt-top">
-  <img src="icons/icon-128.png" width="36" height="36" alt="">
-  <h1>TurboViewer</h1>
-  <nav id="tabs" class="tabs" role="tablist"></nav>
-</header>
-<section id="filters" class="filters" aria-label="Filters"></section>
-<main id="view" tabindex="-1"></main>
-<footer class="foot">Everything on this page is computed on this device from your local history. Nothing is sent anywhere.</footer>
+<!-- The engine's app shell (modules/appearance Layout): .bt-side with .bt-nav on a wide window, .bt-tabbar with .bt-tab on a narrow one.
+     The Android app has its own dock and hides both (body.tv-app). -->
+<div class="tv-frame">
+  <div class="tv-sidewrap"><aside id="side" class="bt-side bt-shell tv-side" aria-label="TurboViewer">
+    <div class="tv-brand"><img src="icons/icon-128.png" width="28" height="28" alt=""><b>TurboViewer</b></div>
+    <nav id="sideNav" class="tv-sidenav"><span class="bt-ind" aria-hidden="true"></span></nav>
+  </aside></div>
+  <div class="tv-pane">
+    <header class="top bt-top">
+      <nav id="tabs" class="tabs" role="tablist"></nav>
+    </header>
+    <section id="filters" class="filters" aria-label="Filters"></section>
+    <main id="view" tabindex="-1"></main>
+    <footer class="foot">Everything on this page is computed on this device from your local history. Nothing is sent anywhere.</footer>
+  </div>
+</div>
+<nav id="tabbar" class="bt-tabbar bt-shell tv-tabbar" aria-label="TurboViewer"><span class="bt-ind" aria-hidden="true"></span></nav>
 <script src="stats.js"></script>
 </body>
 </html>

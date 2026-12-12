@@ -64,4 +64,15 @@ public class PolicyTest {
             assertTrue(String.valueOf(bad), Policy.parsePairing(bad) == null);
         }
     }
+
+    @Test
+    public void shortsUrls() {
+        assertTrue(Policy.isShortsUrl("https://m.youtube.com/shorts/abcdefghijk"));
+        assertTrue(Policy.isShortsUrl("https://www.youtube.com/shorts"));
+        assertFalse(Policy.isShortsUrl("https://m.youtube.com/watch?v=abcdefghijk"));
+        assertFalse(Policy.isShortsUrl("https://evil.example/shorts/x"));
+        assertFalse(Policy.isShortsUrl("https://m.youtube.com.evil.example/shorts/x"));
+        assertFalse(Policy.isShortsUrl(null));
+        assertFalse(Policy.isShortsUrl("not a url %%"));
+    }
 }

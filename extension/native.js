@@ -75,6 +75,27 @@
     window.__tvPlayPauseAt = Date.now(); // tells the Shorts script this pause is the person's
     if (v) { if (v.paused) v.play(); else v.pause(); }
   };
+  // The previous/next buttons of picture in picture on a Short: scroll YouTube's Shorts list by one Short, as a swipe does. The list is the nearest
+  // scrolling box around the Short that plays (its tag names are YouTube's and change, so it is found by what it does, not by name); the page itself
+  // is the fallback. Reported as an event (how it scrolled, never what) so a diagnostics report can say whether it works on the real page.
+  window.__tvShortsStep = function (dir) {
+    var v = activeVideo(), how = 'none';
+    try {
+      var el = v ? v.parentElement : null;
+      while (el && el !== document.body) {
+        var cs = getComputedStyle(el);
+        if ((cs.overflowY === 'auto' || cs.overflowY === 'scroll') && el.scrollHeight > el.clientHeight + 10) break;
+        el = el.parentElement;
+      }
+      window.__tvPlayPauseAt = Date.now(); // a step is the person's doing: the Shorts script must not fight it
+      if (el && el !== document.body) { el.scrollBy({ top: dir * el.clientHeight, behavior: 'smooth' }); how = 'box'; }
+      else { window.scrollBy({ top: dir * innerHeight, behavior: 'smooth' }); how = 'page'; }
+    } catch (e) { how = 'error'; }
+    try { if (window.TVBridge && window.TVBridge.event) window.TVBridge.event(JSON.stringify({ e: 'pip-step', dir: dir > 0 ? 'next' : 'prev', how: how, shorts: location.pathname.indexOf('/shorts') === 0, pip: document.documentElement.classList.contains('tv-pip') })); } catch (err) { /* ignore */ }
+    // the next Short's video becomes the one marked for picture in picture once it is in view
+    if (document.documentElement.classList.contains('tv-pip')) setTimeout(function () { window.__tvPip(true); }, 700);
+    return how;
+  };
   var lastPlayback = '';
   function playback() {
     var v = activeVideo(), playing = !!v && !v.paused && !v.ended && v.readyState > 2;

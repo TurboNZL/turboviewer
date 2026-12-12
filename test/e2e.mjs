@@ -137,7 +137,7 @@ assert.match(await stats.textContent('.notice'), /1588 watches, 0 new/, 'importi
 assert.equal(await stats.$$eval('[data-imp-del]', (e) => e.length), 1, 'one imported-file group');
 assert.match(await stats.textContent('main'), /watch-history\.json\s*1588 watches/);
 await stats.screenshot({ path: join(shots, '2-data.png'), fullPage: true });
-const firstTile = async () => { await stats.click('[data-tab="overview"]'); const v = await stats.textContent('.tile b'); await stats.click('[data-tab="data"]'); return v; };
+const firstTile = async () => { await goTab(stats, 'overview'); const v = await stats.textContent('.tile b'); await goTab(stats, 'data'); return v; };
 const withFile = await firstTile();
 await stats.click('[data-imp-hide]');
 const hidden = await firstTile();
@@ -151,18 +151,27 @@ await stats.setInputFiles('#takeout', join(work, 'watch-history.json')); // and 
 await stats.waitForFunction(() => /watch-history\.json: 1588 watches, 1588 new/.test(document.querySelector('.notice')?.textContent ?? ''));
 
 for (const tab of ['overview', 'top', 'activity', 'insights', 'history']) {
-  await stats.click(`[data-tab="${tab}"]`);
+  await goTab(stats, tab);
   await stats.waitForTimeout(300);
   const bad = await stats.$$eval('main', (m) => /NaN|undefined|Infinity/.test(m[0].textContent));
   assert.equal(bad, false, `${tab} has NaN/undefined`);
   await stats.screenshot({ path: join(shots, `3-${tab}.png`), fullPage: tab !== 'history' });
 }
-const insightCount = (await stats.click('[data-tab="insights"]'), await stats.$$eval('.insight', (e) => e.length));
+const insightCount = (await goTab(stats, 'insights'), await stats.$$eval('.insight', (e) => e.length));
 assert.ok(insightCount >= 6, `expected several insights, got ${insightCount}`);
+
+// the engine's app shell: a side bar on a wide window, the phone tab bar at 390 px; Settings lists This extension and Data
+assert.equal(await stats.$$eval('#sideNav .bt-nav', (e) => e.length), 5, 'side bar entries');
+assert.ok(await stats.isVisible('#side'), 'side bar shows on a wide window');
+await stats.click('#sideNav [data-screen="settings"]');
+assert.deepEqual(await stats.$$eval('#tabs .tab', (e) => e.map((x) => x.textContent)), ['This extension', 'Data']);
+await stats.click('#sideNav [data-screen="stats"]');
+await stats.screenshot({ path: join(shots, '3-shell-wide.png') });
 
 // phone width
 await stats.setViewportSize({ width: 390, height: 800 });
-await stats.click('[data-tab="overview"]');
+await goTab(stats, 'overview');
+assert.ok(await stats.isVisible('#tabbar') && !(await stats.isVisible('#side')), 'the tab bar replaces the side bar at 390 px');
 const overflow = await stats.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 assert.ok(overflow <= 1, `horizontal overflow at 390px: ${overflow}`);
 await stats.screenshot({ path: join(shots, '4-phone-overview.png'), fullPage: true });
@@ -190,11 +199,11 @@ await ctx.route('https://github.com/TurboNZL/turboviewer/releases/download/**', 
   assert.match(lastDialog, /Name the new profile/);
   const accts = await stats.$$eval('[data-acct]', (els) => els.map((e) => e.getAttribute('data-acct')));
   assert.ok(accts.includes('Work'), 'the new profile is listed: ' + accts);
-  await stats.click('[data-tab="history"]'); await stats.waitForSelector('#filters #account');
+  await goTab(stats, 'history'); await stats.waitForSelector('#filters #account');
   await setSel2('account', 'Work'); await stats.waitForTimeout(400);
   assert.match(await stats.textContent('main'), /Takeout|Imported|Watched|fake|history/i === 0 ? /x/ : /./, 'filtered view renders');
   await setSel2('account', 'all');
-  await stats.click('[data-tab="data"]');
+  await goTab(stats, 'data');
   const ren = stats.locator('[data-acct="Work"]'); await ren.fill('Home'); await ren.dispatchEvent('change'); await stats.waitForTimeout(400);
   assert.ok((await stats.$$eval('[data-acct]', (els) => els.map((e) => e.getAttribute('data-acct')))).includes('Home'), 'renamed');
   dismissNext = true;
@@ -226,6 +235,8 @@ console.log('updater wrote', JSON.stringify(written));
   const wrapper = join(hostDir, 'host.py');
   writeFileSync(wrapper, `#!/usr/bin/env python3
 import importlib.util, json, sys
+/** Opens one of the stats page's tabs. The in-page tab strip only lists the tabs of the screen that shows (Stats or Settings), so tests go through the page's own __tvTab. */
+const goTab = async (p, t) => { await p.evaluate((x) => window.__tvTab(x), t); await p.waitForFunction((x) => document.body.dataset.tab === x, t); };
 spec = importlib.util.spec_from_file_location('h', ${JSON.stringify(join(process.cwd(), 'extension/native/turboviewer-updater.py'))})
 h = importlib.util.module_from_spec(spec); spec.loader.exec_module(h)
 zipb = open(${JSON.stringify(newZip)}, 'rb').read()

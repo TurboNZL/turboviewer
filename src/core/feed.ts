@@ -248,3 +248,22 @@ export function feedInfo(cards: FeedCard[], renderers: Record<string, number>, m
   return { cards: cards.length, kinds, missing, from, renderers: Object.fromEntries(top.map(([k, n]) => [kebab(k), n])), more, source: /^(initial|fetch|parse|none)$/.test(source) ? source : 'other', pageBy: pageBy === 'endpoint' ? 'endpoint' : 'path', responses, appends };
 }
 export const kebab = (k: string): string => k.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`);
+
+/**
+ * The page data YouTube puts in its HTML (`var ytInitialData = {...};</script>`), for the extension, which loads youtube.com's Home itself instead of
+ * running inside it. Returns null when it is not there or is not JSON. Only JSON.parse touches it: nothing in the page is run.
+ */
+export function initialDataFromHtml(html: string): unknown {
+  const m = /(?:var\s+ytInitialData|window\["ytInitialData"\]|ytInitialData)\s*=\s*\{/.exec(html);
+  if (!m) return null;
+  const start = m.index + m[0].length - 1;
+  const end = html.indexOf('</script>', start);
+  if (end < 0) return null;
+  let body = html.slice(start, end).trim();
+  body = body.replace(/;\s*(?:if\s*\(window\.ytcsi\)[\s\S]*)?$/, '').trim();
+  try { return JSON.parse(body); } catch { /* fall through */ }
+  // a script that goes on after the object: cut at the last "};"
+  const cut = body.lastIndexOf('};');
+  if (cut > 0) { try { return JSON.parse(body.slice(0, cut + 1)); } catch { /* not JSON */ } }
+  return null;
+}

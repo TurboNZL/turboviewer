@@ -14,6 +14,10 @@ rmSync('dist', { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
   await build({ ...common, entryPoints: { stats: 'src/extension/stats.ts' }, outdir: out, format: 'iife' });
   await build({ ...common, entryPoints: { 'content-android': 'src/extension/content-android.ts' }, outdir: out, format: 'iife' });
+  // the dock: the engine's tab bar in a small WebView of its own (dock.ts), so the bar is drawn by the chosen UI style like the rest of the app
+  await build({ ...common, entryPoints: { dock: 'src/extension/dock.ts' }, outdir: out, format: 'iife' });
+  cpSync('src/extension/dock.html', `${out}/dock.html`);
+  writeFileSync(`${out}/dock.css`, `${readFileSync('node_modules/turbothemes/dist/base.css', 'utf8')}\n${readFileSync('src/extension/dock-page.css', 'utf8')}`);
   cpSync('src/extension/stats.html', `${out}/stats.html`);
   writeFileSync(`${out}/stats.css`, `${readFileSync('node_modules/turbothemes/dist/base.css', 'utf8')}\n${readFileSync('src/extension/motion.css', 'utf8')}\n${readFileSync('src/extension/stats.css', 'utf8')}`);
   cpSync('extension/icons', `${out}/icons`, { recursive: true });

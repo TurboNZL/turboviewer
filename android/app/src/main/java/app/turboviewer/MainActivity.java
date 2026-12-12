@@ -61,6 +61,7 @@ import java.util.Collections;
 public class MainActivity extends Activity {
     private static final String HOME = "https://m.youtube.com/";
     private static final String STATS_URL = "https://appassets.androidplatform.net/assets/web/stats.html";
+    private static final String DOCK_URL = "https://appassets.androidplatform.net/assets/web/dock.html";
     private static final int REQ_FILE = 1, REQ_SAVE = 2;
     /** Dock colours: the engine theme chosen in Settings (look.theme), or these until the settings page has told the app. */
     private int accent = 0xFFFF4FB8, dim = 0xFF9A9AA8, barBg = 0xFF15151A, pageBg = 0xFF0B0B0E;
@@ -70,6 +71,12 @@ public class MainActivity extends Activity {
     private WebView yt, stats;
     private FrameLayout content, fullscreen;
     private LinearLayout bar;
+    /** The dock drawn by the engine (dock.html in a small WebView); `bar` (native buttons) is the fallback when it is switched off or does not load. */
+    private WebView dockWeb;
+    private LinearLayout dockBox;
+    private boolean dockReady;
+    private String dockScreen = "";
+    private final android.os.Handler ui = new android.os.Handler(android.os.Looper.getMainLooper());
     private Button tabHome, tabShorts, tabYou, tabStats, tabSettings;
     /** Which of the app's own screens shows while the YouTube view is hidden: "home", "you", "stats" or "settings" ("" when YouTube shows). */
     private String appScreen = "";
@@ -81,18 +88,37 @@ public class MainActivity extends Activity {
     private volatile boolean playing;
     private volatile int videoW, videoH;
     private static final String ACTION_PLAYPAUSE = "app.turboviewer.PLAYPAUSE";
+    private static final String ACTION_PREV = "app.turboviewer.PREV", ACTION_NEXT = "app.turboviewer.NEXT";
     private final BroadcastReceiver pipReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context c, Intent i) {
-            yt.evaluateJavascript("window.__tvPlayPause&&__tvPlayPause()", null);
+            String a = i.getAction() == null ? "" : i.getAction();
+            // previous/next scroll the Shorts list by one (native.js __tvShortsStep); play/pause toggles the Short or video on screen
+            if (a.equals(ACTION_PREV)) yt.evaluateJavascript("window.__tvShortsStep&&__tvShortsStep(-1)", null);
+            else if (a.equals(ACTION_NEXT)) yt.evaluateJavascript("window.__tvShortsStep&&__tvShortsStep(1)", null);
+            else yt.evaluateJavascript("window.__tvPlayPause&&__tvPlayPause()", null);
         }
     };
+
+    private IntentFilter pipFilter() {
+        IntentFilter f = new IntentFilter(ACTION_PLAYPAUSE);
+        f.addAction(ACTION_PREV);
+        f.addAction(ACTION_NEXT);
+        return f;
+    }
+
+    private RemoteAction pipAction(String action, int code, int icon, String label) {
+        PendingIntent pi = PendingIntent.getBroadcast(this, code, new Intent(action).setPackage(getPackageName()), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        return new RemoteAction(Icon.createWithResource(this, icon), label, label, pi);
+    }
     private View customView;
     private WebChromeClient.CustomViewCallback customCallback;
     private ValueCallback<Uri[]> fileCallback;
     private String pendingSaveText;
     private WebViewAssetLoader assets;
     private volatile String currentUrl = "";
+    /** The path the page reports after YouTube's own (in-page) navigation, which never starts a new page load. */
+    private volatile String currentPath = "";
     private long lastNotify;
 
     @Override
@@ -137,7 +163,12 @@ public class MainActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
-        root.addView(bar, new LinearLayout.LayoutParams(-1, -2));
+        dockBox = new LinearLayout(this);
+        dockBox.setOrientation(LinearLayout.VERTICAL);
+        dockBox.addView(bar, new LinearLayout.LayoutParams(-1, -2));
+        dockWeb = new WebView(this);
+        dockBox.addView(dockWeb, new LinearLayout.LayoutParams(-1, dp(64)));
+        root.addView(dockBox, new LinearLayout.LayoutParams(-1, -2));
         fullscreen = new FrameLayout(this);
         fullscreen.setBackgroundColor(0xFF000000);
         fullscreen.setVisibility(View.GONE);
@@ -150,6 +181,7 @@ public class MainActivity extends Activity {
         mark("onCreate");
         setupYoutube();
         setupStats();
+        setupDock();
         show(false);
         AdBlock.ready = () -> runOnUiThread(() -> {
             mark("filtersReady");
@@ -269,6 +301,7 @@ public class MainActivity extends Activity {
             @Override
             public void onPageStarted(WebView v, String url, Bitmap icon) {
                 currentUrl = url == null ? "" : url;
+                currentPath = "";
                 if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) v.evaluateJavascript(pageScripts, null);
             }
 
@@ -406,9 +439,10 @@ public class MainActivity extends Activity {
     private PictureInPictureParams pipParams() {
         int[] r = Policy.pipRatio(videoW, videoH);
         PictureInPictureParams.Builder b = new PictureInPictureParams.Builder().setAspectRatio(new android.util.Rational(r[0], r[1]));
-        Intent i = new Intent(ACTION_PLAYPAUSE).setPackage(getPackageName());
-        PendingIntent pi = PendingIntent.getBroadcast(this, 1, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        b.setActions(Collections.singletonList(new RemoteAction(Icon.createWithResource(this, playing ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play), playing ? "Pause" : "Play", playing ? "Pause" : "Play", pi)));
+        RemoteAction play = pipAction(ACTION_PLAYPAUSE, 1, playing ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play, playing ? "Pause" : "Play");
+        // on a Short, previous and next Short beside play/pause (owner, round 10); Android shows up to three actions
+        boolean shorts = currentPath.isEmpty() ? Policy.isShortsUrl(currentUrl) : currentPath.startsWith("/shorts");
+        b.setActions(shorts ? java.util.Arrays.asList(pipAction(ACTION_PREV, 2, android.R.drawable.ic_media_previous, "Previous Short"), play, pipAction(ACTION_NEXT, 3, android.R.drawable.ic_media_next, "Next Short")) : Collections.singletonList(play));
         if (Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(playing && !showingStats && Prefs.sp(this).getBoolean("pipAuto", true));
         return b.build();
     }
@@ -437,11 +471,11 @@ public class MainActivity extends Activity {
     public void onPictureInPictureModeChanged(boolean isInPip, Configuration cfg) {
         super.onPictureInPictureModeChanged(isInPip, cfg);
         inPip = isInPip;
-        bar.setVisibility(isInPip ? View.GONE : View.VISIBLE);
+        dockBox.setVisibility(isInPip ? View.GONE : View.VISIBLE);
         yt.evaluateJavascript("window.__tvPip&&__tvPip(" + isInPip + ")", null);
         if (isInPip) {
-            if (Build.VERSION.SDK_INT >= 33) registerReceiver(pipReceiver, new IntentFilter(ACTION_PLAYPAUSE), Context.RECEIVER_NOT_EXPORTED);
-            else registerReceiver(pipReceiver, new IntentFilter(ACTION_PLAYPAUSE));
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(pipReceiver, pipFilter(), Context.RECEIVER_NOT_EXPORTED);
+            else registerReceiver(pipReceiver, pipFilter());
         } else {
             try {
                 unregisterReceiver(pipReceiver);
@@ -539,7 +573,12 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void nav(String path) {
             if (path == null || path.length() > 200) return;
-            runOnUiThread(() -> highlight(path));
+            boolean wasShorts = currentPath.startsWith("/shorts");
+            currentPath = path;
+            runOnUiThread(() -> {
+                highlight(path);
+                if (wasShorts != path.startsWith("/shorts")) refreshPip(); // previous/next Short buttons come and go with Shorts
+            });
             mark("firstNav");
         }
 
@@ -668,6 +707,7 @@ public class MainActivity extends Activity {
         public void setMeta(String key, String json) {
             store.setMeta(key, json);
             if (key.equals("account") || key.equals("device") || key.equals("look")) runOnUiThread(() -> pushLook());
+            else if (key.equals("appearance") && dockWeb != null) runOnUiThread(() -> dockWeb.evaluateJavascript("window.__tvDockTheme&&__tvDockTheme()", null));
         }
 
         /** LAN sync: serve this sealed history on the local network; returns the address the computer types in ("" when it could not start). */
@@ -977,6 +1017,10 @@ public class MainActivity extends Activity {
 
         @Override
         public void setFlag(String key, boolean on) {
+            if (key.equals("webDock")) {
+                setWebDock(on);
+                return;
+            }
             store.setMeta(key, on ? "true" : "false");
             stats.evaluateJavascript("window.__tvReload&&window.__tvReload()", null);
         }
@@ -1009,6 +1053,125 @@ public class MainActivity extends Activity {
         tabYou.setTextColor(showingStats ? (appScreen.equals("you") ? accent : dim) : (p.startsWith("/feed/") || p.startsWith("/playlist") || p.startsWith("/channel") || p.startsWith("/@")) && !p.equals("/feed/explore") ? accent : dim);
         tabStats.setTextColor(showingStats && appScreen.equals("stats") ? accent : dim);
         tabSettings.setTextColor(showingStats && appScreen.equals("settings") ? accent : dim);
+        String screen = showingStats ? appScreen : (p.startsWith("/shorts") ? "shorts" : (p.startsWith("/feed/") || p.startsWith("/playlist") || p.startsWith("/channel") || p.startsWith("/@")) && !p.equals("/feed/explore") ? "you" : (p.equals("/") || p.equals("") || p.equals("/results") || p.startsWith("/watch")) ? "home" : "");
+        if (!screen.equals(dockScreen) && dockWeb != null) {
+            dockScreen = screen;
+            dockWeb.evaluateJavascript("window.__tvDock&&__tvDock('" + screen + "')", null);
+        }
+    }
+
+    // ---------- the engine's dock (dock.html) ----------
+    private boolean webDockOn() {
+        return !"false".equals(store.getMeta("webDock").trim());
+    }
+
+    private void setupDock() {
+        bar.setVisibility(View.GONE);
+        if (!webDockOn()) {
+            useNativeDock();
+            return;
+        }
+        WebSettings s = dockWeb.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        dockWeb.setBackgroundColor(pageBg);
+        dockWeb.setVerticalScrollBarEnabled(false);
+        dockWeb.setHorizontalScrollBarEnabled(false);
+        dockWeb.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        dockWeb.addJavascriptInterface(new DockBridge(), "TVDock");
+        dockWeb.setWebViewClient(new WebViewClient() {
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+                return assets.shouldInterceptRequest(r.getUrl());
+            }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                return true; // the dock never navigates
+            }
+
+            @Override
+            public void onReceivedError(WebView v, WebResourceRequest r, android.webkit.WebResourceError e) {
+                if (r.isForMainFrame()) useNativeDock();
+            }
+        });
+        dockWeb.loadUrl(DOCK_URL);
+        // a dock that has not drawn after a few seconds is replaced by the native buttons, so the app is never left without one
+        ui.postDelayed(() -> {
+            if (!dockReady) useNativeDock();
+        }, 5000);
+    }
+
+    private void useNativeDock() {
+        dockWeb.setVisibility(View.GONE);
+        bar.setVisibility(View.VISIBLE);
+        mark("nativeDock");
+    }
+
+    /** The settings switch: the engine's dock or the native buttons. */
+    private void setWebDock(boolean on) {
+        store.setMeta("webDock", on ? "true" : "false");
+        if (on && dockReady) {
+            bar.setVisibility(View.GONE);
+            dockWeb.setVisibility(View.VISIBLE);
+        } else if (on) {
+            dockWeb.setVisibility(View.VISIBLE);
+            setupDock();
+        } else useNativeDock();
+    }
+
+    /** What the dock page may call: a tap, the height it needs, that it has drawn, and the appearance the settings page last chose. */
+    private final class DockBridge {
+        @JavascriptInterface
+        public void tap(String id) {
+            runOnUiThread(() -> {
+                switch (id == null ? "" : id) {
+                    case "home": tabHome.callOnClick(); break;
+                    case "shorts": tabShorts.callOnClick(); break;
+                    case "you": tabYou.callOnClick(); break;
+                    case "stats": tabStats.callOnClick(); break;
+                    case "settings": tabSettings.callOnClick(); break;
+                    default: break;
+                }
+                // the screen may not change (Home tapped on Home): light what is really showing
+                dockScreen = "";
+                highlight(showingStats ? null : lastHighlight);
+            });
+        }
+
+        @JavascriptInterface
+        public void height(int px) {
+            int h = Math.max(48, Math.min(px, 120));
+            runOnUiThread(() -> {
+                ViewGroup.LayoutParams lp = dockWeb.getLayoutParams();
+                if (lp.height != dp(h)) {
+                    lp.height = dp(h);
+                    dockWeb.setLayoutParams(lp);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void ready() {
+            runOnUiThread(() -> {
+                dockReady = true;
+                if (!webDockOn()) return;
+                bar.setVisibility(View.GONE);
+                dockWeb.setVisibility(View.VISIBLE);
+                dockScreen = "";
+                highlight(showingStats ? null : lastHighlight);
+                mark("webDock");
+            });
+        }
+
+        /** The engine look ({theme, ui}) the settings page saved; the dock wears the same. */
+        @JavascriptInterface
+        public String appearance() {
+            return store.getMeta("appearance");
+        }
     }
 
     private String lastHighlight;
@@ -1017,6 +1180,8 @@ public class MainActivity extends Activity {
     private String lastThemeKey = "";
 
     private void applyDockTheme() {
+        // the dock page re-reads the appearance even when the colours did not change: a new UI style (Liquid to Expressive) keeps them
+        if (dockWeb != null) dockWeb.evaluateJavascript("window.__tvDockTheme&&__tvDockTheme()", null);
         try {
             String m = store.getMeta("look");
             // the stats page saves the look whenever the theme changes, often with the same colours (a caption or quality choice, a radius):
@@ -1043,6 +1208,7 @@ public class MainActivity extends Activity {
             // keep the colours as they are
         }
         bar.setBackgroundColor(barBg);
+        if (dockWeb != null) dockWeb.setBackgroundColor(pageBg);
         stats.setBackgroundColor(pageBg);
         content.setBackgroundColor(pageBg);
         highlight(showingStats ? null : lastHighlight);

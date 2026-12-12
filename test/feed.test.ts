@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { avatarIn, cardPath, feedInfo, feedPageOf, pageOfResponse, parseFeed, text } from '../src/core/feed.ts';
+import { avatarIn, cardPath, initialDataFromHtml, feedInfo, feedPageOf, pageOfResponse, parseFeed, text } from '../src/core/feed.ts';
 
 // Synthetic responses in the shapes YouTube's InnerTube API is publicly known to use (no real titles, channels or ids).
 const CH = 'UCaaaaaaaaaaaaaaaaaaaaaa';
@@ -107,4 +107,22 @@ it('channel pictures come only from YouTube\'s avatar hosts', async () => {
   expect(cards.length).toBeGreaterThan(0);
   for (const c of cards) expect(c.avatar).toMatch(/^https:\/\/yt3\.(ggpht|googleusercontent)\.com\//);
   expect(avatarIn({ a: { url: 'https://evil.example/x.jpg', width: 900 }, b: { url: 'https://yt3.ggpht.com/y=s88', width: 88 } })).toBe('https://yt3.ggpht.com/y=s88');
+});
+
+describe('initialDataFromHtml', () => {
+  it('reads the page data out of a YouTube page and leaves the rest alone', () => {
+    const data = { contents: { twoColumnBrowseResultsRenderer: { tabs: [{ tabRenderer: { content: { richGridRenderer: { contents: [{ richItemRenderer: { content: { videoRenderer: { videoId: 'abcdefghijk', title: { runs: [{ text: 'A </b> title' }] } } } } }] } } } }] } } };
+    const html = `<html><script nonce="x">var ytInitialData = ${JSON.stringify(data)};</script><script>var other = 1;</script></html>`;
+    expect(initialDataFromHtml(html)).toEqual(data);
+    const parsed = parseFeed(initialDataFromHtml(html));
+    expect(parsed.cards.map((c) => c.id)).toEqual(['abcdefghijk']);
+  });
+  it('accepts the window["ytInitialData"] form and a trailing statement', () => {
+    const html = `<script>window["ytInitialData"] = {"a":1};if (window.ytcsi) {window.ytcsi.tick("pdr", null, '');}</script>`;
+    expect(initialDataFromHtml(html)).toEqual({ a: 1 });
+  });
+  it('returns null for a page without it or with broken JSON', () => {
+    expect(initialDataFromHtml('<html>nothing</html>')).toBeNull();
+    expect(initialDataFromHtml('<script>var ytInitialData = {broken</script>')).toBeNull();
+  });
 });

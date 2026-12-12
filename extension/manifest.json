@@ -60,6 +60,7 @@
     "nativeMessaging"
   ],
   "host_permissions": [
+    "https://www.youtube.com/*",
     "*://turboviewer.com/*",
     "*://www.turboviewer.com/*",
     "https://api.github.com/repos/TurboNZL/turboviewer/*",
