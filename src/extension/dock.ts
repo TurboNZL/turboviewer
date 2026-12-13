@@ -7,7 +7,7 @@
 import { start } from 'turbothemes';
 import { isScreen, navItems, placeIndicator, setActive, type Screen } from './shell.ts';
 
-interface DockNative { tap?: (id: string) => void; height?: (px: number) => void; ready?: () => void; appearance?: () => string }
+interface DockNative { tap?: (id: string) => void; height?: (px: number) => void; overlay?: (on: boolean) => void; ready?: () => void; appearance?: () => string }
 const native = () => (globalThis as unknown as { TVDock?: DockNative }).TVDock;
 
 const KEY = 'turboviewer.appearance';
@@ -53,6 +53,8 @@ let applied = '';
 w.__tvDockTheme = () => {
   const a = stored();
   if (a && JSON.stringify(a) !== applied) { applied = JSON.stringify(a); themes.apply(a as never); }
+  // Liquid Glass floats its bar: the pages run behind it (the app pulls the dock up over them)
+  native()?.overlay?.((a ?? DEFAULT).ui === 'liquid');
   requestAnimationFrame(() => { placeIndicator(bar); report(); });
 };
 w.__tvDockTheme();

@@ -151,12 +151,24 @@ function start(): void {
       frame.contentWindow?.postMessage({ tvQueued: q.length }, '*');
       return;
     }
+    if ((m as { tvHomeAsk?: unknown }).tvHomeAsk) { frame.contentWindow?.postMessage({ tvHome: home }, '*'); return; } // '' = none seen yet
+    if ((m as { tvHomeMore?: unknown }).tvHomeMore) { d.dispatchEvent(new CustomEvent('tv-home-more')); return; }
     const dg = (m as { tvDiag?: { ready?: unknown } }).tvDiag;
     if (dg && typeof dg === 'object') { if (sendBtn) sendBtn.hidden = dg.ready !== true; return; }
     const ds = (m as { tvDiagSent?: { ok?: unknown; msg?: unknown } }).tvDiagSent;
     if (ds && typeof ds === 'object') { if (sendNote) sendNote.textContent = ds.ok === true ? 'Diagnostics sent. Thank you.' : word(String(ds.msg ?? 'Not sent')).slice(0, 120); if (sendBtn) sendBtn.disabled = ds.ok === true; return; }
     if (Array.isArray(m.tvProbe)) { frameProbe = m.tvProbe.filter((x) => x && typeof x === 'object').slice(0, 24) as Record<string, unknown>[]; return; }
     if (typeof m.tv === 'string') { stage = m.tv.slice(0, 200); stages.push(word(stage).slice(0, 20)); }
+  });
+
+  // YouTube's own Home suggestions, read in its page world (main-desk.ts) from the signed-in page under ours (round 22): TurboViewer's Home shows them
+  let home = '', homeCards = -1, homeRn = '';
+  d.addEventListener('tv-home', (e) => {
+    const j = String((e as CustomEvent).detail || '');
+    if (!j || j.length > 2_000_000 || j === home) return;
+    home = j;
+    try { const o = JSON.parse(j) as { cards?: unknown[]; rn?: unknown[] }; homeCards = Array.isArray(o.cards) ? o.cards.length : 0; homeRn = Array.isArray(o.rn) ? o.rn.filter((x) => typeof x === 'string').slice(0, 3).join(' ') : ''; } catch { /* ignore */ }
+    frame?.contentWindow?.postMessage({ tvHome: j }, '*');
   });
 
   d.addEventListener('tv-act-done', (e) => {
@@ -168,7 +180,7 @@ function start(): void {
     try {
       const r = frame?.getBoundingClientRect(), cs = frame ? getComputedStyle(frame) : null;
       const info = String(w.__tvDeskInfo?.() ?? '').split('|');
-      const own = { e: 'takeover', when, ms: Date.now() - t0, mode, stage: word(stage), stages: word(stages.join(' > ')), navs: word(navLog.slice(-8).join(', ')), w: Math.round(r?.width ?? 0), h: Math.round(r?.height ?? 0), display: cs?.display ?? 'none', iw: innerWidth, ih: innerHeight, desk: String(w.__tvDeskWanted), ready: String(w.__tvDeskReady), content: w.__tvContent ? Math.round(w.__tvContent) : -1, look: w.__tvLookAt ? Math.round(w.__tvLookAt) : -1, desk2: word(info[0] ?? 'no screens script'), watchScreen: word(info[1] ?? ''), shortsScreen: word(info[2] ?? ''), waited: mode === 'wait' ? Date.now() - waitSince : 0, path: location.pathname === '/' ? 'home' : location.pathname.split('/')[1]?.slice(0, 12) || 'other' };
+      const own = { e: 'takeover', when, ms: Date.now() - t0, mode, stage: word(stage), stages: word(stages.join(' > ')), navs: word(navLog.slice(-8).join(', ')), w: Math.round(r?.width ?? 0), h: Math.round(r?.height ?? 0), display: cs?.display ?? 'none', iw: innerWidth, ih: innerHeight, desk: String(w.__tvDeskWanted), ready: String(w.__tvDeskReady), content: w.__tvContent ? Math.round(w.__tvContent) : -1, look: w.__tvLookAt ? Math.round(w.__tvLookAt) : -1, desk2: word(info[0] ?? 'no screens script'), watchScreen: word(info[1] ?? ''), shortsScreen: word(info[2] ?? ''), waited: mode === 'wait' ? Date.now() - waitSince : 0, homeCards, homeRn: word(homeRn), path: location.pathname === '/' ? 'home' : location.pathname.split('/')[1]?.slice(0, 12) || 'other' };
       Promise.resolve(api.runtime.sendMessage?.({ type: 'frame-probe', probe: [own, ...frameProbe].slice(0, 30) })).catch(() => { /* background asleep: the next one */ });
     } catch { /* never break the page for a measurement */ }
   }

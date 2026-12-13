@@ -12,7 +12,7 @@ body { margin: 0; background: hsl(var(--bg)); color: hsl(var(--fg)); font: 15px/
 .tab:focus-visible { outline: 2px solid hsl(var(--accent)); outline-offset: -2px; }
 .filters { display: flex; gap: 8px; flex-wrap: wrap; padding: 12px 20px; align-items: center; }
 .filters .input { width: auto; }
-main { padding: 8px 20px 40px; max-width: 1100px; margin: 0 auto; outline: none; }
+main { padding: 8px 20px calc(40px + var(--tv-dock-pad, 0px)); max-width: 1100px; margin: 0 auto; outline: none; }
 h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: hsl(var(--muted)); margin: 26px 0 10px; font-weight: 600; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
 .tile { padding: 14px 16px; }

@@ -23,7 +23,7 @@ let on = false, frame: HTMLIFrameElement | null = null, mounted: Kind = null, wi
 const frames: Partial<Record<'watch' | 'shorts', HTMLIFrameElement>> = {}, ready: Partial<Record<'watch' | 'shorts', boolean>> = {};
 // for the diagnostics report (takeover.ts reads it when a video's screen is slow): was each screen made, did its page load, did it say it was ready
 const loads: Record<'watch' | 'shorts', number> = { watch: 0, shorts: 0 };
-let why = 'not run';
+let why = 'not run', beforeShorts = '';
 const w = window as W;
 w.__tvDeskInfo = (): string => [`${why} mounted ${mounted ?? 'none'}`, ...(['watch', 'shorts'] as const).map((k) => `${frames[k] ? (frames[k]!.isConnected ? 'made' : 'gone') : 'none'} loads ${loads[k]} ${ready[k] ? 'ready' : 'not ready'}`)].join('|');
 
@@ -65,7 +65,9 @@ function wire(): void {
     if (!kind) return;
     const m = (e.data as { tvDeskUi?: { t?: string; j?: string; id?: string } } | null)?.tvDeskUi; if (!m) return;
     if (m.t === 'cmd' && typeof m.j === 'string' && m.j.length < 2000) {
-      if (/^\{"a":"(home|back)"\}$/.test(m.j)) { activeVideo(document)?.pause(); m.j.includes('back') && history.length > 1 ? history.back() : goTo('/'); return; } // the screen's own way out (desktop)
+      // the screen's own way out (desktop). From Shorts it goes back to the page the Shorts were opened from: every Short swiped past is a step in the
+      // browser's history, so history.back() only went to the previous Short (round 22, owner: "didn't take me back to the right page")
+      if (/^\{"a":"(home|back)"\}$/.test(m.j)) { activeVideo(document)?.pause(); if (!m.j.includes('back')) goTo('/'); else if (kind === 'shorts') goTo(beforeShorts || '/'); else if (history.length > 1) history.back(); else goTo('/'); return; }
       const f = kind === 'shorts' ? w.__tvShortsCmd : w.__tvWatchCmd;
       if (typeof f === 'function') (f as (j: string) => void)(m.j);
     } else if (m.t === 'ready') {
@@ -88,9 +90,9 @@ function showBackdrop(on: boolean): void {
   if (backdrop?.isConnected) return;
   const b = document.createElement('div'); b.id = 'tv-desk-backdrop';
   b.style.cssText = `position:fixed;inset:0;z-index:2147482999;background:${backdropBg}`;
-  const home = document.createElement('button'); home.type = 'button'; home.textContent = '‹  TurboViewer'; home.title = 'Back to TurboViewer';
+  const home = document.createElement('button'); home.type = 'button'; home.textContent = '‹  Back'; home.title = 'Back';
   home.style.cssText = 'all:unset;position:absolute;left:16px;top:14px;padding:10px 16px;border-radius:999px;background:rgba(255,255,255,.1);color:#fff;font:600 14px system-ui,sans-serif;cursor:pointer';
-  home.addEventListener('click', () => { activeVideo(document)?.pause(); goTo('/'); });
+  home.addEventListener('click', () => { activeVideo(document)?.pause(); goTo(beforeShorts || '/'); }); // back where the Shorts were opened from (round 22)
   b.appendChild(home);
   // the wheel beside the Short moves between Shorts too
   let wheelAt = 0;
@@ -216,6 +218,7 @@ export function desktopOwn(look: Look): void {
   }
   if (!on) return;
   const k = kindOf();
+  if (k !== 'shorts' && !/^\/shorts/.test(location.pathname)) beforeShorts = location.pathname + location.search;
   if (k !== mounted) { if (k) mount(k); else hide(); }
   videoChanged();
 }

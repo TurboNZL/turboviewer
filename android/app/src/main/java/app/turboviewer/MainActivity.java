@@ -96,6 +96,10 @@ public class MainActivity extends Activity {
     private String watchLoadingId = "";
     private LinearLayout dockBox;
     private boolean dockReady;
+    /** Liquid Glass floats its bar: the pages run under the dock instead of stopping above it. */
+    private boolean dockOverlay;
+    /** How much of the pages' bottom the floating dock covers, CSS px (0 = none). */
+    private volatile int dockPadCss;
     private String dockScreen = "";
     private final android.os.Handler ui = new android.os.Handler(android.os.Looper.getMainLooper());
     private Button tabHome, tabShorts, tabYou, tabStats, tabSettings;
@@ -351,7 +355,10 @@ public class MainActivity extends Activity {
             useMainView();
         }
         yt.evaluateJavascript("window.__tvHold=false", null);
-        show(false);
+        // (round 22) a card opened from our Home while YouTube's view sat on its Home: show(false) used to send us back to our Home, so the video played
+        // unseen ("nothing happened on screen, but I could hear the video"), and the You screen's History link reloaded Home
+        openingYoutube = !path.equals("/");
+        try { show(false); } finally { openingYoutube = false; }
         String cur = Uri.parse(currentUrl).getPath();
         // Shorts again while a Short is showing: stay on it (going to /shorts again would load a different first Short)
         if (path.equals("/shorts") && cur != null && cur.startsWith("/shorts")) {
@@ -803,6 +810,7 @@ public class MainActivity extends Activity {
                 if (watchFailed) return;
                 watchReady = true;
                 watchWeb.evaluateJavascript("window.__tvTheme&&__tvTheme()", null);
+                watchWeb.evaluateJavascript("window.__tvDockPad&&__tvDockPad(" + dockPadCss + ")", null);
                 watchWeb.evaluateJavascript("window.__tvWatchFlags&&__tvWatchFlags(" + JSONObject.quote("{\"thumbs\":" + !"false".equals(store.getMeta("thumbs").trim()) + ",\"pics\":" + !"false".equals(store.getMeta("channelPics").trim()) + "}") + ")", null);
                 String rel = feeds.get("watch");
                 if (rel != null) watchWeb.evaluateJavascript("window.__tvWatchRelated&&__tvWatchRelated(" + JSONObject.quote(rel) + ")", null);
@@ -905,7 +913,7 @@ public class MainActivity extends Activity {
             }
         });
         ytHost.setClipToOutline(true);
-        ytHost.setElevation(dp(10));
+        ytHost.setElevation(0f); // no shadow: on a dark theme it drew a dark box around the corner player (owner, round 22)
         yt.setVisibility(View.VISIBLE);
         ytHost.bringToFront();
         if (watchWeb != null && watchReady) {
@@ -1230,6 +1238,17 @@ public class MainActivity extends Activity {
             if (path == null || path.length() > 200) return;
             if (owner == ytMain) pathMain = path;
             else pathShorts = path;
+            // the Shorts view went to YouTube's own Home (a swipe past the first Short, or YouTube's own way out): never show that page (owner, round 22:
+            // "switched me back to the (non TurboViewer) home tab without asking"). The Shorts view goes back to its Short, and the Shorts screen stays.
+            if (owner == ytShorts && (path.equals("/") || path.isEmpty())) {
+                runOnUiThread(() -> {
+                    boolean back = ytShorts.canGoBack(), shown = yt == ytShorts;
+                    if (back) ytShorts.goBack();
+                    else { urlShorts = ""; if (shown) showHome(false); } // nothing to go back to: our Home, and the next Shorts tap loads Shorts again
+                    addEvent("{\"e\":\"shorts-left\",\"back\":" + back + ",\"shown\":" + shown + "}");
+                });
+                return;
+            }
             if (owner != yt) return;
             boolean wasShorts = currentPath.startsWith("/shorts");
             currentPath = path;
@@ -1368,6 +1387,12 @@ public class MainActivity extends Activity {
 
     /** What the stats page may call. It is only ever given our own files (the page cannot navigate anywhere else with this object). */
     private final class StatsBridge {
+        /** CSS px of the page's bottom that the floating dock covers (Liquid Glass), 0 when the dock sits below the page. */
+        @JavascriptInterface
+        public int dockPad() {
+            return dockPadCss;
+        }
+
         /** A small event from our own pages for the diagnostics report (names only; used to find why a text field did not respond). */
         @JavascriptInterface
         public void event(String json) {
@@ -1495,6 +1520,8 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void feedReload() {
             runOnUiThread(() -> {
+                // a video in the corner player lives in the same view: loading Home there would end it (owner, round 22: the corner player vanished on Home)
+                if (mini || currentPath.startsWith("/watch") || yt != ytMain) return;
                 feeds.remove("home");
                 yt.loadUrl(HOME);
             });
@@ -1800,13 +1827,16 @@ public class MainActivity extends Activity {
         if (key.equals("ytFallback")) coverYoutube();
     }
 
+    /** Set while a YouTube page is being opened on purpose (a card, a link): show(false) must not turn that into our Home (round 22). */
+    private boolean openingYoutube = false;
+
     private void show(boolean showStats) {
         warmHome = false;
         // leaving a Short or a video for one of our own screens stops it (owner's preference); the corner player is the one way to keep a video playing
         if (showStats) useMainView();
         if (showStats && !showingStats && !mini) pauseYoutube();
         if (!showStats && mini) exitMini();
-        if (!showStats && !mini && ownHome() && yt == ytMain && (currentPath.equals("/") || currentPath.isEmpty())) { showHome(false); return; }
+        if (!showStats && !mini && !openingYoutube && ownHome() && yt == ytMain && (currentPath.equals("/") || currentPath.isEmpty())) { showHome(false); return; }
         showingStats = showStats;
         if (!showStats) appScreen = "";
         if (showStats) loadStatsOnce();
@@ -1971,7 +2001,7 @@ public class MainActivity extends Activity {
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        dockWeb.setBackgroundColor(pageBg);
+        dockWeb.setBackgroundColor(dockOverlay ? android.graphics.Color.TRANSPARENT : pageBg);
         dockWeb.setVerticalScrollBarEnabled(false);
         dockWeb.setHorizontalScrollBarEnabled(false);
         dockWeb.setOverScrollMode(View.OVER_SCROLL_NEVER);
@@ -2002,7 +2032,27 @@ public class MainActivity extends Activity {
     private void useNativeDock() {
         dockWeb.setVisibility(View.GONE);
         bar.setVisibility(View.VISIBLE);
+        dockOverlay = false;
+        placeDockOverlay();
         mark("nativeDock");
+    }
+
+    /** With a floating dock the dock box pulls itself up over the content (negative top margin, so the content gets that height too) and the
+     *  pages are told how much of their bottom the dock covers (CSS px, `__tvDockPad`), so the last cards can scroll out from under it. */
+    private void placeDockOverlay() {
+        if (dockBox == null) return;
+        boolean on = dockOverlay && dockWeb.getVisibility() == View.VISIBLE;
+        int h = on ? dockWeb.getLayoutParams().height : 0;
+        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) dockBox.getLayoutParams();
+        if (lp.topMargin != -h) {
+            lp.topMargin = -h;
+            dockBox.setLayoutParams(lp);
+        }
+        float density = getResources().getDisplayMetrics().density;
+        dockPadCss = Math.round(h / density);
+        String js = "window.__tvDockPad&&__tvDockPad(" + dockPadCss + ")";
+        stats.evaluateJavascript(js, null);
+        if (watchWeb != null) watchWeb.evaluateJavascript(js, null);
     }
 
     /** The settings switch: the engine's dock or the native buttons. */
@@ -2045,6 +2095,17 @@ public class MainActivity extends Activity {
                     lp.height = dp(h);
                     dockWeb.setLayoutParams(lp);
                 }
+                placeDockOverlay();
+            });
+        }
+
+        /** The UI style floats the dock (Liquid Glass): let the pages run behind it. */
+        @JavascriptInterface
+        public void overlay(boolean on) {
+            runOnUiThread(() -> {
+                dockOverlay = on;
+                dockWeb.setBackgroundColor(on ? android.graphics.Color.TRANSPARENT : pageBg);
+                placeDockOverlay();
             });
         }
 
@@ -2103,7 +2164,7 @@ public class MainActivity extends Activity {
             // keep the colours as they are
         }
         bar.setBackgroundColor(barBg);
-        if (dockWeb != null) dockWeb.setBackgroundColor(pageBg);
+        if (dockWeb != null) dockWeb.setBackgroundColor(dockOverlay ? android.graphics.Color.TRANSPARENT : pageBg);
         stats.setBackgroundColor(pageBg);
         content.setBackgroundColor(pageBg);
         highlight(showingStats ? null : lastHighlight);

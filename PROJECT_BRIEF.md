@@ -33,6 +33,7 @@ Status at 2026-12-12 (see CLAUDE.md "START HERE" for the live list). Done = buil
 6. **More Takeout**: subscriptions.csv, search history, comments and likes as extra insights. Not started.
 7. **A store listing** (Chrome Web Store, Firefox Add-ons) so updates are automatic. Not started.
 8. **Twitch** as a second platform: `docs/twitch-plan.md`, decisions pending.
+9. **Notifications** (owner, 2026-12-13): an in-app notifications menu for YouTube (our own list of what YouTube's bell shows, read from the signed-in page like Home), and ideally a mobile notification daemon for YouTube and Twitch (the Android app checks in the background and posts Android notifications for new uploads and channels going live). Done when the menu lists YouTube's notifications in the engine style and, on Android, a new upload or a live channel the person follows shows as a system notification without the app open. Not started; after the Twitch first phase. Open questions: how often the phone may check (battery, Android's background limits), and whether Twitch live alerts need the person's login (followed channels) or a list kept in the app.
 
 ## Glossary
 - **Watch**: one continuous stay on one video, from start to leaving, ending, or switching video.

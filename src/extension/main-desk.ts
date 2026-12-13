@@ -26,13 +26,17 @@ if (!w.__tvMainDesk && location.hostname === 'www.youtube.com') {
   w.__tvMainDesk = true;
   const fire = (type: string, detail: string) => { try { document.dispatchEvent(new CustomEvent(type, { detail })); } catch { /* ignore */ } };
 
-  startFeeds(window, (page, json) => { if (page === 'watch') fire('tv-feed', json); return true; });
+  // Home too (round 22, owner: "I got no recommendations even though I'm logged in"): the page under TurboViewer's Home is youtube.com/ itself, signed in,
+  // so its own suggestions are taken from it instead of a second request from the extension (which some browsers send without the sign-in)
+  startFeeds(window, (page, json) => { if (page === 'watch') fire('tv-feed', json); else if (page === 'home') fire('tv-home', json); return true; });
+  document.addEventListener('tv-home-more', () => { try { (w as { __tvFeedMore?: () => boolean }).__tvFeedMore?.(); } catch { /* ignore */ } });
   // Only the watch page's lists are wanted here: every other response YouTube parses (Home, the guide, settings in storage) is let through untouched,
   // so this world does no extra work on them (round 20: the desktop page was slower to start with every parsed object walked).
   const feedSeen = (w as { __tvFeedSeen?: (o: unknown, s: string) => void }).__tvFeedSeen;
   if (feedSeen) (w as { __tvFeedSeen?: (o: unknown, s: string) => void }).__tvFeedSeen = (o, s) => {
     const x = o as { contents?: { twoColumnWatchNextResults?: unknown }; onResponseReceivedEndpoints?: unknown } | null;
-    if (/^\/watch/.test(location.pathname) || x?.contents?.twoColumnWatchNextResults || (x?.onResponseReceivedEndpoints && /^\/watch/.test(location.pathname))) feedSeen(o, s);
+    const id = (x as { endpoint?: { browseEndpoint?: { browseId?: unknown } } } | null)?.endpoint?.browseEndpoint?.browseId;
+    if (/^\/(watch|$)/.test(location.pathname) || x?.contents?.twoColumnWatchNextResults || id === 'FEwhat_to_watch') feedSeen(o, s);
   };
 
   let lastSeq = '';

@@ -106,6 +106,21 @@ async function checkShortsExt(ids: string[]): Promise<{ shorts: string[]; checke
   return { shorts, checked, error };
 }
 
+/** One channel's picture, read from its page when the person opens that channel from the stats (owner, round 22), kept like the Data card's answers. */
+async function pictureFor(id: string): Promise<void> {
+  try {
+    const n = appNative();
+    const r: { pics: Record<string, string>; error: string } = n?.fetchPictures ? JSON.parse(await new Promise<string>((res) => setTimeout(() => res(n.fetchPictures!(JSON.stringify([id]))), 0))) : await fetchPicturesExt([id]);
+    const url = r.pics[id];
+    if (!url) return;
+    const known = await getMeta<Record<string, string>>('avatarChecks', {});
+    known[id] = url;
+    await setMeta('avatarChecks', known);
+    const changed = applyAvatarAnswers(state.all, known);
+    if (changed.length) { await putWatches(changed); const by = new Map(changed.map((w) => [w.id, w])); state.all = state.all.map((w) => by.get(w.id) ?? w); render(); }
+  } catch { /* the picture stays missing; the Data card can still find it */ }
+}
+
 /** Finding channel pictures for imported watches (Takeout names a channel but gives no picture): each channel's page names it as og:image. No developer API, no key. */
 const picsFix = { running: false, stop: false, total: 0, done: 0, found: 0, msg: '' };
 async function findPictures(): Promise<void> {
@@ -228,7 +243,9 @@ function topRows(rows: TopRow[], kind: 'channels' | 'videos', by: 'plays' | 'ms'
   return `<ul class="list">${list.map((r, i) => {
     const href = kind === 'videos' ? `https://www.youtube.com/watch?v=${r.videoId}` : channelUrl(r.channelId) ?? `https://www.youtube.com/results?search_query=${encodeURIComponent(r.label)}`;
     const pic = kind === 'channels' && state.channelPics && r.pic ? `<img class="thumb avatar-img" loading="lazy" referrerpolicy="no-referrer" src="${esc(r.pic)}" alt="">` : kind === 'videos' && state.thumbs && r.videoId ? `<img class="thumb" loading="lazy" referrerpolicy="no-referrer" src="${thumbUrl(r.videoId)}" alt="">` : `<span class="avatar">${initial(r.label)}</span>`;
-    return `<li class="row"><span class="rank">${i + 1}</span>${pic}<div class="grow"><div class="t"><a href="${esc(href)}" target="_blank" rel="noreferrer noopener">${esc(r.label)}</a></div>${kind === 'videos' ? `<div class="s">${esc(r.sub)}</div>` : ''}</div><div class="num"><b>${r.plays}</b> watches${r.ms > 0 ? `<br>${dur(r.ms)}` : ''}</div></li>`;
+    // a channel with no picture yet: opening its page also fetches the picture from that page (owner, round 22)
+    const chpic = kind === 'channels' && !r.pic && r.channelId && /^UC[\w-]{22}$/.test(r.channelId) ? ` data-chpic="${esc(r.channelId)}"` : '';
+    return `<li class="row"><span class="rank">${i + 1}</span>${pic}<div class="grow"><div class="t"><a href="${esc(href)}"${chpic} target="_blank" rel="noreferrer noopener">${esc(r.label)}</a></div>${kind === 'videos' ? `<div class="s">${esc(r.sub)}</div>` : ''}</div><div class="num"><b>${r.plays}</b> watches${r.ms > 0 ? `<br>${dur(r.ms)}` : ''}</div></li>`;
   }).join('')}</ul>`;
 }
 
@@ -293,6 +310,39 @@ const YOU_ICONS: Record<string, string> = {
   '/feed/library': '<path d="m16 6 4 14"/><path d="M12 6v14"/><path d="M8 8v12"/><path d="M4 4v16"/>',
 };
 const icon = (paths: string) => `<svg class="icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+/** Watched recently keeps its thumbnails (owner, round 22): the few newest are kept as small data addresses in localStorage, so the list shows them at
+ *  once and without the network. Filled after the list is drawn; an image the browser will not hand over (no CORS) keeps its plain address. */
+const THUMB_KEY = 'turboviewer.recentThumbs';
+function thumbCache(): Record<string, string> { try { const o = JSON.parse(localStorage.getItem(THUMB_KEY) || '{}'); return o && typeof o === 'object' ? o as Record<string, string> : {}; } catch { return {}; } }
+let thumbFilling = false, thumbNoCors = false;
+async function fillRecentThumbs(ids: string[]): Promise<void> {
+  if (thumbFilling || thumbNoCors || !state.thumbs) return;
+  thumbFilling = true;
+  try {
+    const cache = thumbCache();
+    let changed = false;
+    for (const id of ids) {
+      if (cache[id]) continue;
+      try {
+        const r = await fetch(thumbUrl(id), { mode: 'cors', credentials: 'omit', referrerPolicy: 'no-referrer' });
+        if (!r.ok) continue;
+        const b = await r.blob();
+        if (b.size > 60_000 || !b.type.startsWith('image/')) continue;
+        const url = await new Promise<string>((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result)); fr.onerror = () => rej(fr.error); fr.readAsDataURL(b); });
+        if (!url.startsWith('data:image/')) continue;
+        cache[id] = url;
+        changed = true;
+        document.querySelectorAll<HTMLImageElement>(`img[data-rthumb="${CSS.escape(id)}"]`).forEach((im) => { im.src = url; });
+      } catch { thumbNoCors = true; break; /* no CORS or offline: the plain address stays, and this session does not ask again */ }
+    }
+    if (changed) {
+      // keep only what the list shows (and a few spare), so the cache never grows
+      const keep: Record<string, string> = {};
+      for (const id of ids.slice(0, 16)) if (cache[id]) keep[id] = cache[id];
+      try { localStorage.setItem(THUMB_KEY, JSON.stringify(keep)); } catch { /* full: fine */ }
+    }
+  } finally { thumbFilling = false; }
+}
 function youView(now: number): string {
   const recent = [...visible()].filter((w) => w.exact).sort((a, b) => b.ts - a.ts).slice(0, 8);
   const today = visible().filter((w) => dayKeyOf(w.ts) === dayKeyOf(now));
@@ -302,7 +352,10 @@ function youView(now: number): string {
   const pics = new Map<string, string>();
   if (state.channelPics) for (const w of state.all) if (w.avatar) { pics.set(w.channelId || w.channel, w.avatar); }
   const face = (w: Watch) => { const u = state.channelPics ? (w.avatar || pics.get(w.channelId || w.channel)) : ''; return u ? `<img class="avatar avatar-img" loading="lazy" referrerpolicy="no-referrer" src="${esc(u)}" alt="">` : `<span class="avatar">${initial(w.channel)}</span>`; };
-  const rows = recent.map((w) => `<li class="row">${face(w)}<div class="grow"><div class="t"><a href="#" data-yt="${esc(`/${w.kind === 'short' ? 'shorts/' : 'watch?v='}${w.videoId}`)}">${esc(w.title)}</a></div><div class="s">${esc(w.channel)} · ${new Date(w.ts).toLocaleString()}</div></div><div class="num">${formatDuration(w.ms)}</div></li>`).join('');
+  const tc = state.thumbs ? thumbCache() : {};
+  const pic = (w: Watch) => state.thumbs && w.videoId ? `<img class="thumb" data-rthumb="${esc(w.videoId)}" loading="lazy" referrerpolicy="no-referrer" src="${esc(tc[w.videoId] || thumbUrl(w.videoId))}" alt="">` : face(w);
+  if (state.thumbs) setTimeout(() => void fillRecentThumbs(recent.map((w) => w.videoId).filter(Boolean)), 300);
+  const rows = recent.map((w) => `<li class="row">${pic(w)}<div class="grow"><div class="t"><a href="#" data-yt="${esc(`/${w.kind === 'short' ? 'shorts/' : 'watch?v='}${w.videoId}`)}">${esc(w.title)}</a></div><div class="s">${esc(w.channel)} · ${new Date(w.ts).toLocaleString()}</div></div><div class="num">${formatDuration(w.ms)}</div></li>`).join('');
   return `${searchBar()}<h2>You</h2><div class="you-grid">${links}</div>
   <h2>Today</h2><div class="card"><p><b>${today.length}</b> watches${ms ? ` · <b>${formatDuration(ms)}</b> measured` : ''}</p></div>
   <h2>Watched recently</h2>${rows ? `<div class="card"><ul class="list">${rows}</ul></div>` : '<p class="muted">Videos you watch in this app appear here, and tapping one opens it again.</p>'}`;
@@ -366,6 +419,7 @@ window.addEventListener('message', (e) => {
     const why = String(d.tvActDone.why ?? '');
     toast(d.tvActDone.ok ? 'Saved to Watch later' : why === 'not signed in' ? 'Sign in to YouTube to use Watch later.' : `YouTube did not save it (${why || 'no reason given'}).`);
   } else if (typeof d?.tvQueued === 'number') toast(`Added to queue (${d.tvQueued} waiting). It plays when the current video ends.`);
+  else if (typeof (d as { tvHome?: unknown } | null)?.tvHome === 'string') { const j = (d as { tvHome: string }).tvHome; if (homeAnswer) homeAnswer(j); else if (j) homeFromPage(j); }
   else if ((d as { tvDiagAsk?: unknown } | null)?.tvDiagAsk) tellDiagReady();
   else if ((d as { tvDiagSend?: unknown } | null)?.tvDiagSend) void sendDiagFromWait();
 });
@@ -527,10 +581,33 @@ const YT_ORIGIN = 'https://www.youtube.com/*';
 type PermApi = { contains: (p: { origins: string[] }) => Promise<boolean>; request: (p: { origins: string[] }) => Promise<boolean> };
 const perms = (): PermApi | undefined => { const g = globalThis as unknown as { browser?: { permissions?: PermApi }; chrome?: { permissions?: PermApi } }; return (g.browser ?? g.chrome)?.permissions; };
 let feedFetching: Promise<void> | null = null;
+/** Inside youtube.com (round 22): the suggestions of the signed-in YouTube page under this one, handed over by takeover.ts. '' = none seen yet. */
+let homeAnswer: ((j: string) => void) | null = null;
+function homeFromPage(j: string): boolean {
+  try {
+    const o = JSON.parse(j) as { cards?: FeedCard[]; more?: boolean };
+    const cards = cleanCards(o.cards);
+    if (!cards?.length) return false;
+    const grew = !!state.feed && cards.length > state.feed.cards.length;
+    state.feed = { cards, more: !!o.more, at: Date.now() }; state.feedState = '';
+    if (state.tab === 'home') render();
+    if (grew) { const b = document.getElementById('feedMore') as HTMLButtonElement | null; if (b) { b.textContent = 'Load more'; b.disabled = false; } }
+    return true;
+  } catch { return false; }
+}
+function askPageHome(): Promise<boolean> {
+  if (!framed) return Promise.resolve(false);
+  return new Promise((done) => {
+    const t = setTimeout(() => { homeAnswer = null; done(false); }, 2500);
+    homeAnswer = (j) => { clearTimeout(t); homeAnswer = null; done(!!j && homeFromPage(j)); };
+    window.parent.postMessage({ tvHomeAsk: 1 }, 'https://www.youtube.com');
+  });
+}
 async function fetchHomeExt(): Promise<void> {
   if (feedFetching) return feedFetching;
   if (state.feed && Date.now() - state.feed.at < 10 * 60_000) return; // a list from the last ten minutes stays (switching screens must not reload it)
   feedFetching = (async () => {
+    if (await askPageHome()) return; // youtube.com's own page under ours had them: no second request
     const p = perms();
     if (p && !(await p.contains({ origins: [YT_ORIGIN] }).catch(() => false))) { state.feedState = 'permission'; return; }
     state.feedState = 'loading'; if (state.tab === 'home') render();
@@ -695,7 +772,7 @@ function youtubeLook(): string {
     </div><p class="muted">Applies to YouTube’s own captions (turn them on with CC in the player). <button class="btn" id="lk-reset-cap">Reset</button></p></div>`;
 }
 
-interface AppNative { feed?: (page: string) => string; feedMore?: () => void; feedReload?: () => void; setRecipe?: (json: string) => boolean; recipeVersion?: () => number; openYoutube?: (path: string) => void; adsBlocked?: () => boolean; setAdsBlocked?: (on: boolean) => void; pipAuto?: () => boolean; setPipAuto?: (on: boolean) => void; setFlag?: (key: string, on: boolean) => void; showKeyboard?: () => void; event?: (json: string) => void; checkShorts?: (idsJson: string) => string; fetchPictures?: (idsJson: string) => string }
+interface AppNative { feed?: (page: string) => string; feedMore?: () => void; feedReload?: () => void; setRecipe?: (json: string) => boolean; recipeVersion?: () => number; openYoutube?: (path: string) => void; adsBlocked?: () => boolean; setAdsBlocked?: (on: boolean) => void; pipAuto?: () => boolean; setPipAuto?: (on: boolean) => void; setFlag?: (key: string, on: boolean) => void; showKeyboard?: () => void; event?: (json: string) => void; checkShorts?: (idsJson: string) => string; fetchPictures?: (idsJson: string) => string; dockPad?: () => number }
 const appNative = () => (globalThis as unknown as { TVNative?: AppNative }).TVNative;
 
 /** Settings that only exist in the Android app (the extension leaves them to the browser). */
@@ -970,7 +1047,8 @@ let lastView = '', lastTabs = '', lastFbPage = '', lastFiltersHtml = '';
 // The cause on the owner's browsers is not found (the page keeps its scroll in every sandbox test). So: a jump to the very top that comes right after a
 // click, with no wheel, drag or scrolling key from the person, is undone. Only jumpTop() (a tab change, Home pressed again) may go to the top on purpose.
 let allowJumpUntil = 0;
-function jumpTop(smooth = false): void { allowJumpUntil = performance.now() + 1200; window.scrollTo({ top: 0, behavior: smooth ? 'smooth' : 'auto' }); }
+var jumpSeq = 0; // var: render() may run before this line does
+function jumpTop(smooth = false): void { jumpSeq++; allowJumpUntil = performance.now() + 1200; window.scrollTo({ top: 0, behavior: smooth ? 'smooth' : 'auto' }); }
 const guarded = new Map<Element, number>();
 let guardUntil = 0;
 /** What the last jump to the top was: which element scrolled, from where, the click before it and the last script call that scrolls or focuses (no page text). */
@@ -1072,7 +1150,9 @@ function render(): void {
   if (keepPicker) { const p = view.querySelector('turbo-themes-picker'); if (p && p !== keepPicker) p.replaceWith(keepPicker); }
   if (state.tab === 'app' || state.tab === 'data') themeSelects();
   window.scrollTo(0, scrollY);
-  requestAnimationFrame(() => { if (Math.abs(window.scrollY - scrollY) > 2) window.scrollTo(0, scrollY); });
+  // (round 22) not after a jump to the top that came after this render: a new screen used to be thrown back to the old screen's place, i.e. the bottom of You
+  const seq = jumpSeq;
+  requestAnimationFrame(() => { if (seq === jumpSeq && Math.abs(window.scrollY - scrollY) > 2) window.scrollTo(0, scrollY); });
 }
 /** Swaps only the top-level children of `el` whose HTML changed (the engine picker inside an unchanged card is left alone). */
 function morph(el: HTMLElement, html: string): void {
@@ -1253,6 +1333,8 @@ function wire(): void {
     const mi = (e.target as HTMLElement).closest<HTMLElement>('[data-mi]');
     if (mi) { cardAction(mi.dataset.mi!, mi.dataset.id!, mi.dataset.mk!); return; }
     if (cardMenu && !cardMenu.contains(e.target as Node)) closeCardMenu();
+    const cp = (e.target as HTMLElement).closest<HTMLElement>('[data-chpic]');
+    if (cp) void pictureFor(cp.dataset.chpic!); // the link still opens the channel
     const yl = (e.target as HTMLElement).closest<HTMLElement>('[data-yt]');
     if (yl) {
       e.preventDefault();
@@ -1272,7 +1354,7 @@ function wire(): void {
     if ((e.target as HTMLElement).closest('#shortsStop')) { shortsFix.stop = true; return; }
     if ((e.target as HTMLElement).closest('#feedRetry')) { state.feed = null; void fetchHomeExt(); return; }
     const fb = (e.target as HTMLElement).closest<HTMLElement>('#feedMore,#feedReload');
-    if (fb) { if (fb.id === 'feedMore') { const b = fb as HTMLButtonElement; b.textContent = 'Loading…'; b.disabled = true; b.dataset.busy = String(state.feed?.cards.length ?? 0); setTimeout(() => { if (b.disabled) { b.textContent = 'Load more'; b.disabled = false; } }, 8000); appNative()?.feedMore?.(); } else { state.feed = null; render(); appNative()?.feedReload?.(); } return; }
+    if (fb) { if (fb.id === 'feedMore') { const b = fb as HTMLButtonElement; b.textContent = 'Loading…'; b.disabled = true; b.dataset.busy = String(state.feed?.cards.length ?? 0); setTimeout(() => { if (b.disabled) { b.textContent = 'Load more'; b.disabled = false; } }, 8000); if (framed) window.parent.postMessage({ tvHomeMore: 1 }, 'https://www.youtube.com'); else appNative()?.feedMore?.(); } else { state.feed = null; render(); appNative()?.feedReload?.(); } return; }
     const t = (e.target as HTMLElement).closest<HTMLElement>('#recipeUpdate,#syncFind,#qrShow,#qrStop,#pairAccept,#pairDecline,[data-phone],#safetyRestore,#syncServe,#syncStop,#syncNow,#updCheck,#updNow,#updCopy,#updRetry,#updApk,#updPick,#updInstall,[data-tab],[data-go],[data-kind],[data-by],[data-metric],[data-del],[data-imp-hide],[data-imp-del],[data-acctdel],#lk-reset-cap,#diagShow,#diagSend,#more,#export,#exportEnc,#wipe,#clear');
     // <body data-tab=…> (set for the CSS) matched [data-tab], so a click on anything unhandled switched to the current tab, scrolled to the top and moved focus (owner: "clicking anything snaps me to the top")
     if (!t || t === document.body || t === document.documentElement) return;
@@ -1471,6 +1553,10 @@ function wire(): void {
   // the Android app calls this when it stored a watch and when the stats view is shown (there is no BroadcastChannel between its two WebViews)
   // the app's native settings changed something the page also keeps (quality, caption size, pictures): read it again; and open a tab on request
   (window as unknown as { __tvReload?: () => void }).__tvReload = () => { void (async () => { state.look = normalizeLook(await getMeta<unknown>('look', null)); state.thumbs = await getMeta('thumbs', false); state.channelPics = await getMeta('channelPics', true); render(); })(); };
+  /** Liquid Glass floats the app's dock over the page: keep that much room at the bottom so the last cards can scroll out from under it. */
+  const dockPad = (px: number) => document.documentElement.style.setProperty('--tv-dock-pad', `${Math.max(0, Math.min(200, px | 0))}px`);
+  (window as unknown as { __tvDockPad?: (px: number) => void }).__tvDockPad = dockPad;
+  try { dockPad(appNative()?.dockPad?.() ?? 0); } catch { /* no app */ }
   (window as unknown as { __tvTab?: (t: string) => void }).__tvTab = (t) => {
     if (t === 'stats') { if (screenOf(state.tab) !== 'stats') state.tab = lastTab.stats ?? 'overview'; }
     else if (t === 'you' || t === 'home' || TABS.some(([id]) => id === t)) state.tab = t as Tab;

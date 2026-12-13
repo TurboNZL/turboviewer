@@ -47,7 +47,7 @@ export function startFeeds(w: Window, send: (page: FeedPage, json: string) => bo
   setInterval(() => {
     for (const page of [...dirty]) {
       const f = feeds[page]!;
-      const ok = send(page, JSON.stringify({ page, cards: f.cards, more: f.more, at: f.at }));
+      const ok = send(page, JSON.stringify({ page, cards: f.cards, more: f.more, at: f.at, rn: Object.entries(f.renderers).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k]) => k) })); // rn: renderer names only, for the diagnostics report
       if (ok) dirty.delete(page);
     }
   }, 500);

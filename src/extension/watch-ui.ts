@@ -250,6 +250,7 @@ function stored(): { theme: string; ui: string } | null {
 let applied = '';
 w.__tvTheme = () => { const a = stored(); if (a && JSON.stringify(a) !== applied) { applied = JSON.stringify(a); themes.apply(a as never); } };
 w.__tvTheme();
+(window as unknown as { __tvDockPad?: (px: number) => void }).__tvDockPad = (px) => document.documentElement.style.setProperty('--tv-dock-pad', `${Math.max(0, Math.min(200, px | 0))}px`);
 render(); wake();
 requestAnimationFrame(() => native()?.ready?.());
 // on a computer the keys YouTube people expect (the page around us only sees them when this frame is not the one focused)

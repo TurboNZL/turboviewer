@@ -6,7 +6,7 @@ button { font: inherit; color: inherit; }
 /* the video region sits where YouTube's page has the video; the bar above it and the page below it are ours and opaque */
 .tw-top { position: absolute; left: 0; right: 0; top: 0; height: var(--vt); background: hsl(var(--bg)); }
 .tw-video { position: absolute; left: 0; right: 0; top: var(--vt); height: var(--vh); overflow: hidden; touch-action: none; }
-.tw-scroll { position: absolute; left: 0; right: 0; top: calc(var(--vt) + var(--vh)); bottom: 0; overflow-y: auto; overscroll-behavior: contain; background: hsl(var(--bg)); color: hsl(var(--fg)); touch-action: pan-y; padding-bottom: 24px; user-select: text; }
+.tw-scroll { position: absolute; left: 0; right: 0; top: calc(var(--vt) + var(--vh)); bottom: 0; overflow-y: auto; overscroll-behavior: contain; background: hsl(var(--bg)); color: hsl(var(--fg)); touch-action: pan-y; padding-bottom: calc(24px + var(--tv-dock-pad, 0px)); user-select: text; }
 .tw-stage.tw-mini-mode .tw-top, .tw-stage.tw-mini-mode .tw-scroll { display: none; }
 .tw-stage.tw-mini-mode .tw-video { top: 0; height: 100%; }
 html.tw-mini-doc, html.tw-mini-doc body { background: transparent !important; }
