@@ -361,7 +361,19 @@ def status():
         v = folder_version(EXT_DIR)
     except Exception as e:
         v = f'unknown ({e})'
-    return {'type': 'hello', 'helper': HELPER_VERSION, 'folder': EXT_DIR, 'version': v}
+    return {'type': 'hello', 'helper': HELPER_VERSION, 'folder': EXT_DIR, 'version': v, 'distro': distro_name()}
+
+
+def distro_name():
+    """The Linux distribution's own name (os-release NAME), for the default device name; empty when it is not Linux or not readable."""
+    try:
+        with open('/etc/os-release', encoding='utf-8') as f:
+            for line in f:
+                if line.startswith('NAME='):
+                    return line.split('=', 1)[1].strip().strip('"\'')[:30]
+    except OSError:
+        pass
+    return ''
 
 
 def serve():

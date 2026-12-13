@@ -131,7 +131,12 @@ async function load(): Promise<void> {
   state.all = dropTakeoutTwins(await allWatches());
   await heal();
   state.imports = await getMeta<ImportInfo[]>('imports', []);
-  void helperInfo().then((h) => { state.helper = h; if (state.tab === 'app') render(); });
+  void helperInfo().then(async (h) => {
+    state.helper = h;
+    // the helper can read the distribution's own name; an untouched default "Linux on X" becomes "Arch Linux on X"
+    if (h?.distro && /^Linux on /.test(state.device) && state.device === defaultDevice()) { state.device = defaultDevice(h.distro); await setMeta('device', state.device); }
+    if (state.tab === 'app') render();
+  });
   state.safetyOn = await getMeta('safetyCopy', true);
   void refreshSafety();
   // ask the browser not to evict this extension's storage (the extension also holds the unlimitedStorage permission)
@@ -285,13 +290,13 @@ function shortViews(s: string): string {
   return Number.isFinite(n) ? new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(n) : s;
 }
 /** A real default name for this device: "Linux on Brave". Browsers do not tell a page the computer's own name. */
-function defaultDevice(): string {
+function defaultDevice(distro = ''): string {
   const n = navigator as Navigator & { brave?: unknown; userAgentData?: { platform?: string; brands?: { brand: string }[] } };
   const ua = navigator.userAgent;
   const os = n.userAgentData?.platform || (/Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows' : /Mac OS X/.test(ua) ? 'macOS' : /CrOS/.test(ua) ? 'ChromeOS' : /Linux/.test(ua) ? 'Linux' : 'This device');
   const brands = (n.userAgentData?.brands ?? []).map((b) => b.brand).filter((b) => !/Not.?A.?Brand|Chromium/i.test(b));
   const browser = n.brave ? 'Brave' : /Helium/i.test(ua) || brands.some((b) => /Helium/i.test(b)) ? 'Helium' : /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /Vivaldi/.test(ua) ? 'Vivaldi' : /Firefox\//.test(ua) ? 'Firefox' : brands[0] || (/Chrome\//.test(ua) ? 'Chrome' : 'a browser');
-  return `${os} on ${browser}`.slice(0, 40);
+  return `${os === 'Linux' && distro ? distro : os} on ${browser}`.slice(0, 40);
 }
 /** The three lists of the Home page: full rows of videos above the Shorts row (never one card alone on a row), the Shorts, then the rest. */
 function feedLists(cards: FeedCard[]): { top: FeedCard[]; shorts: FeedCard[]; rest: FeedCard[] } {
@@ -465,7 +470,7 @@ function overview(s: Stats, now: number): string {
 function top(s: Stats): string {
   const { kind, by } = state.top, rows = kind === 'channels' ? s.topChannels : s.topVideos;
   const sel = (v: string, l: string, cur: string, attr: string) => `<button class="btn${v === cur ? ' btn-accent' : ''}" data-${attr}="${v}">${l}</button>`;
-  return `<div class="form">${sel('channels', 'Channels', kind, 'kind')}${sel('videos', 'Videos', kind, 'kind')}<span class="muted">sorted by</span>${sel('plays', 'Watches', by, 'by')}${sel('ms', 'Time', by, 'by')}</div>
+  return `<div class="form">${sel('channels', 'Channels', kind, 'kind')}${sel('videos', 'Videos', kind, 'kind')}<span class="muted">sorted by</span>${sel('plays', 'Watches', by, 'by')}${sel('ms', 'Time ★', by, 'by')}</div>
   ${by === 'ms' && s.ms === 0 ? '<div class="notice">Time needs measured watches (from the extension). Imported Takeout history only has when a video was opened, so this sorts by watches until the extension has recorded some.</div>' : ''}
   <div class="card">${topRows(rows, kind, by, 50)}</div>`;
 }
@@ -540,7 +545,7 @@ function youtubeLook(): string {
   const sample = `<div class="cap-stage"><span id="capSample" style="color:${c.color};background:${rgba(c.bg, c.bgOpacity / 100)};text-shadow:${captionShadow(c.edge)};font-family:${captionFamily(c.font)};font-size:${Math.round(16 * c.size / 100)}px">This is how captions look</span></div>`;
   return `<h2>YouTube</h2><div class="card">${sw('lk-page', lk.page === 'app', 'Tint YouTube’s own pages in your theme', 'TurboViewer’s own screens (Home, You, videos, Shorts, the dock) always use your theme. This only tints the YouTube pages we haven’t replaced yet, like search results, channels and playlists. Leave it on unless one of those looks wrong.')}
     ${nativeApp() ? '' : sw('lk-player', lk.ownPlayer, 'TurboViewer’s player controls (preview)', 'On a video page, YouTube’s own controls are hidden and TurboViewer’s are drawn over the video in your theme: play, seek, ±10 s, mute, speed, quality, captions, full screen. Swipe down on the video to play it in a corner player while you browse. YouTube still plays the video itself.')}</div>
-  <h2>Video quality</h2><div class="card">${choices('quality', 'Quality', QUALITIES, lk.quality)}<p class="muted">Asks YouTube’s player for this quality when a video starts (mobile YouTube hides its own quality menu). If a video does not offer it, the next lower one is used. Auto lets YouTube decide.</p></div>
+  <h2>Default video quality</h2><div class="card">${choices('quality', 'Quality', QUALITIES, lk.quality)}<p class="muted">Asks YouTube’s player for this quality when a video starts (mobile YouTube hides its own quality menu). If a video does not offer it, the next lower one is used. Auto lets YouTube decide.</p></div>
   <h2>Captions</h2><div class="card">${sample}
     <div class="form" role="group" aria-label="Caption size"><span class="muted lbl">Size</span><button type="button" class="btn" data-capstep="-1" aria-label="Smaller captions"${c.size <= CAPTION_SIZES.min ? ' disabled' : ''}>−</button><b id="lk-size-v" aria-live="polite">${c.size}%</b><button type="button" class="btn" data-capstep="1" aria-label="Bigger captions"${c.size >= CAPTION_SIZES.max ? ' disabled' : ''}>+</button></div>
     ${choices('font', 'Font', CAPTION_FONTS, c.font)}
@@ -839,7 +844,17 @@ function armScrollGuard(): void {
     if (was !== undefined && was > 40 && el.scrollTop < 8) { lastJump = `${tagOf(el)} ${Math.round(was)}->${Math.round(el.scrollTop)} @${Math.round(now)} after click ${lastClick}; last call: ${lastCall || 'none (layout, not a script)'}`.slice(0, 500); console.info('[TurboViewer] jump to top undone:', lastJump); el.scrollTop = was; }
   }, true);
 }
+let pendingRender = false;
+/** A background refresh must not rebuild the page under someone typing: the box lost focus (diagnostics token, search, notes) and the page jumped (owner, desktop).
+ *  The refresh is kept for when the field is left. */
+function typingNow(): boolean {
+  const a = document.activeElement as HTMLElement | null;
+  return !!a && a.matches?.('input[type=text], input[type=search], input[type=password], input:not([type]), textarea') && !!a.closest('#view');
+}
+
 function render(): void {
+  if (typingNow()) { pendingRender = true; return; }
+  pendingRender = false;
   // Keep the reader where they are: a background refresh (an update check, a new watch) used to rebuild the page and throw the scroll position away.
   const scrollY = window.scrollY, tabsEl = $('tabs'), tabsX = tabsEl.scrollLeft;
   // the in-page tabs of the screen that shows (Stats: Overview … History; Settings: This App, Data); Home and You have none
@@ -1043,12 +1058,14 @@ function wire(): void {
   let focusAt = 0;
   const ev = (o: Record<string, unknown>) => { try { appNative()?.event?.(JSON.stringify(o)); } catch { /* not in the app */ } };
   document.addEventListener('focusin', (e) => { if ((e.target as HTMLElement | null)?.matches?.('input[type=text], input[type=search], input[type=password], textarea')) { focusAt = Date.now(); ev({ e: 'field-focus', tab: state.tab }); appNative()?.showKeyboard?.(); } });
+  document.addEventListener('focusout', () => { if (pendingRender) setTimeout(() => { if (pendingRender && !typingNow()) render(); }, 60); });
   document.addEventListener('focusout', (e) => { if (focusAt && (e.target as HTMLElement | null)?.matches?.('input[type=text], input[type=search], input[type=password], textarea')) { const ms = Date.now() - focusAt; if (ms < 1500) ev({ e: 'field-blur-quick', ms, tab: state.tab }); focusAt = 0; } });
   // a tap on the search field itself: focus it by hand too (some WebViews only show the keyboard for a focus the page asks for)
   document.addEventListener('pointerup', (e) => { const f = (e.target as HTMLElement | null)?.closest?.('.tv-search'); const i = f?.querySelector('input'); if (i && document.activeElement !== i) { ev({ e: 'search-tap' }); i.focus(); } });
+  document.addEventListener('change', (e) => { const t = e.target as HTMLInputElement | null; if (t?.matches?.('input[role=switch]') && t.id) void toggled(t.id, t.checked); });
   document.addEventListener('click', async (e) => {
     const sw = (e.target as HTMLElement).closest<HTMLElement>('[role=switch]');
-    if (sw?.id) { await toggled(sw.id, (sw as HTMLInputElement).checked); return; }
+    if (sw?.id) return; // handled by the change event below (a click can arrive twice from the engine's glass switch)
     // caption size by buttons, not a slider: a slider changed size when a finger scrolled past it on the phone (owner, round 12)
     const cs = (e.target as HTMLElement).closest<HTMLElement>('[data-capstep]');
     if (cs) { const c = state.look.captions; await setCaption('size', String(Math.min(CAPTION_SIZES.max, Math.max(CAPTION_SIZES.min, c.size + Number(cs.dataset.capstep) * CAPTION_SIZES.step)))); render(); return; }
@@ -1073,7 +1090,8 @@ function wire(): void {
     const fb = (e.target as HTMLElement).closest<HTMLElement>('#feedMore,#feedReload');
     if (fb) { if (fb.id === 'feedMore') { const b = fb as HTMLButtonElement; b.textContent = 'Loading…'; b.disabled = true; b.dataset.busy = String(state.feed?.cards.length ?? 0); setTimeout(() => { if (b.disabled) { b.textContent = 'Load more'; b.disabled = false; } }, 8000); appNative()?.feedMore?.(); } else { state.feed = null; render(); appNative()?.feedReload?.(); } return; }
     const t = (e.target as HTMLElement).closest<HTMLElement>('#recipeUpdate,#syncFind,#qrShow,#qrStop,[data-phone],#safetyRestore,#syncServe,#syncStop,#syncNow,#updCheck,#updNow,#updCopy,#updRetry,#updApk,#updPick,#updInstall,[data-tab],[data-go],[data-kind],[data-by],[data-metric],[data-del],[data-imp-hide],[data-imp-del],[data-acctdel],#lk-reset-cap,#diagShow,#diagSend,#more,#export,#exportEnc,#wipe,#clear');
-    if (!t) return;
+    // <body data-tab=…> (set for the CSS) matched [data-tab], so a click on anything unhandled switched to the current tab, scrolled to the top and moved focus (owner: "clicking anything snaps me to the top")
+    if (!t || t === document.body || t === document.documentElement) return;
     const d = t.dataset;
     if (t.id === 'safetyRestore') {
       state.notice = { kind: 'ok', text: 'Reading the safety copy…' }; render();
