@@ -240,7 +240,7 @@ assert.equal(await home.evaluate(() => window.__opened), '/watch?v=' + first.car
 await home.click('#feedShorts .feed-card');
 assert.match(await home.evaluate(() => window.__opened), /^\/shorts\/s/, 'a Short opens as a Short');
 // every UI style of the engine dresses the same page (screenshots for a look; the checks are layout only)
-for (const ui of ['liquid', 'expressive', 'holo', 'spotify', 'ytmusic', 'zune']) {
+for (const ui of ['liquid', 'expressive', 'wired', 'jam', 'play', 'groove']) {
   await home.evaluate((u) => localStorage.setItem('turboviewer.appearance', JSON.stringify({ theme: 'system', ui: u })), ui);
   await home.reload();
   await home.evaluate(() => window.__tvTab('home'));
@@ -266,7 +266,7 @@ assert.equal(await dock.$$eval('#dock .bt-tab', (e) => e.length), 5, 'five dock 
 assert.equal(await dock.getAttribute('html', 'data-ui'), 'expressive', 'the dock wears the look the settings page chose');
 await dock.click('[data-screen="stats"]');
 assert.deepEqual(await dock.evaluate(() => window.__taps), ['stats']);
-for (const ui of ['liquid', 'expressive', 'holo', 'spotify', 'ytmusic', 'zune']) {
+for (const ui of ['liquid', 'expressive', 'wired', 'jam', 'play', 'groove']) {
   await dock.evaluate((u) => { window.__look = JSON.stringify({ theme: 'system', ui: u }); window.__tvDockTheme(); window.__tvDock('home'); }, ui);
   await dock.waitForTimeout(500);
   assert.equal(await dock.getAttribute('html', 'data-ui'), ui);
