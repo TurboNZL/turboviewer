@@ -41,6 +41,17 @@ function drawPos(p: number): void {
   seek.value = String(Math.round(x * 10)); seek.style.setProperty('--p', x + '%');
 }
 function setHidden(h: boolean): void { hidden = h; stage.classList.toggle('tw-idle', h); }
+/** A menu of the qualities this video offers (replaces cycling through them one tap at a time). */
+function openQuality(): void {
+  const old = document.getElementById('qmenu'); if (old) { old.remove(); return; }
+  const names = ['auto', ...st.qs.filter((q) => q !== 'auto' && q !== 'unknown')];
+  if (names.length < 2) { cmd({ a: 'quality', q: nextQuality(st.q, st.qs) }); return; }
+  const m = document.createElement('div'); m.id = 'qmenu'; m.className = 'card tw-qmenu'; m.setAttribute('role', 'menu');
+  m.innerHTML = names.map((q) => `<button type="button" role="menuitemradio" class="btn${q === st.q || (q === 'auto' && st.q === 'auto') ? ' btn-accent' : ' btn-ghost'}" data-q="${q}" aria-checked="${q === st.q}">${q === 'auto' ? 'Auto' : (QUALITY_NAMES[q] ?? q)}</button>`).join('');
+  m.addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-q]'); if (b) { cmd({ a: 'quality', q: b.dataset.q }); m.remove(); } e.stopPropagation(); });
+  vid.appendChild(m);
+  setTimeout(() => document.addEventListener('click', () => m.remove(), { once: true }), 0);
+}
 const wake = () => { setHidden(false); hideAt = Date.now() + 3200; };
 function render(): void {
   $('pp').innerHTML = svg(st.paused ? I.play : I.pause); $('mpp').innerHTML = svg(st.paused ? I.play : I.pause);
@@ -109,7 +120,7 @@ const press = (id: string, f: () => void) => $(id).addEventListener('click', () 
 press('pp', () => cmd({ a: 'toggle' })); press('mpp', () => cmd({ a: 'toggle' }));
 press('back', () => cmd({ a: 'by', d: -10 })); press('fwd', () => cmd({ a: 'by', d: 10 }));
 press('mute', () => cmd({ a: 'mute' })); press('rate', () => cmd({ a: 'rate', r: nextRate(st.rate) }));
-press('qual', () => cmd({ a: 'quality', q: nextQuality(st.q, st.qs) })); press('cc', () => cmd({ a: 'cc' }));
+press('qual', () => openQuality()); press('cc', () => cmd({ a: 'cc' }));
 press('full', () => cmd({ a: 'full' })); press('mx', () => cmd({ a: 'close' }));
 
 // ---- the position bar ----

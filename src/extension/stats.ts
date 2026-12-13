@@ -53,7 +53,7 @@ const urlTab = new URLSearchParams(location.search).get('tab');
 const state = {
   feed: null as null | { cards: FeedCard[]; more: boolean; at: number },
   feedState: '' as '' | 'loading' | 'empty' | 'failed' | 'permission', feedMsg: '',
-  tab: (TABS.some(([id]) => id === urlTab) || urlTab === 'home' || urlTab === 'you' ? urlTab : 'overview') as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], update: null as UpdateState | null, autoUpdate: true, helper: undefined as HelperInfo | null | undefined, safety: undefined as SafetyCopy | null | undefined, safetyOn: true, persisted: undefined as boolean | undefined, copied: false, updateProblem: '', folder: '', updateMsg: '', updateBusy: false, thumbs: true, channelPics: true, appFlags: { ownHome: true, ownShorts: true, webDock: true } as Record<string, boolean>, frameProbe: null as { at: number; version: string; probe: Record<string, unknown>[] } | null, diag: DEFAULT_DIAG as DiagSettings, diagShow: false, diagMsg: '', look: normalizeLook(null) as Look, sync: { address: '', code: '', busy: false, msg: '', addrIn: '', codeIn: '', phones: [] as Phone[], finding: false, searched: false, qr: null as null | { link: string; stop: () => void } }, device: 'This browser', account: '', importAccount: '',
+  tab: (TABS.some(([id]) => id === urlTab) || urlTab === 'home' || urlTab === 'you' ? urlTab : 'overview') as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], update: null as UpdateState | null, autoUpdate: true, helper: undefined as HelperInfo | null | undefined, safety: undefined as SafetyCopy | null | undefined, safetyOn: true, persisted: undefined as boolean | undefined, copied: false, updateProblem: '', folder: '', updateMsg: '', updateBusy: false, thumbs: true, channelPics: true, appFlags: { ownHome: true, ownShorts: true, webDock: true } as Record<string, boolean>, frameProbe: null as { at: number; version: string; probe: Record<string, unknown>[] } | null, diag: DEFAULT_DIAG as DiagSettings, diagShow: false, diagMsg: '', look: normalizeLook(null) as Look, sync: { address: '', code: '', busy: false, msg: '', addrIn: '', codeIn: '', phones: [] as Phone[], finding: false, searched: false, qr: null as null | { link: string; stop: () => void }, pending: null as null | { body: string; code: string; device: string; count: number }, auto: false }, device: 'This browser', account: '', importAccount: '',
   top: { kind: 'channels' as 'channels' | 'videos', by: 'plays' as 'plays' | 'ms' }, metric: 'auto' as 'auto' | 'plays' | 'ms', historyLimit: 100, notice: null as { kind: 'ok' | 'bad'; text: string } | null,
 };
 
@@ -633,21 +633,22 @@ function syncCard(): string {
   const msg = y.msg ? `<div class="notice" role="status">${esc(y.msg)}</div>` : '';
   if (n?.syncStart) {
     const on = !!y.code && (n.syncRunning?.() ?? true);
-    return `<h2>Sync with a computer</h2><div class="card">${on
-      ? `<p>On the computer, open TurboViewer, go to Data, and under <b>Sync with your phone</b> press <b>Find my phone</b> (or type the address), then type the code:</p><div class="sync-big"><span class="muted">Phone address</span><b>${esc(y.address)}</b><span class="muted">Code</span><b>${esc(y.code)}</b></div><p class="muted">Keep this screen open. It stops by itself after 10 minutes. Both devices end up with every watch from both.</p><div class="form"><button class="btn" id="syncStop">Stop</button></div>`
+    return `<h2>Pair other devices</h2><div class="card">${on
+      ? `<p>On the computer, open TurboViewer, go to Data, and under <b>Sync with your phone</b> press <b>Start search</b> (or type the address under Pair manually), then type the code:</p><div class="sync-big"><span class="muted">Phone address</span><b>${esc(y.address)}</b><span class="muted">Code</span><b>${esc(y.code)}</b></div><p class="muted">Keep this screen open. It stops by itself after 10 minutes. Both devices end up with every watch from both.</p><div class="form"><button class="btn" id="syncStop">Stop</button></div>`
       : `<p class="muted">Both devices need to be on the same Wi-Fi. Your history goes straight from this phone to the computer, locked with a code that is made fresh each time; nothing goes through the internet.</p><div class="form"><button class="btn btn-accent" id="syncServe"${y.busy ? ' disabled' : ''}>Let a computer sync with this phone</button></div>`}${msg}</div>`;
   }
   const helper = canUseHelper() && state.helper !== null;
-  const phones = y.phones.length ? `<div class="form">${y.phones.map((p) => `<button class="btn${normalizeAddress(y.addrIn) === normalizeAddress(p.address) ? ' btn-accent' : ''}" data-phone="${esc(p.address)}">${esc(p.name)} · ${esc(p.address)}</button>`).join('')}</div>` : y.searched ? '<p class="muted">No phone answered. Open <b>Sync with a computer</b> on the phone first (on the same Wi-Fi), then search again. Some Wi-Fi networks (guest networks, mesh “client isolation”) block this; type the address instead.</p>' : '';
-  return `<h2>Sync with your phone</h2><div class="card"><p class="muted">Both need to be on the same Wi-Fi; nothing goes through the internet. Pick one way:</p>
-    <p><b>From this computer</b>: on the phone open Settings → Data → <b>Let a computer sync with this phone</b>, then ${helper ? 'search for it here and type the code it shows' : 'type the address and the code it shows'}.</p>
-    ${helper ? `<div class="form"><button class="btn" id="syncFind"${y.finding ? ' disabled' : ''}>${y.finding ? 'Searching…' : 'Find my phone'}</button></div>${phones}` : '<p class="muted">The TurboViewer helper (This extension → Updates) lets this page find the phone by itself; without it, type the address.</p>'}
+  const phones = y.phones.length ? `<div class="form">${y.phones.map((p) => `<button class="btn${normalizeAddress(y.addrIn) === normalizeAddress(p.address) ? ' btn-accent' : ''}" data-phone="${esc(p.address)}">${esc(p.name)} · ${esc(p.address)}</button>`).join('')}</div>` : y.searched ? '<p class="muted">No phone answered. Open Settings → Data on the phone and press <b>Start pairing</b>, then search again.</p>' : '';
+  const pending = y.pending ? `<div class="notice" role="alertdialog" aria-label="Pairing request"><p><b>${esc(y.pending.device)}</b> wants to pair and sent ${y.pending.count} watch${y.pending.count === 1 ? '' : 'es'}.</p><div class="form"><button class="btn btn-accent" id="pairAccept">Accept</button><button class="btn" id="pairDecline">Decline</button></div></div>` : '';
+  return `<h2>Pair other devices</h2><div class="card">${pending}
+    ${helper ? `<p><b>Scan with your phone</b></p>${y.qr ? `<div class="sync-qr">${qrSvg(y.qr.link)}</div><p class="muted">Open TurboViewer on the phone (or its camera) and scan this. You will be asked to accept the phone here. The code works for 10 minutes. <button class="btn" id="qrStop">Stop</button></p>` : '<div class="form"><button class="btn btn-accent" id="qrShow">Show a code</button></div>'}
+    <hr><p><b>Pair over Wi-Fi</b></p><p class="muted">On the phone open Settings → Data and press <b>Start pairing</b>, then press Start search here.</p>
+    <div class="form"><button class="btn" id="syncFind"${y.finding ? ' disabled' : ''}>${y.finding ? 'Searching…' : 'Start search'}</button></div>${phones}` : '<p class="muted">Install the TurboViewer helper (This extension → Updates) and this card shows a code to scan and can search the network for your phone. Without it, use the manual option below.</p>'}
+    <details class="more"><summary>Pair manually</summary>
     <div class="form"><label class="lbl" for="syncAddr">Phone address</label><input class="input" type="text" id="syncAddr" value="${esc(y.addrIn)}" placeholder="192.168.1.20:8765" autocomplete="off"></div>
     <div class="form"><label class="lbl" for="syncCode">Code</label><input class="input" type="text" id="syncCode" value="${esc(y.codeIn)}" placeholder="ABCD-EFGH-JKMN" autocomplete="off" spellcheck="false"></div>
-    <div class="form"><button class="btn btn-accent" id="syncNow"${y.busy ? ' disabled' : ''}>Sync now</button></div>
-    <p class="muted">The browser asks once whether TurboViewer may talk to that address on your network.</p>
-    ${helper ? `<hr><p><b>From the phone</b>: show a code here and scan it with the phone's camera; the phone opens TurboViewer and syncs, with nothing to type.</p>
-    ${y.qr ? `<div class="sync-qr">${qrSvg(y.qr.link)}</div><p class="muted">Point the phone's camera at this and tap the link it offers. It works for 10 minutes. <button class="btn" id="qrStop">Stop</button></p>` : '<div class="form"><button class="btn" id="qrShow">Show a code for my phone</button></div>'}` : ''}
+    <div class="form"><button class="btn btn-accent" id="syncNow"${y.busy ? ' disabled' : ''}>Pair now</button></div>
+    <p class="muted">The browser asks once whether TurboViewer may talk to that address on your network.</p></details>
     ${msg}</div>`;
 }
 
@@ -695,9 +696,15 @@ async function showQr(): Promise<void> {
   try {
     const sealed = JSON.stringify(await seal(makeBackup(state.all, Date.now(), state.imports), code));
     const l = await listenForPhone(sealed, (body) => {
+      // the phone scanned the code: ask before anything from it is merged, naming the device (most common device name in what it sent)
       void (async () => {
-        try { const added = await mergeIncoming(await unseal(JSON.parse(body) as Sealed, code)); y.msg = `Synced: ${added} new watch${added === 1 ? '' : 'es'} from the phone. The phone has everything from here.`; y.qr?.stop(); y.qr = null; }
-        catch { y.msg = 'Something arrived that this code cannot open, so it was ignored.'; }
+        try {
+          const inc = parseBackup(await unseal(JSON.parse(body) as Sealed, code));
+          const names = new Map<string, number>(); for (const w of inc.watches) if (w.device) names.set(w.device, (names.get(w.device) ?? 0) + 1);
+          const device = [...names.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'A device';
+          y.pending = { body, code, device: device.slice(0, 40), count: inc.watches.length };
+          y.msg = '';
+        } catch { y.msg = 'Something arrived that this code cannot open, so it was ignored.'; }
         render();
       })();
     });
@@ -710,6 +717,15 @@ async function showQr(): Promise<void> {
 }
 
 /** The phone read a computer's QR code: fetch its history, merge, and send this phone's back. The app's own bridge does the network part. */
+/** The person pressed Accept on a pairing request: merge what the phone sent. */
+async function acceptPairing(): Promise<void> {
+  const y = state.sync, p = y.pending; if (!p) return;
+  y.pending = null;
+  try { const added = await mergeIncoming(await unseal(JSON.parse(p.body) as Sealed, p.code)); y.msg = `Paired with ${p.device}: ${added} new watch${added === 1 ? '' : 'es'}. It has everything from here.`; y.qr?.stop(); y.qr = null; }
+  catch { y.msg = 'That could not be read any more, so nothing was merged.'; }
+  render();
+}
+
 async function pairFromQr(host: string, port: number, rawCode: string): Promise<void> {
   const y = state.sync, code = normalizeCode(rawCode), n = (globalThis as unknown as { TVNative?: { lanRequest?: (h: string, p: number, m: string, b: string | null) => string | null } }).TVNative;
   state.tab = 'data'; render();
@@ -865,6 +881,8 @@ function typingNow(): boolean {
 function render(): void {
   if (typingNow()) { pendingRender = true; return; }
   pendingRender = false;
+  // the pairing code is shown by itself when the Data tab opens (the helper is needed to listen for the phone)
+  if (state.tab === 'data' && !nativeApp() && canUseHelper() && state.helper && !state.sync.qr && !state.sync.auto) { state.sync.auto = true; void showQr(); }
   // Keep the reader where they are: a background refresh (an update check, a new watch) used to rebuild the page and throw the scroll position away.
   const scrollY = window.scrollY, tabsEl = $('tabs'), tabsX = tabsEl.scrollLeft;
   // the in-page tabs of the screen that shows (Stats: Overview … History; Settings: This App, Data); Home and You have none
@@ -1102,7 +1120,7 @@ function wire(): void {
     if ((e.target as HTMLElement).closest('#feedRetry')) { state.feed = null; void fetchHomeExt(); return; }
     const fb = (e.target as HTMLElement).closest<HTMLElement>('#feedMore,#feedReload');
     if (fb) { if (fb.id === 'feedMore') { const b = fb as HTMLButtonElement; b.textContent = 'Loading…'; b.disabled = true; b.dataset.busy = String(state.feed?.cards.length ?? 0); setTimeout(() => { if (b.disabled) { b.textContent = 'Load more'; b.disabled = false; } }, 8000); appNative()?.feedMore?.(); } else { state.feed = null; render(); appNative()?.feedReload?.(); } return; }
-    const t = (e.target as HTMLElement).closest<HTMLElement>('#recipeUpdate,#syncFind,#qrShow,#qrStop,[data-phone],#safetyRestore,#syncServe,#syncStop,#syncNow,#updCheck,#updNow,#updCopy,#updRetry,#updApk,#updPick,#updInstall,[data-tab],[data-go],[data-kind],[data-by],[data-metric],[data-del],[data-imp-hide],[data-imp-del],[data-acctdel],#lk-reset-cap,#diagShow,#diagSend,#more,#export,#exportEnc,#wipe,#clear');
+    const t = (e.target as HTMLElement).closest<HTMLElement>('#recipeUpdate,#syncFind,#qrShow,#qrStop,#pairAccept,#pairDecline,[data-phone],#safetyRestore,#syncServe,#syncStop,#syncNow,#updCheck,#updNow,#updCopy,#updRetry,#updApk,#updPick,#updInstall,[data-tab],[data-go],[data-kind],[data-by],[data-metric],[data-del],[data-imp-hide],[data-imp-del],[data-acctdel],#lk-reset-cap,#diagShow,#diagSend,#more,#export,#exportEnc,#wipe,#clear');
     // <body data-tab=…> (set for the CSS) matched [data-tab], so a click on anything unhandled switched to the current tab, scrolled to the top and moved focus (owner: "clicking anything snaps me to the top")
     if (!t || t === document.body || t === document.documentElement) return;
     const d = t.dataset;
@@ -1131,6 +1149,8 @@ function wire(): void {
     }
     if (t.id === 'syncFind') { await searchPhones(); return; }
     if (t.id === 'qrShow') { await showQr(); return; }
+    if (t.id === 'pairAccept') { await acceptPairing(); return; }
+    if (t.id === 'pairDecline') { state.sync.pending = null; state.sync.msg = 'Declined: nothing was merged.'; render(); return; }
     if (t.id === 'qrStop') { state.sync.qr?.stop(); state.sync.qr = null; state.sync.msg = ''; render(); return; }
     if (d.phone) { state.sync.addrIn = d.phone; render(); return; }
     if (t.id === 'syncServe') { await phoneSyncStart(); return; }
