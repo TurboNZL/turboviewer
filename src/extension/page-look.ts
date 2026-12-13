@@ -1,5 +1,7 @@
 import { applyPlayerSkin } from './player-skin.ts';
 import { applyWatchPage, stopWatchPage } from './watch-page.ts';
+import { playerCall, playerInfo } from './player-api.ts';
+import { startQualityMenu } from './quality-menu.ts';
 import { captionScale, lookCss, normalizeLook, pickQuality, scaledCaptionPx, type Look } from '../core/look.ts';
 
 /**
@@ -10,7 +12,6 @@ import { captionScale, lookCss, normalizeLook, pickQuality, scaledCaptionPx, typ
 let current: Look = normalizeLook(null);
 let observer: MutationObserver | null = null;
 const info = { seen: 0, scaled: 0, lastPx: 0, qualityTried: 0, qualitySet: 0, qualityLevels: 0, qualityNoApi: 0 };
-type Player = { getAvailableQualityLevels?: () => string[]; setPlaybackQualityRange?: (a: string, b?: string) => void; setPlaybackQuality?: (q: string) => void };
 
 /**
  * Applies the chosen video quality through the player's own API (the same calls YouTube's quality menu makes). Mobile YouTube hides the
@@ -19,14 +20,13 @@ type Player = { getAvailableQualityLevels?: () => string[]; setPlaybackQualityRa
  */
 export function applyQuality(doc: Document = document): void {
   if (current.quality === 'auto') return;
-  const player = doc.querySelector<HTMLElement & Player>('#movie_player, .html5-video-player');
-  if (!player || typeof player.getAvailableQualityLevels !== 'function') { info.qualityNoApi++; return; }
+  const pi = playerInfo(doc); // through the page's own world on youtube.com (a content script cannot see the player's functions)
+  if (!pi.api) { info.qualityNoApi++; return; }
   info.qualityTried++;
-  const levels = player.getAvailableQualityLevels() ?? [];
-  info.qualityLevels = levels.length;
-  const q = pickQuality(current.quality, levels);
+  info.qualityLevels = pi.qs.length;
+  const q = pickQuality(current.quality, pi.qs);
   if (!q) return;
-  try { player.setPlaybackQualityRange?.(q, q); player.setPlaybackQuality?.(q); info.qualitySet++; } catch { /* the player was not ready: the next play event tries again */ }
+  playerCall(doc, 'setPlaybackQualityRange', q, q); playerCall(doc, 'setPlaybackQuality', q); info.qualitySet++;
 }
 let qualityHooked = false;
 
@@ -65,7 +65,15 @@ export function applyLook(raw: unknown, doc: Document = document): void {
   // the app has the player controls as its own screen over the video (watch-ui.ts); the extension, and the app when that screen fails to load, draw them in the page
   if ((doc.defaultView as (Window & { __TV_OWN_WATCH?: boolean }) | null)?.__TV_OWN_WATCH) { applyPlayerSkin({ ...current, ownPlayer: false }, doc); applyWatchPage(current, doc); }
   else { stopWatchPage(doc); applyPlayerSkin(current, doc); }
-  if (!qualityHooked && doc.addEventListener) { qualityHooked = true; for (const ev of ['playing', 'loadeddata']) doc.addEventListener(ev, () => { applyQuality(doc); setTimeout(() => applyQuality(doc), 1500); }, true); }
+  if (!qualityHooked && doc.addEventListener) {
+    // TurboViewer's default quality as a row in YouTube's own player menu; the page's host (extension or app) keeps the choice (__tvSaveQuality)
+    const hw = doc.defaultView as (Window & { __tvSaveQuality?: (q: string) => void; TVBridge?: { event?: (j: string) => void } }) | null;
+    if (doc.documentElement) startQualityMenu(doc, {
+      quality: () => current.quality,
+      set: (q) => { current = { ...current, quality: q }; if (q === 'auto') playerCall(doc, 'setPlaybackQualityRange', 'auto'); else applyQuality(doc); try { hw?.__tvSaveQuality?.(q); } catch { /* kept for this page only */ } },
+      event: (o) => { try { hw?.TVBridge?.event?.(JSON.stringify(o)); } catch { /* no report here */ } },
+    });
+    qualityHooked = true; for (const ev of ['playing', 'loadeddata']) doc.addEventListener(ev, () => { applyQuality(doc); setTimeout(() => applyQuality(doc), 1500); }, true); }
   if (!observer && typeof MutationObserver !== 'undefined' && doc.documentElement) {
     let queued = false;
     observer = new MutationObserver((muts) => {

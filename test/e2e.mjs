@@ -47,8 +47,8 @@ for (const [url, tab] of [['https://turboviewer.com/', 'overview'], ['https://ww
   await t.goto(url).catch(() => {});
   // round 12: the client lives on youtube.com (the takeover puts the extension page over YouTube's own Home and You)
   await t.waitForURL(new RegExp(`^https://www\\.youtube\\.com/feed/you\\?tvtab=${tab}$`), { timeout: 8000 });
-  await t.waitForSelector('iframe#tv-takeover');
-  const fr = t.frameLocator('iframe#tv-takeover');
+  await t.waitForSelector('iframe#tv-app');
+  const fr = t.frameLocator('iframe#tv-app');
   await fr.locator('#tabs [aria-selected="true"]').waitFor();
   assert.equal(await fr.locator('#tabs [aria-selected="true"]').getAttribute('data-tab'), tab, `${url} opens the ${tab} tab`);
   await t.close();

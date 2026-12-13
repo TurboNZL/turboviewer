@@ -89,15 +89,26 @@ function drawPos(p: number): void {
   bar.setAttribute('aria-valuenow', String(Math.round(x)));
 }
 
-const w = window as unknown as { __tvShortsState?: (j: string) => void; __tvShortsComments?: (j: string) => void; __tvTheme?: () => void; __tvShortsShown?: () => void };
+const w = window as unknown as { __tvShortsLoading?: (id: string) => void; __tvShortsState?: (j: string) => void; __tvShortsComments?: (j: string) => void; __tvTheme?: () => void; __tvShortsShown?: () => void };
 // The tap that opened a Short (on Home's card, in another view) must not land on a button of this screen as it appears (owner, round 13:
 // "opening a short from home auto opens the comments section"): taps are ignored for a moment after showing and after a new Short.
 let quietUntil = 0;
 const quiet = () => Date.now() < quietUntil;
 w.__tvShortsShown = () => { quietUntil = Date.now() + 700; down = null; };
+// A Short opened from Home: until YouTube's view shows it, this screen covers the view with the Short's own picture (owner: YouTube's page must not show
+// through, and the Short tapped replaces the one in view)
+let sLoading = '', sLoadTimer = 0;
+function endShortLoading(): void { sLoading = ''; clearTimeout(sLoadTimer); document.documentElement.classList.remove('tv-sloading'); document.body.style.backgroundImage = ''; }
+w.__tvShortsLoading = (id) => {
+  if (!/^[\w-]{6,20}$/.test(id)) return;
+  sLoading = id; clearTimeout(sLoadTimer); sLoadTimer = window.setTimeout(endShortLoading, 9000);
+  document.body.style.backgroundImage = `url("https://i.ytimg.com/vi/${id}/oardefault.jpg")`;
+  document.documentElement.classList.add('tv-sloading');
+};
 w.__tvShortsState = (json) => {
   let next: State;
   try { next = JSON.parse(json) as State; } catch { return; }
+  if (sLoading && (next as { id?: string }).id === sLoading && !(next as { paused?: boolean }).paused) endShortLoading();
   if (next.id !== st.id) { if (sheet.hidden === false) closeSheet(); quietUntil = Math.max(quietUntil, Date.now() + 500); stage.classList.remove('tv-swap'); void stage.offsetWidth; stage.classList.add('tv-swap'); }
   st = next;
   render();

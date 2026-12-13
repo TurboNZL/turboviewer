@@ -2,6 +2,7 @@ import { allWatches, putWatches, getMeta, setMeta, serveDb } from './db.ts';
 import { makeBackup } from '../core/backup.ts';
 import { autoCheckOn, checkInstalled, checkNow, lastState, setBadge, writeSafetyCopy } from './updater.ts';
 import type { Watch } from '../core/model.ts';
+import { QUALITIES, normalizeLook } from '../core/look.ts';
 
 /** Writes the watches the content script sends, and opens the stats page from the toolbar button. Nothing leaves the browser. */
 type Ctx = { tabId?: number; windowId?: number };
@@ -48,6 +49,11 @@ api.runtime.onMessage.addListener((m, _sender, send) => {
   }
   if (msg?.type === 'mirror-soon') { soon(); return false; }
   if (msg?.type === 'look') { getMeta('look', null).then((l) => send(l)); return true; }
+  // the default quality chosen in YouTube's own player menu (quality-menu.ts): only a known level, from a youtube.com page
+  if (msg?.type === 'set-quality' && typeof (msg as { q?: unknown }).q === 'string' && QUALITIES.some(([v]) => v === (msg as { q: string }).q)) {
+    void getMeta('look', null).then((l) => setMeta('look', { ...normalizeLook(l), quality: (msg as { q: string }).q })).then(() => send(true));
+    return true;
+  }
   if (msg?.type === 'open-stats') { void openStats(); return false; }
   if (msg?.type === 'device') { Promise.all([getMeta('device', 'This browser'), getMeta('account', '')]).then(([d, a]) => send({ device: d, account: a })); return true; }
   return false;

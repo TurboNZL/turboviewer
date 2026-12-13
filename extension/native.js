@@ -25,9 +25,22 @@
         if (h === path || (path !== '/' && h.indexOf(path) === 0)) { links[i].click(); return 'click'; }
       }
     } catch (e) { /* fall through */ }
+    // a video or a Short (a card on our Home): YouTube's own navigation first (meta.js __tvSpaNav), so the view does not load a new document; if the address
+    // has not moved a moment later, the ordinary way. Which one worked goes in the report ('nav' events): m.youtube.com's answer to this is not known yet.
+    if (/^\/(shorts\/[\w-]{6,20}|watch\?v=[\w-]{6,20})$/.test(path) && window.__tvSpaNav && window.__tvSpaNav(path)) {
+      var t0 = Date.now();
+      var here = function () { return path.indexOf('/shorts/') === 0 ? location.pathname === path : location.pathname + location.search.replace(/&.*$/, '') === path; };
+      var say = function (how) { try { window.TVBridge && TVBridge.event && TVBridge.event(JSON.stringify({ e: 'nav', how: how, ms: Date.now() - t0, kind: path.indexOf('/shorts/') === 0 ? 'short' : 'video' })); } catch (x) { /* ignore */ } };
+      var check = function () { if (here()) { say('spa'); return; } if (Date.now() - t0 > 1200) { say('spa-failed'); location.assign(path); return; } setTimeout(check, 100); };
+      setTimeout(check, 100);
+      return 'spa';
+    }
     location.assign(path);
     return 'assign';
   };
+
+  // The Shorts view is loaded at start, behind everything (MainActivity.preloadShorts): no Short may play until it is shown
+  document.addEventListener('play', function (e) { var v = e.target; if (window.__tvPreload && v && v.tagName === 'VIDEO') { try { v.pause(); } catch (x) { /* ignore */ } } }, true);
 
   // Picture in picture: the app asks the page to show only the video while its window is small.
   // the PiP window's height/width: the page stays portrait and only the player takes this shape (see MainActivity.fitPip)

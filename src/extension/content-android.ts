@@ -28,6 +28,8 @@ if (!window.__tvStarted) {
   setInterval(flush, 2000);
   start(document, (w) => { queue.push(window.__TV_ACCOUNT ? { ...w, account: window.__TV_ACCOUNT } : w); flush(); }, window.__TV_DEVICE ?? 'Phone');
 
+  // the quality row in YouTube's own player menu (quality-menu.ts): the app keeps it as the default quality
+  (window as unknown as { __tvSaveQuality?: (q: string) => void }).__tvSaveQuality = (q) => { try { (window.TVBridge as unknown as { setQuality?: (q: string) => void } | undefined)?.setQuality?.(q); } catch { /* an older app */ } };
   window.__tvLook = (l) => { (window as unknown as { __tvLookData: unknown }).__tvLookData = normalizeLook(l); applyLook(l); };
   window.__tvLookInfo = () => captionInfo();
   window.__tvLook(window.__TV_LOOK ?? null);

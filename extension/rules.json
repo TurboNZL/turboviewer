@@ -94,5 +94,25 @@
     "main_frame"
    ]
   }
+ },
+ {
+  "id": 7,
+  "priority": 1,
+  "action": {
+   "type": "modifyHeaders",
+   "requestHeaders": [
+    {
+     "header": "referer",
+     "operation": "set",
+     "value": "https://www.youtube.com/"
+    }
+   ]
+  },
+  "condition": {
+   "urlFilter": "||www.youtube.com/embed/*tvpreview=1",
+   "resourceTypes": [
+    "sub_frame"
+   ]
+  }
  }
 ]

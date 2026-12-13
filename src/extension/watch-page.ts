@@ -7,6 +7,7 @@
 import type { Look } from '../core/look.ts';
 import { pickQuality } from '../core/look.ts';
 import { activeVideo } from './active-video.ts';
+import { playerCall, playerInfo } from './player-api.ts';
 import { findCommentsToken, parseComments, safePicture } from '../core/comments.ts';
 
 type Api = HTMLElement & { getAvailableQualityLevels?: () => string[]; getPlaybackQuality?: () => string; setPlaybackQualityRange?: (a: string, b?: string) => void; setPlaybackQuality?: (q: string) => void; toggleSubtitles?: () => void; isSubtitlesOn?: () => boolean };
@@ -20,14 +21,15 @@ const idOf = (doc: Document) => /[?&]v=([\w-]{6,20})/.exec(doc.defaultView?.loca
 
 /** The state the screen draws (numbers, flags and quality names only). */
 export function watchState(doc: Document): Record<string, unknown> {
-  const v = activeVideo(doc), a = playerOf(doc);
+  const v = activeVideo(doc), a = playerOf(doc) as HTMLElement | null;
   if (!v) return { on: false };
+  const pi = playerInfo(doc);
   // the region is YouTube's PLAYER box, not the <video> (YouTube sizes the video to the picture's own shape and letterboxes it in the player: a wide video is shorter than 16:9)
   const box = a ?? v, r = box.getBoundingClientRect();
   return {
     on: true, id: idOf(doc), t: Math.round(v.currentTime * 10) / 10, d: Number.isFinite(v.duration) ? Math.round(v.duration * 10) / 10 : 0, live: !Number.isFinite(v.duration),
-    paused: v.paused, ended: v.ended, muted: v.muted || v.volume === 0, rate: v.playbackRate, q: a?.getPlaybackQuality?.() || 'auto', qs: a?.getAvailableQualityLevels?.() ?? [],
-    cc: !!a?.isSubtitlesOn?.(), top: Math.round(r.top), left: Math.round(r.left), w: Math.round(r.width), h: Math.round(r.height),
+    paused: v.paused, ended: v.ended, muted: v.muted || v.volume === 0, rate: v.playbackRate, q: pi.q || 'auto', qs: pi.qs,
+    cc: pi.cc, top: Math.round(r.top), left: Math.round(r.left), w: Math.round(r.width), h: Math.round(r.height),
   };
 }
 
@@ -89,7 +91,7 @@ export function runWatchCommand(doc: Document, c: { a?: string; t?: number; d?: 
   if (c.a === 'comments') { void comments?.(typeof c.token === 'string' ? c.token : ''); return; }
   if (c.a === 'channel') { const m = meta(doc, idOf(doc)); if (m.channelId && /^UC[\w-]{20,24}$/.test(m.channelId)) w.location.assign('/channel/' + m.channelId); return; }
   if (c.a === 'open') { const p = c.path; if (typeof p === 'string' && /^\/(watch\?v=[\w-]{6,20}|shorts\/[\w-]{6,20})$/.test(p)) { const g = (w as unknown as { __tvGo?: (p: string) => void }).__tvGo; g ? g(p) : w.location.assign(p); } return; }
-  const v = activeVideo(doc), a = playerOf(doc); if (!v) return;
+  const v = activeVideo(doc); if (!v) return;
   const num = (x: unknown, lo: number, hi: number) => (typeof x === 'number' && Number.isFinite(x) ? Math.max(lo, Math.min(hi, x)) : NaN);
   switch (c.a) {
     case 'toggle': v.paused ? void v.play() : v.pause(); break;
@@ -99,10 +101,10 @@ export function runWatchCommand(doc: Document, c: { a?: string; t?: number; d?: 
     case 'rate': { const r = num(c.r, 0.25, 2); if (!Number.isNaN(r)) v.playbackRate = r; break; }
     case 'quality': {
       if (typeof c.q !== 'string') break;
-      try { if (c.q === 'auto') a?.setPlaybackQualityRange?.('auto'); else { const q = pickQuality(c.q, a?.getAvailableQualityLevels?.() ?? []) ?? c.q; a?.setPlaybackQualityRange?.(q, q); a?.setPlaybackQuality?.(q); } } catch { /* not ready */ }
+      if (c.q === 'auto') playerCall(doc, 'setPlaybackQualityRange', 'auto'); else { const q = pickQuality(c.q, playerInfo(doc).qs) ?? c.q; playerCall(doc, 'setPlaybackQualityRange', q, q); playerCall(doc, 'setPlaybackQuality', q); }
       break;
     }
-    case 'cc': try { a?.toggleSubtitles?.(); } catch { /* none here */ } break;
+    case 'cc': playerCall(doc, 'toggleSubtitles'); break;
     case 'full': {
       const el: Element = (doc.querySelector('#movie_player') as Element | null) ?? v.parentElement ?? v, enter = (c as { enter?: boolean }).enter === true;
       if (doc.fullscreenElement) { if (!enter) void doc.exitFullscreen?.(); break; }
@@ -128,10 +130,9 @@ function pass(doc: Document): void {
   if (id !== unmuteId) { unmuteId = id; unmuteTries = 0; }
   if (vid && id && userMutedId !== id && unmuteTries < 12 && (vid.muted || vid.volume === 0) && !vid.paused) {
     unmuteTries++;
-    const a = playerOf(doc) as (Api & { unMute?: () => void; setVolume?: (n: number) => void; isMuted?: () => boolean }) | null;
-    try { a?.unMute?.(); a?.setVolume?.(100); } catch { /* the player is not ready */ }
+    playerCall(doc, 'unMute'); playerCall(doc, 'setVolume', 100);
     vid.muted = false; if (vid.volume === 0) vid.volume = 1;
-    if (unmuteTries === 1) { try { w.TVBridge?.event?.(JSON.stringify({ e: 'watch-unmuted', api: !!a?.unMute })); } catch { /* ignore */ } }
+    if (unmuteTries === 1) { try { w.TVBridge?.event?.(JSON.stringify({ e: 'watch-unmuted', api: playerInfo(doc).api })); } catch { /* ignore */ } }
   }
   const j = JSON.stringify(watchState(doc));
   if (j !== last) { last = j; wasOn = true; try { w.TVBridge?.watch?.(j); } catch { /* the app is gone */ } }

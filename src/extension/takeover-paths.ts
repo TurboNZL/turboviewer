@@ -9,3 +9,7 @@ export function tabFor(path: string, search: string): string | null {
   return /^[a-z]{2,12}$/.test(t) ? t : 'you';
 }
 
+
+/** Addresses the page inside may send YouTube to: YouTube's own pages only (a video, a Short, a feed, results, a channel, a playlist). */
+export const goPath = (p: unknown): p is string =>
+  typeof p === 'string' && p.length < 300 && /^\/(?!\/)[\w\-./?=&%@+~:,]*$/.test(p); // a path on youtube.com itself (never another site, never a script address)

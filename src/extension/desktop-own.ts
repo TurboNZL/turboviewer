@@ -9,6 +9,7 @@
 import type { Look } from '../core/look.ts';
 import { activeVideo } from './active-video.ts';
 import { startShortsPage } from './shorts-page.ts';
+import { goTo } from './yt-nav.ts';
 
 type Rt = { runtime: { getURL: (p: string) => string } };
 type W = Window & typeof globalThis & Record<string, unknown>;
@@ -16,7 +17,9 @@ type Kind = 'watch' | 'shorts' | null;
 
 const kindOf = (): Kind => (/^\/watch/.test(location.pathname) ? 'watch' : /^\/shorts\//.test(location.pathname) ? 'shorts' : null);
 
-let on = false, frame: HTMLIFrameElement | null = null, mounted: Kind = null, wired = false, shortsStarted = false, posTimer = 0;
+let on = false, frame: HTMLIFrameElement | null = null, mounted: Kind = null, wired = false, shortsStarted = false, posTimer = 0, lastVideo = '';
+// both screens are kept once made (hidden when not used): going back to a video or a Short shows the screen at once instead of loading it again
+const frames: Partial<Record<'watch' | 'shorts', HTMLIFrameElement>> = {}, ready: Partial<Record<'watch' | 'shorts', boolean>> = {};
 const w = window as W;
 
 function post(fn: string, arg: string): void { try { frame?.contentWindow?.postMessage({ tvDesk: 1, fn, arg }, '*'); } catch { /* frame gone */ } }
@@ -31,14 +34,18 @@ function wire(): void {
     event: () => undefined, feed: () => undefined, nav: () => undefined, mini: () => undefined, post: () => undefined,
   };
   // tapping an up-next card
-  w.__tvGo = (p: string) => { if (/^\/(watch\?v=[\w-]{6,20}|shorts\/[\w-]{6,20})$/.test(p)) location.assign(p); };
+  // tapping an up-next card: YouTube's own page moves in the background (no new document when it can), our screen stays
+  w.__tvGo = (p: string) => { if (/^\/(watch\?v=[\w-]{6,20}|shorts\/[\w-]{6,20})$/.test(p)) goTo(p); };
   window.addEventListener('message', (e) => {
-    if (!frame || e.source !== frame.contentWindow) return;
+    const kind = (['watch', 'shorts'] as const).find((k) => frames[k] && e.source === frames[k]!.contentWindow);
+    if (!kind) return;
     const m = (e.data as { tvDeskUi?: { t?: string; j?: string; id?: string } } | null)?.tvDeskUi; if (!m) return;
     if (m.t === 'cmd' && typeof m.j === 'string' && m.j.length < 2000) {
-      const f = mounted === 'shorts' ? w.__tvShortsCmd : w.__tvWatchCmd;
+      if (/^\{"a":"(home|back)"\}$/.test(m.j)) { activeVideo(document)?.pause(); m.j.includes('back') && history.length > 1 ? history.back() : goTo('/'); return; } // the screen's own way out (desktop)
+      const f = kind === 'shorts' ? w.__tvShortsCmd : w.__tvWatchCmd;
       if (typeof f === 'function') (f as (j: string) => void)(m.j);
     } else if (m.t === 'ready') {
+      ready[kind] = true; if (kind === mounted) w.__tvDeskReady = true;
       post('__tvWatchFlags', JSON.stringify({ thumbs: true, pics: true }));
       post('__tvShortsShown', '');
     } else if (m.t === 'share' && typeof m.id === 'string' && /^[\w-]{6,20}$/.test(m.id)) {
@@ -47,6 +54,20 @@ function wire(): void {
   });
 }
 
+// around a Short on a computer: TurboViewer's own background with a way back, instead of YouTube's page (its side bar and top bar)
+let backdrop: HTMLElement | null = null, backdropBg = '#0f0f0f';
+function showBackdrop(on: boolean): void {
+  if (!on) { backdrop?.remove(); backdrop = null; return; }
+  if (backdrop?.isConnected) return;
+  const b = document.createElement('div'); b.id = 'tv-desk-backdrop';
+  b.style.cssText = `position:fixed;inset:0;z-index:2147482999;background:${backdropBg}`;
+  const home = document.createElement('button'); home.type = 'button'; home.textContent = '‹  TurboViewer'; home.title = 'Back to TurboViewer';
+  home.style.cssText = 'all:unset;position:absolute;left:16px;top:14px;padding:10px 16px;border-radius:999px;background:rgba(255,255,255,.1);color:#fff;font:600 14px system-ui,sans-serif;cursor:pointer';
+  home.addEventListener('click', () => { activeVideo(document)?.pause(); goTo('/'); });
+  b.appendChild(home);
+  (document.body ?? document.documentElement).appendChild(b);
+  backdrop = b;
+}
 function placeShorts(): void {
   if (!frame || mounted !== 'shorts') return;
   const v = activeVideo(document);
@@ -56,40 +77,59 @@ function placeShorts(): void {
   s.left = Math.round(r.left) + 'px'; s.top = Math.round(r.top) + 'px'; s.width = Math.round(r.width) + 'px'; s.height = Math.round(r.height) + 'px';
 }
 
-function unmount(): void {
-  clearInterval(posTimer); posTimer = 0;
-  frame?.remove(); frame = null; mounted = null;
+function hide(): void {
+  clearInterval(posTimer); posTimer = 0; showBackdrop(false);
+  if (frame) frame.style.display = 'none';
+  frame = null; mounted = null; w.__tvDeskReady = false;
   document.documentElement.classList.remove('tv-desk-watch', 'tv-desk-shorts');
+}
+function unmount(): void {
+  hide();
+  for (const k of ['watch', 'shorts'] as const) { frames[k]?.remove(); delete frames[k]; ready[k] = false; }
 }
 
 function mount(kind: Exclude<Kind, null>): void {
-  unmount();
+  hide();
   const rt = ((globalThis as unknown as { browser?: Rt }).browser ?? (globalThis as unknown as { chrome: Rt }).chrome).runtime;
-  const f = document.createElement('iframe');
-  f.id = 'tv-desk'; f.setAttribute('allow', 'clipboard-write');
-  f.src = rt.getURL(`${kind === 'watch' ? 'watch-ui' : 'shorts-ui'}.html?desk=1`);
+  let f = frames[kind];
+  if (!f || !f.isConnected) {
+    f = document.createElement('iframe');
+    f.id = 'tv-desk-' + kind; f.setAttribute('allow', 'clipboard-write; fullscreen');
+    f.src = rt.getURL(`${kind === 'watch' ? 'watch-ui' : 'shorts-ui'}.html?desk=1`);
+    (document.body ?? document.documentElement).appendChild(f);
+    frames[kind] = f; ready[kind] = false;
+  }
+  // color-scheme: the same as the page inside asks for (watch-ui-page.css), or the browser paints the frame opaque over the video
   f.style.cssText = kind === 'watch'
-    ? 'position:fixed;inset:0;width:100%;height:100%;border:0;z-index:2147483000;background:transparent;color-scheme:normal'
-    : 'position:fixed;left:0;top:0;width:0;height:0;border:0;z-index:2147483000;background:transparent;color-scheme:normal';
-  (document.body ?? document.documentElement).appendChild(f);
-  frame = f; mounted = kind;
+    ? 'position:fixed;inset:0;width:100%;height:100%;border:0;z-index:2147483000;background:transparent;color-scheme:normal;display:block'
+    : 'position:fixed;left:0;top:0;width:0;height:0;border:0;z-index:2147483000;background:transparent;color-scheme:normal;display:block';
+  frame = f; mounted = kind; w.__tvDeskReady = !!ready[kind];
   document.documentElement.classList.add(kind === 'watch' ? 'tv-desk-watch' : 'tv-desk-shorts');
-  if (kind === 'shorts') { posTimer = window.setInterval(placeShorts, 250); placeShorts(); }
+  if (kind === 'shorts') { showBackdrop(true); posTimer = window.setInterval(placeShorts, 250); placeShorts(); }
+  else { lastVideo = ''; videoChanged(); }
+}
+/** Another video in the same screen: its loading cover until the new video's state arrives (the old title and picture never show over the new one). */
+function videoChanged(): void {
+  const id = /[?&]v=([\w-]{6,20})/.exec(location.search)?.[1] ?? '';
+  if (mounted !== 'watch' || !id || id === lastVideo) return;
+  lastVideo = id; post('__tvWatchLoading', id);
 }
 
 /** Called with every look the page gets (and when the address changes): turns the desktop screens on or off. */
 export function desktopOwn(look: Look): void {
+  if (look.theme?.bg && /^#[0-9a-f]{6}$/i.test(look.theme.bg)) backdropBg = look.theme.bg;
   const want = !!look.ownPlayer && location.hostname === 'www.youtube.com';
   if (want !== on) {
     on = want;
-    w.__TV_OWN_WATCH = want;
+    w.__TV_OWN_WATCH = want; w.__tvDeskWanted = want; // takeover.ts keeps its cover over a video page until this screen is ready
     if (want) { wire(); if (!shortsStarted) { shortsStarted = true; w.__TV_OWN_SHORTS = true; startShortsPage(w as never, () => undefined); } }
     (w.__tvOwnShorts as ((o: boolean) => void) | undefined)?.(want);
     if (!want) unmount();
   }
   if (!on) return;
   const k = kindOf();
-  if (k !== mounted) { if (k) mount(k); else unmount(); }
+  if (k !== mounted) { if (k) mount(k); else hide(); }
+  videoChanged();
 }
 
 let watching = false;

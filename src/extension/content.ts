@@ -133,6 +133,8 @@ if (typeof document !== 'undefined' && (globalThis as unknown as { __TV_TEST__?:
   // the own player and Shorts screens on a computer (desktop-own.ts) are decided first: applyLook then picks the page script that matches
   const look = () => Promise.resolve(api.runtime.sendMessage({ type: 'look' })).then((l) => { lastLook = normalizeLook(l ?? null); desktopOwn(lastLook); applyLook(l ?? null); }).catch(() => undefined);
   watchDesktopOwn(() => lastLook);
+  // the quality row in YouTube's own player menu (quality-menu.ts) keeps its choice as the default, like TurboViewer's settings
+  (window as unknown as { __tvSaveQuality?: (q: string) => void }).__tvSaveQuality = (q) => { void Promise.resolve(api.runtime.sendMessage({ type: 'set-quality', q })).catch(() => undefined); };
   void look();
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void look(); });
   addMastheadButton(document, () => { void Promise.resolve(api.runtime.sendMessage({ type: 'open-stats' })).catch(() => undefined); });

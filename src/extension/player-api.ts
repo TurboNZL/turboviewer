@@ -1,0 +1,44 @@
+/**
+ * YouTube's player API from any world. The Android app runs its page scripts in the page's own world, where YouTube's player element carries its API
+ * (getAvailableQualityLevels, setPlaybackQuality, toggleSubtitles, unMute...). The extension's content scripts run in an isolated world: they see the same
+ * element WITHOUT those functions (the reason quality, captions and "unmute" did nothing on youtube.com). There they ask meta.js, which runs in the page's
+ * world, through a 'tv-main' event (handled at once, synchronously) and read its answer from <html data-tv-player>.
+ */
+export type PlayerInfo = { api: boolean; q: string; qs: string[]; cc: boolean };
+type Fn = (...a: unknown[]) => unknown;
+type Api = HTMLElement & Record<string, unknown>;
+
+export const playerEl = (doc: Document): Api | null => (doc.querySelector('#movie_player') ?? doc.querySelector('.html5-video-player')) as Api | null;
+const direct = (a: Api | null): boolean => !!a && typeof a.getAvailableQualityLevels === 'function';
+
+function askMain(doc: Document, c: Record<string, unknown>): Record<string, unknown> {
+  try {
+    doc.dispatchEvent(new CustomEvent('tv-main', { detail: JSON.stringify(c) }));
+    return JSON.parse(doc.documentElement.getAttribute('data-tv-player') || '{}') as Record<string, unknown>;
+  } catch { return {}; }
+}
+
+export function playerInfo(doc: Document): PlayerInfo {
+  const a = playerEl(doc);
+  if (direct(a)) {
+    const f = (k: string) => (typeof a![k] === 'function' ? (a![k] as Fn).call(a) : undefined);
+    try { return { api: true, q: String(f('getPlaybackQuality') || 'auto'), qs: (f('getAvailableQualityLevels') as string[] | undefined) ?? [], cc: !!f('isSubtitlesOn') }; } catch { /* not ready */ }
+  }
+  if (!a) return { api: false, q: 'auto', qs: [], cc: false };
+  const o = askMain(doc, { a: 'read' });
+  return { api: o.api === true, q: typeof o.q === 'string' ? o.q : 'auto', qs: Array.isArray(o.qs) ? (o.qs as unknown[]).filter((x): x is string => typeof x === 'string') : [], cc: o.cc === true };
+}
+
+/** Calls one of the player's own functions (a short list: quality, captions, sound, play). */
+export function playerCall(doc: Document, m: 'setPlaybackQualityRange' | 'setPlaybackQuality' | 'toggleSubtitles' | 'unMute' | 'setVolume' | 'playVideo' | 'pauseVideo', ...args: (string | number)[]): void {
+  const a = playerEl(doc); if (!a) return;
+  if (typeof a[m] === 'function') { try { (a[m] as Fn).apply(a, args); } catch { /* not ready */ } return; }
+  askMain(doc, { a: 'call', m, args });
+}
+
+/** Moves YouTube's page to another address without loading a new document (its own navigation), when it can: true when YouTube was asked. */
+export function spaNavigate(doc: Document, url: string): boolean {
+  const w = doc.defaultView as (Window & { __tvSpaNav?: (u: string) => boolean }) | null;
+  if (typeof w?.__tvSpaNav === 'function') return w.__tvSpaNav(url);
+  return askMain(doc, { a: 'nav', url }).nav === true;
+}

@@ -20,6 +20,7 @@ import { findPhones, listenForPhone, type Phone, readSafetyCopy, safetyCopy, typ
 import { qrSvg } from './qr.ts';
 import { cardPath, initialDataFromHtml, parseFeed, type FeedCard } from '../core/feed.ts';
 import { navItems, placeIndicator, setActive, type Screen } from './shell.ts';
+import { wirePreviews, type PreviewProbe } from './preview.ts';
 import { calendar, clockChart, esc, hourChart, series, split, weekdayChart } from './charts.ts';
 
 type Tab = 'overview' | 'top' | 'activity' | 'insights' | 'history' | 'data' | 'app' | 'you' | 'home';
@@ -44,7 +45,8 @@ const feedback = createFeedback({
 const framed = (() => { try { return window.top !== window; } catch { return true; } })();
 function openYoutube(path: string): void {
   const url = `https://www.youtube.com${path}`;
-  if (framed) { try { window.top!.location.href = url; return; } catch { /* the browser refused: a new tab */ } }
+  // inside youtube.com (takeover.ts): YouTube's page moves underneath with its own navigation and this page stays where it is (no new document)
+  if (framed) { try { window.parent.postMessage({ tvGo: path }, 'https://www.youtube.com'); return; } catch { /* the browser refused: a new tab */ } }
   window.open(url, '_blank', 'noopener');
 }
 
@@ -54,7 +56,7 @@ const urlTab = new URLSearchParams(location.search).get('tab');
 const state = {
   feed: null as null | { cards: FeedCard[]; more: boolean; at: number },
   feedState: '' as '' | 'loading' | 'empty' | 'failed' | 'permission', feedMsg: '',
-  tab: (TABS.some(([id]) => id === urlTab) || urlTab === 'home' || urlTab === 'you' ? urlTab : 'overview') as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], update: null as UpdateState | null, autoUpdate: true, helper: undefined as HelperInfo | null | undefined, safety: undefined as SafetyCopy | null | undefined, safetyOn: true, persisted: undefined as boolean | undefined, copied: false, updateProblem: '', folder: '', updateMsg: '', updateBusy: false, thumbs: true, channelPics: true, appFlags: { ownHome: true, ownShorts: true, webDock: true } as Record<string, boolean>, frameProbe: null as { at: number; version: string; probe: Record<string, unknown>[] } | null, diag: DEFAULT_DIAG as DiagSettings, diagShow: false, diagMsg: '', look: normalizeLook(null) as Look, sync: { address: '', code: '', busy: false, msg: '', addrIn: '', codeIn: '', phones: [] as Phone[], finding: false, searched: false, qr: null as null | { link: string; stop: () => void }, pending: null as null | { body: string; code: string; device: string; count: number }, auto: false }, device: 'This browser', account: '', importAccount: '',
+  tab: (TABS.some(([id]) => id === urlTab) || urlTab === 'home' || urlTab === 'you' ? urlTab : 'overview') as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], update: null as UpdateState | null, autoUpdate: true, helper: undefined as HelperInfo | null | undefined, safety: undefined as SafetyCopy | null | undefined, safetyOn: true, persisted: undefined as boolean | undefined, copied: false, updateProblem: '', folder: '', updateMsg: '', updateBusy: false, thumbs: true, channelPics: true, appFlags: { ownHome: true, ownShorts: true, webDock: true, ytFallback: false } as Record<string, boolean>, frameProbe: null as { at: number; version: string; probe: Record<string, unknown>[] } | null, previewProbe: null as PreviewProbe | null, diag: DEFAULT_DIAG as DiagSettings, diagShow: false, diagMsg: '', look: normalizeLook(null) as Look, sync: { address: '', code: '', busy: false, msg: '', addrIn: '', codeIn: '', phones: [] as Phone[], finding: false, searched: false, qr: null as null | { link: string; stop: () => void }, pending: null as null | { body: string; code: string; device: string; count: number }, auto: false }, device: 'This browser', account: '', importAccount: '',
   top: { kind: 'channels' as 'channels' | 'videos', by: 'plays' as 'plays' | 'ms' }, metric: 'auto' as 'auto' | 'plays' | 'ms', historyLimit: 100, notice: null as { kind: 'ok' | 'bad'; text: string } | null,
 };
 
@@ -196,8 +198,9 @@ async function load(): Promise<void> {
   state.update = await lastState(); state.autoUpdate = await autoCheckOn(); state.folder = await storedFolderName();
   state.thumbs = await getMeta('thumbs', true); // on by default since round 10 (owner)
   state.channelPics = await getMeta('channelPics', true);
-  for (const k of Object.keys(state.appFlags)) state.appFlags[k] = await getMeta(k, true);
+  for (const k of Object.keys(state.appFlags)) state.appFlags[k] = await getMeta(k, k !== 'ytFallback'); // YouTube's page as a fallback is off unless chosen (owner)
   state.frameProbe = await getMeta<{ at: number; version: string; probe: Record<string, unknown>[] } | null>('frameProbe', null);
+  state.previewProbe = await getMeta<PreviewProbe | null>('previewProbe', null);
   { const d = await getMeta('device', ''); state.device = d && d !== 'This browser' ? d : defaultDevice(); }
   state.account = await getMeta('account', '');
   state.diag = { ...DEFAULT_DIAG, ...(await getMeta<Partial<DiagSettings>>('diag', {})) };
@@ -487,7 +490,7 @@ function feedStateHtml(): string {
 }
 /** A screen from the app shell (extension): its last in-page tab, Home's list, or YouTube's Shorts in a new tab. */
 function goScreen(s: Screen): void {
-  if (s === 'shorts') { openYoutube('/shorts'); return; }
+  if (s === 'shorts') { openYoutube('/shorts'); return; } // inside youtube.com: TurboViewer's Shorts screen in this tab (a new tab only when this page is on its own)
   const t: Tab = s === 'home' ? 'home' : s === 'you' ? 'you' : lastTab[s] ?? (s === 'settings' ? 'app' : 'overview');
   if (t === state.tab && t === 'home') { state.feed = null; void fetchHomeExt(); jumpTop(true); return; } // Home again: fresh suggestions
   state.tab = t; state.notice = null;
@@ -599,7 +602,7 @@ function youtubeLook(): string {
   const lk = state.look, c = lk.captions;
   const sample = `<div class="cap-stage"><span id="capSample" style="color:${c.color};background:${rgba(c.bg, c.bgOpacity / 100)};text-shadow:${captionShadow(c.edge)};font-family:${captionFamily(c.font)};font-variant:${captionVariant(c.font)};font-size:${Math.round(16 * c.size / 100)}px">This is how captions look</span></div>`;
   return `<h2>YouTube</h2><div class="card">${sw('lk-page', lk.page === 'app', 'Tint YouTube’s own pages in your theme', 'TurboViewer’s own screens (Home, You, videos, Shorts, the dock) always use your theme. This only tints the YouTube pages we haven’t replaced yet, like search results, channels and playlists. Leave it on unless one of those looks wrong.')}
-    ${nativeApp() ? '' : sw('lk-player', lk.ownPlayer, 'TurboViewer’s player controls (preview)', 'On a video page, YouTube’s own controls are hidden and TurboViewer’s are drawn over the video in your theme: play, seek, ±10 s, mute, speed, quality, captions, full screen. Swipe down on the video to play it in a corner player while you browse. YouTube still plays the video itself.')}</div>
+    ${nativeApp() ? '' : sw('lk-player', lk.ownPlayer, 'TurboViewer’s player and Shorts screens', 'On a video or a Short, TurboViewer’s own screen is laid over YouTube’s player in your theme: play, seek, ±10 s, mute, speed, quality, captions, full screen, keyboard shortcuts. YouTube still plays the video itself.')}</div>
   <h2>Default video quality</h2><div class="card">${choices('quality', 'Quality', QUALITIES, lk.quality)}<p class="muted">Asks YouTube’s player for this quality when a video starts (mobile YouTube hides its own quality menu). If a video does not offer it, the next lower one is used. Auto lets YouTube decide.</p></div>
   <h2>Captions</h2><div class="card">${sw('lk-capauto', c.auto, 'Let each video choose', 'Some creators colour captions by speaker or change their size for emphasis. With this on, TurboViewer changes nothing about captions. Picking any option below turns it off.')}${c.auto ? '' : sample}
     <div class="cap-opts"${c.auto ? ' hidden' : ''}><div class="form" role="group" aria-label="Caption size"><span class="muted lbl">Size</span><button type="button" class="btn" data-capstep="-1" aria-label="Smaller captions"${c.size <= CAPTION_SIZES.min ? ' disabled' : ''}>−</button><b id="lk-size-v" aria-live="polite">${c.size}%</b><button type="button" class="btn" data-capstep="1" aria-label="Bigger captions"${c.size >= CAPTION_SIZES.max ? ' disabled' : ''}>+</button></div>
@@ -622,6 +625,7 @@ function appOnly(): string {
   return `<h2>TurboViewer’s own screens</h2><div class="card">${sw('flag-ownHome', f.ownHome, 'TurboViewer’s own Home', 'Home shows YouTube’s suggestions as the app’s own list, in your theme. YouTube still loads behind it; tap a video to watch it there.')}
   ${sw('flag-ownShorts', f.ownShorts, 'TurboViewer’s Shorts controls', 'Title, likes, comments and the position bar on a Short are drawn by TurboViewer in your theme. Switch it off for YouTube’s own.')}
   ${sw('lk-player', state.look.ownPlayer, 'TurboViewer’s player controls', 'On a video page, YouTube’s own controls are hidden and TurboViewer’s are drawn over the video in your theme: play, seek, ±10 s, mute, speed, quality, captions, full screen. Swipe down on the video to play it in a corner player while you browse. YouTube still plays the video itself.')}
+  ${sw('flag-ytFallback', f.ytFallback, 'Show YouTube’s own page when a TurboViewer screen fails', 'Off: if TurboViewer’s player or Shorts screen does not load, the app keeps trying and YouTube’s page stays hidden. On: YouTube’s own page and controls take over instead.')}
   ${sw('flag-webDock', f.webDock, 'Dock in your theme', 'The bar at the bottom is drawn by your app style, like the rest of TurboViewer. Switch it off for plain buttons.')}</div>
   <h2>Ad blocking</h2><div class="card">${sw('adsOn', n.adsBlocked(), 'Block ads and trackers on YouTube', 'Filter lists run inside the app; switching it off reloads the page.')}</div>
   <h2>Picture in picture</h2><div class="card">${sw('pipOn', n.pipAuto?.() ?? true, 'Keep a video playing in a small window when I leave the app')}</div>`;
@@ -645,6 +649,7 @@ function diagInput() {
   try { if (n?.diagnostics) facts = { ...facts, ...(JSON.parse(n.diagnostics()) as AppFacts) }; } catch { /* keep the basics */ }
   const w = state.all, l = state.look;
   // the layout of the page inside youtube.com, measured there last time it opened (see the framed probe at start)
+  if (state.previewProbe) facts = { ...facts, events: [...(facts.events ?? []), { e: 'preview', tries: state.previewProbe.tries, ready: state.previewProbe.ready, playing: state.previewProbe.playing, errors: Object.entries(state.previewProbe.errors).map(([k, v]) => `${k}:${v}`).join(' ').slice(0, 80), ageMin: Math.round((Date.now() - state.previewProbe.at) / 60_000) }] };
   if (state.frameProbe?.probe) facts = { ...facts, events: [...(facts.events ?? []), { e: 'frame-probe-age-min', min: Math.round((Date.now() - state.frameProbe.at) / 60_000), version: state.frameProbe.version }, ...state.frameProbe.probe] };
   return {
     facts, watches: w.length, exact: w.filter((x) => x.exact).length,
@@ -1086,7 +1091,7 @@ const restore = (file: File) => serial(async () => {
   } catch (e) { notice('bad', (e as Error).message); }
 });
 
-if (nativeApp()) lookDefaults.ownPlayer = true; // same default as the page script in the app
+lookDefaults.ownPlayer = true; // TurboViewer's player unless switched off: the app since round 15, the extension since round 18 (owner: "seamless, not just an overlay")
 const saveLook = () => setMeta('look', state.look);
 
 /** A switch was flipped. */
@@ -1125,6 +1130,8 @@ async function themeChanged(t: ThemeTokens): Promise<void> {
 }
 
 function wire(): void {
+  // hover previews on Home's cards (a mouse only; the phone has no hover)
+  wirePreviews(document.body, { enabled: () => state.tab === 'home' && !nativeApp(), save: (p) => { void setMeta('previewProbe', p); }, load: () => getMeta<PreviewProbe | null>('previewProbe', null) });
   document.addEventListener('submit', (e) => {
     const f = (e.target as HTMLElement).closest<HTMLFormElement>('#tvSearch'); if (!f) return;
     e.preventDefault();
@@ -1384,6 +1391,12 @@ function wire(): void {
     // every screen pops in like the Shorts controls do (owner)
     const vw = document.getElementById('view'); if (vw) { vw.classList.remove('tv-enter'); void vw.offsetWidth; vw.classList.add('tv-enter'); }
   };
+  // inside youtube.com: YouTube's own Back or logo came to one of our addresses (takeover.ts says which tab)
+  if (framed) window.addEventListener('message', (e) => {
+    if (e.source !== window.parent) return;
+    const t = (e.data as { tvTab?: unknown } | null)?.tvTab;
+    if (typeof t === 'string' && /^[a-z]{2,12}$/.test(t) && t !== state.tab) (window as unknown as { __tvTab: (t: string) => void }).__tvTab(t);
+  });
   // the app has a new or longer feed list for our Home
   (window as unknown as { __tvFeedReload?: () => void }).__tvFeedReload = () => { if (state.tab !== 'home') return; state.feed = null; render(); jumpTop(true); appNative()?.feedReload?.(); };
   (window as unknown as { __tvFeed?: () => void }).__tvFeed = () => { void loadFeed().then(() => { if (state.tab === 'home') render(); }); };

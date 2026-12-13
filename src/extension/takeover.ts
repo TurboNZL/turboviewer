@@ -1,94 +1,120 @@
 /**
- * youtube.com's Home and You are TurboViewer's (owner, round 12: "I want the youtube.com page to be replaced by the extension page").
- * At document start on www.youtube.com/ and /feed/you this stops YouTube's page and shows the extension's page in its place, full window,
- * so the address stays youtube.com. Every other page (a video, a channel, search) stays YouTube's. `?tv=off` keeps YouTube's own Home.
- * When YouTube's own navigation goes back to Home (its logo), the tab reloads so this runs again.
+ * TurboViewer on youtube.com (extension). Round 18 (owner: "load in instantly and push the youtube background page down"; "I don't want the page to
+ * refresh ... when I click on a video"):
+ *  - YouTube's page is never stopped or replaced any more. At document start this lays TurboViewer's page (stats.html in a frame) over the whole window
+ *    and hides YouTube's page under it, so TurboViewer shows as soon as the browser paints anything, while YouTube keeps loading underneath.
+ *  - The frame stays for the life of the tab. Home and You (/, /feed/you) show it; a video or a Short hides it and shows TurboViewer's player screens
+ *    (desktop-own.ts) over YouTube's player; other YouTube pages (search, a channel) show YouTube's own page until those are ours.
+ *  - Opening a video from TurboViewer moves YouTube's page underneath with YouTube's own navigation (yt-nav.ts), so neither our page nor YouTube's
+ *    document is loaded again; going back to Home shows the same frame at once.
+ *  - `?tv=off` keeps YouTube's own pages in this tab. If TurboViewer's page has not started 4 s after it was first shown, the tab opens it on its own
+ *    (stats.html?direct=1): the only automatic switch left (owner, round 17).
  */
-import { tabFor } from './takeover-paths.ts';
+import { goPath, tabFor } from './takeover-paths.ts';
+import { goTo, navLog } from './yt-nav.ts';
 
-type Rt = { runtime: { getURL: (p: string) => string; sendMessage?: (m: unknown) => unknown; onMessage?: { addListener: (f: (m: unknown) => void) => void } } };
+type Rt = { runtime: { getURL: (p: string) => string; sendMessage?: (m: unknown) => unknown } };
 const api = ((globalThis as unknown as { browser?: Rt }).browser ?? (globalThis as unknown as { chrome: Rt }).chrome);
+const w = window as unknown as { __tvDeskWanted?: boolean; __tvDeskReady?: boolean; __tvTakeover?: boolean };
 
-function take(tab: string): void {
-  try { window.stop(); } catch { /* already stopped */ }
-  // round 13: with YouTube's half-loaded document kept (stop + replaceChildren), the browser laid the frame out but never painted it (owner: the frame's
-  // page was there with visible styles, yet nothing showed and nothing could be picked in DevTools). A fresh empty document has nothing holding rendering back.
-  try { document.open(); document.close(); } catch { /* keep the old document and empty it below */ }
+const CSS = 'html.tv-cover{background:#0f0f0f!important;overflow:hidden!important}html.tv-cover>body{visibility:hidden!important}'
+  + 'html>iframe#tv-app{position:fixed;inset:0;width:100%;height:100%;border:0;z-index:2147483600;display:none;background:transparent}'
+  + 'html.tv-cover.tv-app>iframe#tv-app{display:block}';
+
+function start(): void {
+  if (w.__tvTakeover) return;
+  w.__tvTakeover = true;
   const d = document, root = d.documentElement;
-  root.replaceChildren();
-  for (const a of [...root.attributes]) root.removeAttribute(a.name);
-  const head = d.createElement('head'), body = d.createElement('body');
-  const title = d.createElement('title'); title.textContent = 'TurboViewer';
-  const style = d.createElement('style');
-  style.textContent = 'html,body{margin:0;height:100%;background:#111;overflow:hidden}iframe#tv-takeover{position:fixed;inset:0;width:100%;height:100%;border:0;display:block}';
-  head.append(title, style);
-  const frame = d.createElement('iframe');
-  frame.id = 'tv-takeover';
-  frame.src = api.runtime.getURL(`stats.html?tab=${encodeURIComponent(tab)}&framed=1`);
-  frame.allow = 'clipboard-write; fullscreen';
-  // a note under the frame: hidden once the page inside says it loaded, shown with the reason (and a way to YouTube's own page) when it does not
-  const note = d.createElement('div');
-  note.setAttribute('style', 'position:fixed;left:16px;right:16px;bottom:16px;z-index:2;padding:12px 16px;border-radius:12px;background:#222;color:#eee;font:14px system-ui,sans-serif;display:none');
-  let stage = 'not started';
-  // what this page and the frame saw, kept by the background for the next diagnostics report (round 13: the page stayed blank with no error)
-  const t0 = Date.now(), stages: string[] = []; let loads = 0, frameProbe: Record<string, unknown>[] = [];
+  const style = d.createElement('style'); style.id = 'tv-takeover-css'; style.textContent = CSS;
+  root.appendChild(style); // at document start there is no <head> yet; a child of <html> is kept when the parser makes head and body
+
+  let frame: HTMLIFrameElement | null = null, stage = 'not started', frameTab = '', mode: 'app' | 'wait' | 'off' = 'off', waitSince = 0, lastPath = '';
+  const t0 = Date.now(), stages: string[] = []; let frameProbe: Record<string, unknown>[] = [];
   const word = (v: string) => v.replace(/[^\w .>-]/g, ' ').slice(0, 60);
-  frame.addEventListener('load', () => { loads++; });
+
+  const ensureFrame = (tab: string): HTMLIFrameElement => {
+    if (frame) return frame;
+    frame = d.createElement('iframe');
+    frame.id = 'tv-app';
+    frame.allow = 'clipboard-write; fullscreen';
+    frame.src = api.runtime.getURL(`stats.html?tab=${encodeURIComponent(tab)}&framed=1`);
+    frameTab = tab;
+    root.appendChild(frame);
+    return frame;
+  };
+
+  const setMode = (m: typeof mode): void => {
+    if (m === mode) return;
+    const was = mode; mode = m;
+    root.classList.toggle('tv-cover', m !== 'off');
+    root.classList.toggle('tv-app', m === 'app');
+    if (m === 'app') {
+      // TurboViewer's Home or You over a video that was playing: it stops (owner: leaving a video stops it)
+      if (was === 'off') for (const v of d.querySelectorAll('video')) { try { if (!v.paused) v.pause(); } catch { /* ignore */ } }
+      try { frame?.focus(); } catch { /* ignore */ }
+    }
+    if (m === 'wait') waitSince = Date.now();
+  };
+
+  const apply = (): void => {
+    const path = location.pathname, tab = tabFor(path, location.search);
+    if (tab) {
+      ensureFrame(tab);
+      // YouTube's own navigation (Back, its logo) came to another of our addresses: the page inside follows
+      if (path !== lastPath && tab !== frameTab && stage !== 'not started') { frameTab = tab; frame!.contentWindow?.postMessage({ tvTab: tab }, '*'); }
+      setMode('app');
+    } else if (/^\/(watch|shorts\/)/.test(path) && w.__tvDeskWanted !== false && !w.__tvDeskReady && (mode !== 'off' || path !== lastPath)) {
+      // a video or a Short with TurboViewer's player: YouTube's page stays covered until our player screen is ready (at most 6 s)
+      if (mode !== 'wait') setMode('wait');
+      if (Date.now() - waitSince > 6000) setMode('off');
+    } else setMode('off');
+    lastPath = path;
+  };
+
+  window.addEventListener('message', (e) => {
+    if (!frame || e.source !== frame.contentWindow) return;
+    const m = e.data as { tv?: unknown; tvNav?: unknown; tvGo?: unknown; tvProbe?: unknown } | null;
+    if (!m || typeof m !== 'object') return;
+    if (typeof m.tvNav === 'string' && /^[a-z]{2,12}$/.test(m.tvNav)) { // the page inside moved to another tab: the address follows, so a refresh opens the same tab
+      frameTab = m.tvNav;
+      if (mode === 'app') { try { history.replaceState(history.state, '', m.tvNav === 'home' ? '/' : m.tvNav === 'you' ? '/feed/you' : `/feed/you?tvtab=${m.tvNav}`); lastPath = location.pathname; } catch { /* keep the address */ } }
+      return;
+    }
+    if (goPath(m.tvGo)) { // a card, a link or the Shorts tab: YouTube's page moves underneath, ours stays
+      const p = m.tvGo || '/';
+      if (/^\/(watch|shorts)/.test(p) && w.__tvDeskWanted !== false) { w.__tvDeskReady = false; setMode('wait'); } else if (!tabFor(p.split('?')[0], '')) setMode('off');
+      goTo(p);
+      return;
+    }
+    if (Array.isArray(m.tvProbe)) { frameProbe = m.tvProbe.filter((x) => x && typeof x === 'object').slice(0, 24) as Record<string, unknown>[]; return; }
+    if (typeof m.tv === 'string') { stage = m.tv.slice(0, 200); stages.push(word(stage).slice(0, 20)); }
+  });
+
+  // what this page and the frame saw, kept by the background for the next diagnostics report
   const report = (when: string) => {
     try {
-      const r = frame.getBoundingClientRect(), cs = getComputedStyle(frame);
-      const own = { e: 'takeover', when, ms: Date.now() - t0, stage: word(stage), stages: word(stages.join(' > ')), loads, inPage: frame.isConnected, w: Math.round(r.width), h: Math.round(r.height), display: cs.display, visibility: cs.visibility, opacity: Number(cs.opacity), bodyKids: d.body ? d.body.children.length : -1, headKids: d.head ? d.head.children.length : -1, frames: d.querySelectorAll('iframe').length, iw: innerWidth, ih: innerHeight, path: location.pathname === '/' ? 'home' : 'you' };
+      const r = frame?.getBoundingClientRect(), cs = frame ? getComputedStyle(frame) : null;
+      const own = { e: 'takeover', when, ms: Date.now() - t0, mode, stage: word(stage), stages: word(stages.join(' > ')), navs: word(navLog.slice(-8).join(', ')), w: Math.round(r?.width ?? 0), h: Math.round(r?.height ?? 0), display: cs?.display ?? 'none', iw: innerWidth, ih: innerHeight, desk: String(w.__tvDeskWanted), path: location.pathname === '/' ? 'home' : location.pathname.split('/')[1]?.slice(0, 12) || 'other' };
       Promise.resolve(api.runtime.sendMessage?.({ type: 'frame-probe', probe: [own, ...frameProbe].slice(0, 30) })).catch(() => { /* background asleep: the next one */ });
     } catch { /* never break the page for a measurement */ }
   };
   setTimeout(() => report('6s'), 6_000); setTimeout(() => report('20s'), 20_000);
-  const show = () => {
-    note.textContent = '';
-    const p = d.createElement('div'); p.textContent = `TurboViewer's page did not finish loading here (${stage}). `;
-    const a = d.createElement('a'); a.href = `${location.pathname}?tv=off`; a.textContent = 'Open YouTube’s own page'; a.style.color = '#8cf';
-    note.append(p, a); note.style.display = 'block';
-  };
-  window.addEventListener('message', (e) => {
-    if (e.source !== frame.contentWindow) return;
-    const nav = (e.data as { tvNav?: unknown } | null)?.tvNav;
-    if (typeof nav === 'string' && /^[a-z]{2,12}$/.test(nav)) { // the page inside moved to another tab: the address follows, so a refresh opens the same tab
-      try { history.replaceState(null, '', nav === 'home' ? '/' : nav === 'you' ? '/feed/you' : `/feed/you?tvtab=${nav}`); } catch { /* keep the address */ }
-      return;
-    }
-    const pr = (e.data as { tvProbe?: unknown } | null)?.tvProbe;
-    if (Array.isArray(pr)) { frameProbe = pr.filter((x) => x && typeof x === 'object').slice(0, 24) as Record<string, unknown>[]; return; }
-    const m = (e.data as { tv?: unknown } | null)?.tv; if (typeof m !== 'string') return;
-    stage = m.slice(0, 200); stages.push(word(m).slice(0, 20));
-    if (stage === 'loaded') note.style.display = 'none'; else if (stage.startsWith('error')) show();
-  });
-  setTimeout(() => { if (stage !== 'loaded') show(); }, 12_000);
-  body.append(frame, note);
-  root.append(head, body);
-  frame.focus();
-  // if this page still does not paint (no animation frame comes while it is shown), open TurboViewer's own page in this tab instead of a blank one
-  let painted = false;
-  requestAnimationFrame(() => { painted = true; });
-  setTimeout(() => {
-    if (painted || d.visibilityState !== 'visible') return;
-    stages.push('no paint');
-    location.replace(api.runtime.getURL(`stats.html?tab=${encodeURIComponent(tab)}&direct=1`));
-  }, 3_000);
+
+  // the page inside never started (seen once in Brave: a frame laid out but never drawn): open it in this tab on its own
+  let shownAt = 0;
+  setInterval(() => {
+    if (mode !== 'app' || d.visibilityState !== 'visible') return;
+    if (!shownAt) shownAt = Date.now();
+    if (stage === 'not started' && Date.now() - shownAt > 4000) { stages.push('no start'); location.replace(api.runtime.getURL(`stats.html?tab=${encodeURIComponent(frameTab || 'home')}&direct=1`)); }
+  }, 500);
+
+  apply();
+  setInterval(apply, 200);
+  d.addEventListener('yt-navigate-finish', apply, true);
+  window.addEventListener('popstate', () => setTimeout(apply, 0));
+  // a video page opened directly: the frame is made a little after the page is up, so Home is there at once later
+  window.addEventListener('load', () => setTimeout(() => { if (!frame && !/^\/shorts\//.test(location.pathname)) ensureFrame('home'); }, 2000));
 }
 
-const first = tabFor(location.pathname, location.search);
-if (first) {
-  // Reproduced in real Chromium (round 15): replacing the document BEFORE the parser has made a <body> leaves the tab laid out but never painted
-  // (requestAnimationFrame never fires; the owner saw a blank page with a perfectly laid-out frame). Waiting for the body to exist makes the page paint.
-  const go = (): void => { if (document.body) { obs.disconnect(); take(first); } };
-  const obs = new MutationObserver(go);
-  obs.observe(document, { childList: true, subtree: true });
-  go();
-} else {
-  // YouTube moves between pages without loading a new document: when it lands on Home or You, load that address for real so the page above takes it
-  let last = location.pathname;
-  setInterval(() => {
-    if (location.pathname === last) return;
-    last = location.pathname;
-    if (tabFor(location.pathname, location.search)) location.reload();
-  }, 300);
-}
+const off = new URLSearchParams(location.search).get('tv') === 'off';
+if (!off && window.top === window && location.hostname === 'www.youtube.com') start();

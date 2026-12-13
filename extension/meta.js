@@ -94,6 +94,47 @@
   var rjson = window.Response && Response.prototype.json;
   if (rjson) Response.prototype.json = function () { return rjson.apply(this, arguments).then(function (o) { try { note(o); feedSource = 'fetch'; keep(o); } catch (e) { /* ignore */ } feedSource = 'parse'; return o; }); };
 
+
+  // ---- the bridge for scripts in an isolated world (the extension's content scripts) ----
+  // YouTube's player API (getAvailableQualityLevels, setPlaybackQuality, toggleSubtitles, unMute...) is made of functions YouTube puts on the player
+  // element in THIS world; a content script sees the same element without them (why quality and captions did nothing on youtube.com). It asks here with
+  // a 'tv-main' event whose detail is a JSON string, and reads the answer from <html data-tv-player>. The Android app runs its scripts in this world and
+  // calls the player directly. Also: moving to another YouTube page without loading a new document (the page's own navigation).
+  var PLAYER_CALLS = { setPlaybackQualityRange: 1, setPlaybackQuality: 1, toggleSubtitles: 1, unMute: 1, setVolume: 1, playVideo: 1, pauseVideo: 1 };
+  function player() { return document.querySelector('#movie_player') || document.querySelector('.html5-video-player'); }
+  function endpointFor(url) {
+    var u; try { u = new URL(url, location.origin); } catch (e) { return null; }
+    if (u.origin !== location.origin) return null;
+    var p = u.pathname, v = u.searchParams.get('v'), s = /^\/shorts\/([\w-]{6,20})$/.exec(p);
+    var meta = function (type, ve, api) { var m = { url: p + u.search, webPageType: type, rootVe: ve }; if (api) m.apiUrl = api; return { webCommandMetadata: m }; };
+    if (p === '/watch' && v && /^[\w-]{6,20}$/.test(v)) return { commandMetadata: meta('WEB_PAGE_TYPE_WATCH', 3832), watchEndpoint: { videoId: v } };
+    if (s) return { commandMetadata: meta('WEB_PAGE_TYPE_SHORTS', 37414), reelWatchEndpoint: { videoId: s[1] } };
+    if (p === '/') return { commandMetadata: meta('WEB_PAGE_TYPE_BROWSE', 3854, '/youtubei/v1/browse'), browseEndpoint: { browseId: 'FEwhat_to_watch' } };
+    if (p === '/feed/you') return { commandMetadata: meta('WEB_PAGE_TYPE_BROWSE', 3854, '/youtubei/v1/browse'), browseEndpoint: { browseId: 'FEyou' } };
+    return null;
+  }
+  window.__tvSpaNav = function (url) {
+    var ep = endpointFor(url), app = document.querySelector('ytd-app') || document.querySelector('ytm-app');
+    if (!ep || !app) return false;
+    try { app.dispatchEvent(new CustomEvent('yt-navigate', { bubbles: true, composed: true, detail: { endpoint: ep } })); return true; } catch (e) { return false; }
+  };
+  document.addEventListener('tv-main', function (e) {
+    var c; try { c = JSON.parse(String(e.detail || '')); } catch (x) { return; }
+    if (!c || typeof c !== 'object') return;
+    var a = player(), out = {};
+    try {
+      if (c.a === 'call' && a && PLAYER_CALLS[c.m] && typeof a[c.m] === 'function') a[c.m].apply(a, Array.isArray(c.args) ? c.args.filter(function (x) { return typeof x === 'string' || typeof x === 'number'; }).slice(0, 2) : []);
+      if (c.a === 'nav' && typeof c.url === 'string') out.nav = window.__tvSpaNav(c.url);
+      if (a) {
+        out.api = typeof a.getAvailableQualityLevels === 'function';
+        out.q = a.getPlaybackQuality ? String(a.getPlaybackQuality() || 'auto') : 'auto';
+        out.qs = a.getAvailableQualityLevels ? (a.getAvailableQualityLevels() || []).filter(function (x) { return typeof x === 'string' && /^[a-z0-9]{2,12}$/.test(x); }).slice(0, 12) : [];
+        out.cc = a.isSubtitlesOn ? !!a.isSubtitlesOn() : false;
+      }
+    } catch (x) { out.err = true; }
+    try { document.documentElement.setAttribute('data-tv-player', JSON.stringify(out)); } catch (x) { /* ignore */ }
+  });
+
   var initialSeen = null;
   function initial() { try { note(window.ytInitialPlayerResponse); if (window.ytInitialData && window.ytInitialData !== initialSeen) { initialSeen = window.ytInitialData; picsIn(initialSeen); } } catch (e) { /* ignore */ } if (dirty) publish(); }
   document.addEventListener('yt-navigate-finish', initial, true);

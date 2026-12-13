@@ -59,4 +59,6 @@ button { font: inherit; color: inherit; }
 @keyframes tv-in { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
 
 /* On a computer the frame is only the size of the Short (desktop-own.ts), so this page is laid out like a phone screen */
-html.tw-desk, html.tw-desk body { background: transparent !important; }
+html.tw-desk, html.tw-desk body { background: transparent !important; color-scheme: normal !important; } /* see watch-ui-page.css: a scheme that differs from the frame element makes the frame opaque */
+/* a Short on its way (shorts-ui.ts __tvShortsLoading): its picture over YouTube's view until the Short plays */
+html.tv-sloading body { background-color: hsl(var(--bg, 0 0% 6%)) !important; background-position: center; background-size: cover; background-repeat: no-repeat; }

@@ -263,3 +263,11 @@ if (isDesk()) {
   });
   window.addEventListener('click', () => window.focus());
 }
+
+// On a computer (youtube.com): a way back to TurboViewer in the bar above the video (YouTube's own top bar is under this page)
+if (isDesk()) {
+  const top = $('top'); top.removeAttribute('aria-hidden');
+  const b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-ghost tw-home'; b.textContent = '‹  TurboViewer'; b.setAttribute('aria-label', 'Back to TurboViewer');
+  b.addEventListener('click', () => cmd({ a: 'home' }));
+  top.appendChild(b);
+}

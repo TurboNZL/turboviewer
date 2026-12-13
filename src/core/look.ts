@@ -22,7 +22,7 @@ export function pickQuality(want: string, offered: string[]): string | null {
 
 export const CAPTION_SIZES = { min: 50, max: 300, step: 10 } as const;
 export const DEFAULT_CAPTIONS: Captions = { size: 100, color: '#ffffff', bg: '#000000', bgOpacity: 0, edge: 'shadow', font: 'default', auto: false };
-export const DEFAULT_LOOK: Look = { captions: { ...DEFAULT_CAPTIONS }, page: 'app', theme: null, quality: 'auto', ownPlayer: false };
+export const DEFAULT_LOOK: Look = { captions: { ...DEFAULT_CAPTIONS }, page: 'app', theme: null, quality: 'auto', ownPlayer: true };
 /** Caption colours offered as swatches (no colour wheel: a native colour input is the OS's control, not the theme's). */
 export const CAPTION_TEXT_COLOURS = ['#ffffff', '#ffff00', '#00ffff', '#00ff00', '#ff79c6', '#000000'];
 export const CAPTION_BG_COLOURS = ['#000000', '#1f1f26', '#ffffff', '#003366', '#4a0033'];
@@ -34,7 +34,7 @@ const clamp = (n: number, a: number, b: number) => Math.max(a, Math.min(b, n));
 
 /** Reads a saved look, including the round-4 shape (`page: { mode, accent }`), into the current one. A page theme is on unless switched off. */
 /** Defaults that depend on where the code runs: the Android app turns TurboViewer's player controls on unless the person chose otherwise (round 15). */
-export const lookDefaults = { ownPlayer: false };
+export const lookDefaults = { ownPlayer: true }; // TurboViewer's player unless switched off (extension too since round 18)
 export function normalizeLook(raw: unknown): Look {
   const r = (raw && typeof raw === 'object' ? raw : {}) as { captions?: Partial<Captions>; page?: unknown; theme?: unknown; quality?: unknown; ownPlayer?: unknown };
   const c = r.captions ?? {};

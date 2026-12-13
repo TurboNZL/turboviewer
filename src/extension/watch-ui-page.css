@@ -110,3 +110,9 @@ html.tw-desk .tw-scroll { left: var(--vl); right: auto; width: var(--vw); }
 
 .tw-qmenu { position: absolute; right: 8px; bottom: 96px; display: flex; flex-direction: column; gap: 4px; padding: 6px; max-height: 70%; overflow-y: auto; z-index: 5; }
 .tw-qmenu .btn { justify-content: flex-start; min-width: 96px; }
+/* A frame whose page has another colour scheme than the element that holds it is painted OPAQUE by the browser (the canvas colour). The engine puts a dark
+   scheme on this page; youtube.com's frame element is "normal": so the video hole was a grey sheet over the video (owner's screenshot, the player stuck at 0:00
+   on a dark grey area). Same scheme on both sides keeps the frame see-through. */
+html.tw-desk, html.tw-desk body { color-scheme: normal !important; }
+html.tw-desk .tw-top { display: flex; align-items: center; padding: 0 16px; }
+html.tw-desk .tw-home { appearance: none; border: 0; padding: 8px 14px; border-radius: 999px; background: hsl(var(--fg) / .08); color: hsl(var(--fg)); font-weight: 600; cursor: pointer; }

@@ -253,6 +253,21 @@ public class MainActivity extends Activity {
         if (!deep && ownHome()) { statsStartTab = "home"; showHome(false); }
         // The stats page is only needed when it is opened (or a little after the first page is up), so it does not compete with YouTube at start.
         yt.postDelayed(this::loadStatsOnce, 6000);
+        // the Shorts tab loads with the app (owner: no wait when Shorts is tapped a moment after start)
+        yt.postDelayed(this::preloadShorts, 4000);
+    }
+
+    private boolean shortsPreloading;
+
+    /** Loads YouTube's Shorts page in the Shorts view at start, paused and silent, so the Shorts tab shows a Short at once. The view is drawn BEHIND every
+     *  other view (Z -1): a hidden WebView counts as a hidden page and YouTube then holds back what it loads. */
+    private void preloadShorts() {
+        if (!urlShorts.isEmpty() || yt == ytShorts || !ownShortsOn()) return;
+        shortsPreloading = true;
+        ytShorts.setTranslationZ(-1f);
+        ytShorts.setVisibility(View.VISIBLE);
+        ytShorts.loadUrl(HOME.substring(0, HOME.length() - 1) + "/shorts");
+        mark("shortsPreload");
     }
 
     /** The preview switch in Settings: Home is our own list of YouTube's Home feed. */
@@ -308,6 +323,11 @@ public class MainActivity extends Activity {
     /** From now on it is the Shorts one. The main view keeps its page: a long video is paused where it was and comes back through the corner player. */
     private void useShortsView() {
         if (yt == ytShorts) return;
+        if (shortsPreloading) { // the Short loaded at start is the one that shows (it waited paused)
+            shortsPreloading = false;
+            ytShorts.setTranslationZ(0f);
+            ytShorts.evaluateJavascript("window.__tvPreload=false", null);
+        }
         if (mini) exitMini();
         pauseYoutube();
         yt = ytShorts;
@@ -318,6 +338,9 @@ public class MainActivity extends Activity {
     private void goYoutube(String path) {
         if (path.startsWith("/shorts")) {
             useShortsView();
+            // a Short from Home: our Shorts screen shows its loading state (the Short's picture) while YouTube's view moves to it underneath
+            java.util.regex.Matcher sm = java.util.regex.Pattern.compile("^/shorts/([\\w-]{6,20})").matcher(path);
+            if (sm.find() && shortsReady) shortsWeb.evaluateJavascript("window.__tvShortsLoading&&__tvShortsLoading('" + sm.group(1) + "')", null);
             if (urlShorts.isEmpty()) { // the Shorts view has not been used yet: load it
                 yt.evaluateJavascript("window.__tvHold=false", null);
                 show(false);
@@ -421,6 +444,8 @@ public class MainActivity extends Activity {
                 } else {
                     urlShorts = nu;
                     pathShorts = "";
+                    // loaded at start and not shown yet: YouTube must not start the Short (native.js pauses any play while this is set)
+                    if (shortsPreloading) v.evaluateJavascript("window.__tvPreload=true;window.__tvHold=true", null);
                 }
                 if (v == yt) {
                     currentUrl = nu;
@@ -650,12 +675,32 @@ public class MainActivity extends Activity {
 
     private int watchRetries;
 
+    /** Owner (round 18): YouTube's own page must never show in place of a TurboViewer screen that failed, unless this switch is on (default off). */
+    private boolean ytFallbackOn() {
+        return "true".equals(store.getMeta("ytFallback").trim());
+    }
+
+    /** While TurboViewer's player or Shorts screen is not ready on a video or a Short, YouTube's view is not drawn (the app's background shows). */
+    private void coverYoutube() {
+        if (yt == null) return;
+        boolean shortsPage = yt == ytShorts || currentPath.startsWith("/shorts");
+        boolean cover = !ytFallbackOn() && !showingStats && !mini && !inPip
+                && (shortsPage ? ownShortsOn() && !shortsReady && currentPath.startsWith("/shorts") : ownPlayerOn() && !watchReady && currentPath.startsWith("/watch"));
+        float a = cover ? 0f : 1f;
+        if (yt.getAlpha() != a) yt.setAlpha(a);
+        // the main view sits under the Shorts one: hidden with it while the Shorts view is covered, or YouTube's page shows from underneath instead
+        float host = cover && yt == ytShorts ? 0f : 1f;
+        if (ytHost.getAlpha() != host) ytHost.setAlpha(host);
+        if (yt == ytShorts && ytMain.getAlpha() != 1f) ytMain.setAlpha(1f);
+    }
+
     private void watchGiveUp() {
-        if (watchRetries < 4) { // owner: rather than showing YouTube's own page, try our screen again
+        if (watchRetries < 4 || !ytFallbackOn()) { // owner: rather than showing YouTube's own page, try our screen again (for good unless the fallback switch is on)
             watchRetries++;
             watchReady = false;
-            ui.postDelayed(() -> { watchWeb.loadUrl(WATCH_URL); ui.postDelayed(() -> { if (!watchReady) watchGiveUp(); }, 6000); }, 500);
+            ui.postDelayed(() -> { watchWeb.loadUrl(WATCH_URL); ui.postDelayed(() -> { if (!watchReady) watchGiveUp(); }, 6000); }, watchRetries > 4 ? 8000 : 500);
             mark("watchUiRetry");
+            coverYoutube();
             return;
         }
         watchFailed = true;
@@ -728,6 +773,7 @@ public class MainActivity extends Activity {
         }
         int want = show ? View.VISIBLE : View.GONE;
         if (watchWeb.getVisibility() != want) watchWeb.setVisibility(want);
+        coverYoutube();
         // YouTube keeps its own top bar's height above the video; our screen starts the video at the very top, so the page is moved up by that much (owner: a gap where the bar was)
         float ty = show && !mini && watchOn ? -watchTop * getResources().getDisplayMetrics().density : 0f;
         if (yt.getTranslationY() != ty) yt.setTranslationY(ty);
@@ -1105,6 +1151,24 @@ public class MainActivity extends Activity {
             this.owner = owner;
         }
 
+        /** The default quality chosen in YouTube's own player menu (quality-menu.ts): a known level only, kept in the look like the setting in Settings. */
+        @JavascriptInterface
+        public void setQuality(String q) {
+            if (q == null || !q.matches("auto|hd2160|hd1440|hd1080|hd720|large|medium|small|tiny")) return;
+            ui.post(() -> {
+                try {
+                    String lj = lookJson();
+                    JSONObject look = lj.equals("null") ? new JSONObject() : new JSONObject(lj);
+                    look.put("quality", q);
+                    store.setMeta("look", look.toString());
+                    pushLook();
+                    if (statsLoaded) stats.evaluateJavascript("window.__tvReload&&__tvReload()", null);
+                } catch (Exception e) {
+                    // keep the old look
+                }
+            });
+        }
+
         @JavascriptInterface
         public void probe(String json) {
             if (json != null && json.length() < 60000) lastProbe = json;
@@ -1468,7 +1532,7 @@ public class MainActivity extends Activity {
         /** The web settings page's switches for own Home, Shorts controls and the themed dock. */
         @JavascriptInterface
         public void setFlag(String key, boolean on) {
-            if (!key.equals("ownHome") && !key.equals("ownShorts") && !key.equals("webDock")) return;
+            if (!key.equals("ownHome") && !key.equals("ownShorts") && !key.equals("webDock") && !key.equals("ytFallback")) return;
             runOnUiThread(() -> applyFlag(key, on));
         }
 
@@ -1733,6 +1797,7 @@ public class MainActivity extends Activity {
         }
         store.setMeta(key, on ? "true" : "false");
         if (key.equals("ownShorts")) setOwnShorts(on);
+        if (key.equals("ytFallback")) coverYoutube();
     }
 
     private void show(boolean showStats) {
@@ -1809,7 +1874,16 @@ public class MainActivity extends Activity {
         }, 6000);
     }
 
+    private int shortsRetries;
+
     private void shortsGiveUp() {
+        if (!ytFallbackOn()) { // owner (round 18): never YouTube's own Shorts page in place of ours; try again
+            shortsRetries++;
+            mark("shortsUiRetry");
+            coverYoutube();
+            ui.postDelayed(() -> { if (shortsReady) return; shortsWeb.loadUrl(SHORTS_URL); ui.postDelayed(() -> { if (!shortsReady) shortsGiveUp(); }, 6000); }, shortsRetries > 4 ? 8000 : 500);
+            return;
+        }
         shortsFailed = true;
         shortsReady = false;
         shortsWeb.setVisibility(View.GONE);
@@ -1834,6 +1908,7 @@ public class MainActivity extends Activity {
             shortsWeb.setVisibility(want);
             if (show) shortsWeb.evaluateJavascript("window.__tvShortsShown&&__tvShortsShown()", null);
         }
+        coverYoutube();
     }
 
     /** What the Shorts screen may call: a command for the YouTube side, that it has drawn, share a Short, and the look to wear. */
