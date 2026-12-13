@@ -67,13 +67,15 @@ export function startShorts(w: Window & typeof globalThis, report: (e: Ev) => vo
   }, true);
 
   // 3. a Short that sits still (big play button, or paused before it started) while nobody touched it: start it
+  // the app paused the video on purpose (Bluetooth or headphones disconnected: __tvHold): never restart it by itself; the person's own play ends the hold
+  doc.addEventListener('play', () => { if (touchedRecently(1500)) (w as unknown as { __tvHold?: boolean }).__tvHold = false; }, true);
   let stillSince = 0, nudges = 0; // at most two nudges per Short: a video that stays paused after that is paused on purpose or by YouTube
   w.setInterval(() => {
     if (!onShorts() || doc.visibilityState !== 'visible' || (w as unknown as { __tvHidden?: boolean }).__tvHidden) { stillSince = 0; return; }
     const v = activeVideo(doc);
     // not in picture in picture, and not right after a pause the person made there (the app's play/pause button): both used to be "rescued" over and over
     const inPip = doc.documentElement.classList.contains('tv-pip'), byApp = Date.now() - ((w as unknown as { __tvPlayPauseAt?: number }).__tvPlayPauseAt ?? 0) < 15000;
-    if (!v || v.ended || !v.paused || userPaused || inPip || byApp || nudges >= 2 || touchedRecently(2000)) { stillSince = 0; return; }
+    if (!v || v.ended || !v.paused || userPaused || inPip || byApp || nudges >= 2 || touchedRecently(2000) || (w as unknown as { __tvHold?: boolean }).__tvHold) { stillSince = 0; return; }
     if (!stillSince) { stillSince = performance.now(); return; }
     if (performance.now() - stillSince < 1500) return;
     stillSince = 0;

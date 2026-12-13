@@ -105,6 +105,18 @@ public class MainActivity extends Activity {
     private volatile int videoW, videoH;
     private static final String ACTION_PLAYPAUSE = "app.turboviewer.PLAYPAUSE";
     private static final String ACTION_PREV = "app.turboviewer.PREV", ACTION_NEXT = "app.turboviewer.NEXT";
+    /** Bluetooth audio or headphones disconnected: Android announces "audio becoming noisy" (the sound is about to move to the speaker). A video or Short that is playing is paused
+     *  at once and held (the Shorts script does not start it again by itself); the person's own play button resumes it. */
+    private final BroadcastReceiver noisyReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (!android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent.getAction())) return;
+            addEvent("{\"e\":\"audio-noisy\",\"playing\":" + playing + "}");
+            yt.evaluateJavascript("(function(){var any=false;window.__tvPlayPauseAt=Date.now();document.querySelectorAll('video').forEach(function(v){if(!v.paused){v.pause();any=true;}});if(any)window.__tvHold=true;return any;})()", null);
+            if (shortsReady) shortsWeb.evaluateJavascript("window.__tvPlayPauseAt=Date.now()", null);
+        }
+    };
+
     private final BroadcastReceiver pipReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context c, Intent i) {
@@ -140,6 +152,9 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        android.content.IntentFilter noisy = new android.content.IntentFilter(android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY);
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(noisyReceiver, noisy, Context.RECEIVER_NOT_EXPORTED);
+        else registerReceiver(noisyReceiver, noisy);
         store = new NativeStore(this);
         AdBlock.ensure(getApplicationContext());
         assets = new WebViewAssetLoader.Builder().addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this)).build();
@@ -1354,6 +1369,11 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        try {
+            unregisterReceiver(noisyReceiver);
+        } catch (IllegalArgumentException ignored) {
+            // not registered
+        }
         lanSync.stop();
         yt.destroy();
         stats.destroy();
