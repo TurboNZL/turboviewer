@@ -12,7 +12,7 @@ import { findCommentsToken, parseComments, safePicture } from '../core/comments.
 type Api = HTMLElement & { getAvailableQualityLevels?: () => string[]; getPlaybackQuality?: () => string; setPlaybackQualityRange?: (a: string, b?: string) => void; setPlaybackQuality?: (q: string) => void; toggleSubtitles?: () => void; isSubtitlesOn?: () => boolean };
 type W = Window & { TVBridge?: { watch?: (j: string) => void; watchInfo?: (j: string) => void; watchComments?: (j: string) => void; event?: (j: string) => void }; __tvWatchCmd?: (j: string) => void; ytcfg?: { get?: (k: string) => unknown; data_?: Record<string, unknown> } };
 
-let infoLast = '', userMutedId = '', unmutedFor = '';
+let infoLast = '', userMutedId = '', unmuteId = '', unmuteTries = 0;
 let timer = 0, last = '', curLook: Look | null = null, wasOn = false;
 const onWatch = (doc: Document) => /^\/watch/.test(doc.defaultView?.location.pathname ?? '');
 const playerOf = (doc: Document) => doc.querySelector('#movie_player, .html5-video-player') as Api | null;
@@ -22,7 +22,8 @@ const idOf = (doc: Document) => /[?&]v=([\w-]{6,20})/.exec(doc.defaultView?.loca
 export function watchState(doc: Document): Record<string, unknown> {
   const v = activeVideo(doc), a = playerOf(doc);
   if (!v) return { on: false };
-  const r = v.getBoundingClientRect();
+  // the region is YouTube's PLAYER box, not the <video> (YouTube sizes the video to the picture's own shape and letterboxes it in the player: a wide video is shorter than 16:9)
+  const box = a ?? v, r = box.getBoundingClientRect();
   return {
     on: true, id: idOf(doc), t: Math.round(v.currentTime * 10) / 10, d: Number.isFinite(v.duration) ? Math.round(v.duration * 10) / 10 : 0, live: !Number.isFinite(v.duration),
     paused: v.paused, ended: v.ended, muted: v.muted || v.volume === 0, rate: v.playbackRate, q: a?.getPlaybackQuality?.() || 'auto', qs: a?.getAvailableQualityLevels?.() ?? [],
@@ -114,9 +115,17 @@ function pass(doc: Document): void {
   // in full screen YouTube's own controls are the only ones on screen (our screen is a separate view under it), so they come back there
   root.classList.toggle('tv-own-player', want && !doc.fullscreenElement);
   if (!want) { if (wasOn) { wasOn = false; last = ''; try { w.TVBridge?.watch?.('{"on":false}'); } catch { /* the app is gone */ } } return; }
-  // YouTube starts a video muted in the app's WebView ("tap to unmute"): unmute it once, unless the person muted this video themselves
+  // YouTube starts a video muted in the app's WebView ("tap to unmute") and sets the mute again from its own state: ask its player (unMute) as well as the element, and
+  // keep trying for the first seconds of each video, unless the person muted this video themselves
   const vid = activeVideo(doc), id = idOf(doc);
-  if (vid && id && vid.muted && userMutedId !== id && unmutedFor !== id && !vid.paused) { unmutedFor = id; vid.muted = false; if (vid.volume === 0) vid.volume = 1; try { w.TVBridge?.event?.(JSON.stringify({ e: 'watch-unmuted' })); } catch { /* ignore */ } }
+  if (id !== unmuteId) { unmuteId = id; unmuteTries = 0; }
+  if (vid && id && userMutedId !== id && unmuteTries < 12 && (vid.muted || vid.volume === 0) && !vid.paused) {
+    unmuteTries++;
+    const a = playerOf(doc) as (Api & { unMute?: () => void; setVolume?: (n: number) => void; isMuted?: () => boolean }) | null;
+    try { a?.unMute?.(); a?.setVolume?.(100); } catch { /* the player is not ready */ }
+    vid.muted = false; if (vid.volume === 0) vid.volume = 1;
+    if (unmuteTries === 1) { try { w.TVBridge?.event?.(JSON.stringify({ e: 'watch-unmuted', api: !!a?.unMute })); } catch { /* ignore */ } }
+  }
   const j = JSON.stringify(watchState(doc));
   if (j !== last) { last = j; wasOn = true; try { w.TVBridge?.watch?.(j); } catch { /* the app is gone */ } }
   const info = JSON.stringify(watchInfo(doc));

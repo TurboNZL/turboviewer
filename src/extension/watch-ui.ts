@@ -70,8 +70,8 @@ function startLoading(id: string): void {
 }
 w.__tvWatchLoading = (id) => startLoading(id);
 /** The video region sits exactly where YouTube's page has the video (its position and height in CSS px; the strip under the top bar), our page below it. */
-function place(top?: number, h?: number): void {
-  const t = Math.max(0, Math.min(400, Math.round(top ?? 0))), hh = h && h > 40 ? Math.round(h) : Math.round(innerWidth * 9 / 16);
+function place(_top?: number, h?: number): void {
+  const t = 0, hh = h && h > 40 ? Math.round(h) : Math.round(innerWidth * 9 / 16);
   const root = document.documentElement.style;
   if (root.getPropertyValue('--vt') !== t + 'px') root.setProperty('--vt', t + 'px');
   if (root.getPropertyValue('--vh') !== hh + 'px') root.setProperty('--vh', hh + 'px');
@@ -130,7 +130,7 @@ let info: Info = { id: '', title: '', channel: '', channelId: '', avatar: '', vi
 let flags = { thumbs: true, pics: true };
 const acts = $('acts');
 acts.innerHTML = [['like', I2.up, 'Like'], ['dislike', I2.down, 'Dislike'], ['comments', I2.chat, 'Comments'], ['share', I2.share, 'Share']]
-  .map(([a, icon, label]) => `<button class="tw-act" type="button" data-act="${a}" aria-label="${label}">${svg(icon!, 20)}<span data-count="${a}">${a === 'comments' ? label : ''}</span></button>`).join('');
+  .map(([a, icon, label]) => `<button class="btn tw-act" type="button" data-act="${a}" aria-label="${label}">${svg(icon!, 20)}<span data-count="${a}">${a === 'comments' ? label : ''}</span></button>`).join('');
 const setText = (id: string, t: string) => { const e = $(id); if (e.textContent !== t) e.textContent = t; };
 let descOpen = false;
 function renderInfo(): void {
@@ -142,6 +142,7 @@ function renderInfo(): void {
   img.hidden = !pic; $('channel').hidden = !info.channel;
   const b = (a: string) => acts.querySelector<HTMLButtonElement>(`[data-act="${a}"]`)!;
   b('like').setAttribute('aria-pressed', String(info.liked)); b('dislike').setAttribute('aria-pressed', String(info.disliked));
+  b('like').classList.toggle('btn-accent', info.liked); b('dislike').classList.toggle('btn-accent', info.disliked);
   b('like').disabled = b('dislike').disabled = !info.canLike;
   const lc = acts.querySelector('[data-count="like"]')!; const t = compact(info.likes) || 'Like'; if (lc.textContent !== t) lc.textContent = t;
   const box = $('descBox'); box.hidden = !info.desc;
@@ -169,7 +170,7 @@ function renderRelated(): void {
     const sub = [c.channel, c.views ? compact(c.views) + ' views' : '', c.age].filter(Boolean).map(esc).join(' · ');
     const pic = flags.thumbs && /^https:\/\/i\d?\.ytimg\.com\//.test(thumbOf(c)) ? `<img src="${esc(thumbOf(c))}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '';
     const len = c.kind === 'live' ? 'live' : c.length;
-    return `<button class="tw-card${c.kind === 'short' ? ' tw-short' : ''}" type="button" data-path="${esc(cardPath(c))}"><span class="tw-thumb">${pic}${len ? `<span class="tw-len">${esc(len)}</span>` : ''}</span><span class="tw-ct"><b>${esc(c.title || 'Untitled')}</b><span>${sub}</span></span></button>`;
+    return `<button class="tw-card${c.kind === 'short' ? ' tw-short' : ''}" type="button" data-path="${esc(cardPath(c))}"><span class="tw-thumb">${pic}${len ? `<span class="chip tw-len">${esc(len)}</span>` : ''}</span><span class="tw-ct"><b>${esc(c.title || 'Untitled')}</b><span>${sub}</span></span></button>`;
   }).join('');
   $('scroll').classList.toggle('tw-norel', !list.length);
 }
@@ -204,7 +205,7 @@ w2().__tvWatchComments = (json) => {
   if (m.id !== shownFor) return;
   loading = false; list.querySelectorAll('.tw-skel').forEach((x) => x.remove());
   if (m.count) $('sheetTitle').textContent = 'Comments  ' + m.count.replace(/\s*comments?$/i, '');
-  if (m.state === 'failed' && !m.more) { list.innerHTML = '<div class="tw-note">Couldn\'t load the comments.<br><button id="retry" class="tw-btn" type="button">Try again</button></div>'; return; }
+  if (m.state === 'failed' && !m.more) { list.innerHTML = '<div class="tw-note">Couldn\'t load the comments.<br><button id="retry" class="btn btn-accent" type="button">Try again</button></div>'; return; }
   if (m.state === 'off' || (!m.items.length && !m.more)) { list.innerHTML = '<div class="tw-note">No comments here.</div>'; return; }
   list.insertAdjacentHTML('beforeend', m.items.map(commentHtml).join(''));
   nextTok = m.next; list.querySelector('.tw-sentinel')?.remove();

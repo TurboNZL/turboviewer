@@ -100,6 +100,8 @@ details.more > summary { cursor: pointer; padding: 6px 0; font-weight: 600; }
 .feed-cover { clip-path: inset(0 round var(--cover-r)); isolation: isolate; transform: translateZ(0); }
 .feed-cover > img, .feed-card:hover .feed-cover > img, .feed-card:active .feed-cover > img { border-radius: 0; transform: none; }
 .feed-short .feed-cover { aspect-ratio: 9 / 16; }
+/* The picture's corners never change shape: some styles (Expressive) morph .bt-cover on hover and press, which cut the top of the thumbnail into an arch (owner, three times). A plain, fixed radius in every state. */
+.feed-card .feed-cover, .feed-card:hover .feed-cover, .feed-card:active .feed-cover, .feed-card:focus-visible .feed-cover { --cover-r: min(calc(var(--card-r, var(--radius, 14px)) * .7), 16px); border-radius: var(--cover-r) !important; clip-path: inset(0 round var(--cover-r)) !important; transform: none !important; animation: none; }
 .feed-pic { width: 100%; height: 100%; object-fit: cover; display: block; }
 .feed-nopic { display: grid; place-items: center; font-size: 2rem; font-weight: 700; color: hsl(var(--accent)); }
 .feed-len { position: absolute; right: 8px; bottom: 8px; font-variant-numeric: tabular-nums; }

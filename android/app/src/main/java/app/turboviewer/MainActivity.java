@@ -280,11 +280,13 @@ public class MainActivity extends Activity {
     }
 
     private void goYoutube(String path) {
+        yt.evaluateJavascript("window.__tvHold=false", null);
         show(false);
         String cur = Uri.parse(currentUrl).getPath();
         // Shorts again while a Short is showing: stay on it (going to /shorts again would load a different first Short)
         if (path.equals("/shorts") && cur != null && cur.startsWith("/shorts")) {
             shortsTapAt = 0;
+            yt.evaluateJavascript("window.__tvShortsCmd&&__tvShortsCmd('{\"a\":\"play\"}')", null); // the Short that was paused when you left carries on
             return;
         }
         if (path.equals(cur == null ? "" : cur) && yt.getScrollY() > 0) {
@@ -410,7 +412,10 @@ public class MainActivity extends Activity {
                 customView = view;
                 customCallback = callback;
                 fullscreen.addView(view, new FrameLayout.LayoutParams(-1, -1));
+                fullscreen.animate().cancel();
+                fullscreen.setAlpha(0f);
                 fullscreen.setVisibility(View.VISIBLE);
+                fullscreen.animate().alpha(1f).setDuration(200).start(); // going into full screen fades in (owner: no animation)
                 getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                         | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
             }
@@ -418,13 +423,19 @@ public class MainActivity extends Activity {
             @Override
             public void onHideCustomView() {
                 if (customView == null) return;
-                fullscreen.removeView(customView);
-                fullscreen.setVisibility(View.GONE);
+                final View gone = customView;
                 customView = null;
-                if (customCallback != null) customCallback.onCustomViewHidden();
+                android.webkit.WebChromeClient.CustomViewCallback cb = customCallback;
                 customCallback = null;
                 getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
                 applyDockTheme();
+                fullscreen.animate().cancel();
+                fullscreen.animate().alpha(0f).setDuration(160).withEndAction(() -> { // and out
+                    fullscreen.removeView(gone);
+                    fullscreen.setVisibility(View.GONE);
+                    fullscreen.setAlpha(1f);
+                    if (cb != null) cb.onCustomViewHidden();
+                }).start();
             }
         });
     }
@@ -641,6 +652,9 @@ public class MainActivity extends Activity {
         }
         int want = show ? View.VISIBLE : View.GONE;
         if (watchWeb.getVisibility() != want) watchWeb.setVisibility(want);
+        // YouTube keeps its own top bar's height above the video; our screen starts the video at the very top, so the page is moved up by that much (owner: a gap where the bar was)
+        float ty = show && !mini && watchOn ? -watchTop * getResources().getDisplayMetrics().density : 0f;
+        if (yt.getTranslationY() != ty) yt.setTranslationY(ty);
     }
 
     private final class WatchBridge {
@@ -714,6 +728,32 @@ public class MainActivity extends Activity {
         mini = true;
         yt.evaluateJavascript("window.__tvMini&&__tvMini(true)", null);
         return true;
+    }
+
+    /** Pauses whatever is playing in the YouTube view and holds it (the Shorts script does not start it again by itself). */
+    private void pauseYoutube() {
+        yt.evaluateJavascript("(function(){var any=false;window.__tvPlayPauseAt=Date.now();document.querySelectorAll('video').forEach(function(v){if(!v.paused){v.pause();any=true;}});if(any)window.__tvHold=true;})()", null);
+    }
+
+    /** Next or previous Short: the video slides out a little as the step starts and slides in when the new Short is there (there was no motion at all). */
+    private int shortsStepDir = 0;
+
+    private void shortsStepStart(int dir) {
+        shortsStepDir = dir;
+        float h = yt.getHeight();
+        yt.animate().cancel();
+        yt.animate().translationY(-dir * h * 0.08f).alpha(0.2f).setDuration(120).start();
+        ui.postDelayed(this::shortsStepEnd, 1100); // never leave it faded if the step did not happen
+    }
+
+    private void shortsStepEnd() {
+        if (shortsStepDir == 0) return;
+        int dir = shortsStepDir;
+        shortsStepDir = 0;
+        float h = yt.getHeight();
+        yt.animate().cancel();
+        yt.setTranslationY(dir * h * 0.08f);
+        yt.animate().translationY(0f).alpha(1f).setDuration(240).start();
     }
 
     private void layoutMini() {
@@ -965,6 +1005,7 @@ public class MainActivity extends Activity {
             currentPath = path;
             runOnUiThread(() -> {
                 highlight(path);
+                if (wasShorts && path.startsWith("/shorts")) shortsStepEnd();
                 if (wasShorts != path.startsWith("/shorts")) refreshPip(); // previous/next Short buttons come and go with Shorts
                 updateShortsUi();
                 updateWatchUi();
@@ -1090,6 +1131,12 @@ public class MainActivity extends Activity {
 
     /** What the stats page may call. It is only ever given our own files (the page cannot navigate anywhere else with this object). */
     private final class StatsBridge {
+        /** A small event from our own pages for the diagnostics report (names only; used to find why a text field did not respond). */
+        @JavascriptInterface
+        public void event(String json) {
+            if (json != null && json.length() < 300) addEvent(json);
+        }
+
         /** A text field on our own pages was tapped: take the focus from the hidden YouTube view and open the keyboard (owner: tapping the search field did nothing). */
         @JavascriptInterface
         public void showKeyboard() {
@@ -1384,7 +1431,7 @@ public class MainActivity extends Activity {
     private void showScreen(String screen, String tab) {
         if (startMini()) { layoutMini(); updateWatchUi(); }
         // switching screens: keep the page invisible until it shows the new one, so the old screen does not flash first (owner, round 10)
-        boolean change = !showingStats || !screen.equals(appScreen);
+        boolean change = !showingStats; // blank only when coming from the YouTube view; between our own screens the old one stays until the new one shows (no black flash)
         if (change) { stats.setAlpha(0f); stats.postDelayed(() -> stats.setAlpha(1f), 1500); }
         show(true);
         appScreen = screen;
@@ -1417,6 +1464,8 @@ public class MainActivity extends Activity {
 
     private void show(boolean showStats) {
         warmHome = false;
+        // leaving a Short or a video for one of our own screens stops it (owner's preference); the corner player is the one way to keep a video playing
+        if (showStats && !showingStats && !mini) pauseYoutube();
         if (!showStats && mini) exitMini();
         showingStats = showStats;
         if (!showStats) appScreen = "";
@@ -1517,7 +1566,11 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void cmd(String json) {
             if (json == null || json.length() > 2000) return;
-            ui.post(() -> yt.evaluateJavascript("window.__tvShortsCmd&&__tvShortsCmd(" + JSONObject.quote(json) + ")", null));
+            ui.post(() -> {
+                if (json.contains("\"next\"")) shortsStepStart(1);
+                else if (json.contains("\"prev\"")) shortsStepStart(-1);
+                yt.evaluateJavascript("window.__tvShortsCmd&&__tvShortsCmd(" + JSONObject.quote(json) + ")", null);
+            });
         }
 
         @JavascriptInterface

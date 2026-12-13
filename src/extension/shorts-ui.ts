@@ -55,7 +55,7 @@ $('sheetClose').innerHTML = svg(I.x, 22);
 
 actions.innerHTML = [
   ['like', I.up, 'Like'], ['dislike', I.down, 'Dislike'], ['comments', I.chat, 'Comments'], ['share', I.share, 'Share'], ['mute', I.vol, 'Sound'],
-].map(([a, icon, label]) => `<button class="tv-act" type="button" data-act="${a}" aria-label="${label}"><span class="tv-disc">${svg(icon!)}</span><span class="tv-count" data-count="${a}"></span></button>`).join('');
+].map(([a, icon, label]) => `<button class="tv-act" type="button" data-act="${a}" aria-label="${label}"><span class="btn tv-disc">${svg(icon!)}</span><span class="tv-count" data-count="${a}"></span></button>`).join('');
 
 let st: State = { on: false, id: '', title: '', channel: '', channelId: '', avatar: '', views: '', likes: '', liked: false, disliked: false, comments: '', canLike: false, t: 0, d: 0, paused: true, muted: false, waiting: false };
 let scrubbing = false;
@@ -96,7 +96,7 @@ w.__tvShortsShown = () => { quietUntil = Date.now() + 700; down = null; };
 w.__tvShortsState = (json) => {
   let next: State;
   try { next = JSON.parse(json) as State; } catch { return; }
-  if (next.id !== st.id) { if (sheet.hidden === false) closeSheet(); quietUntil = Math.max(quietUntil, Date.now() + 500); }
+  if (next.id !== st.id) { if (sheet.hidden === false) closeSheet(); quietUntil = Math.max(quietUntil, Date.now() + 500); stage.classList.remove('tv-swap'); void stage.offsetWidth; stage.classList.add('tv-swap'); }
   st = next;
   render();
 };
@@ -198,7 +198,7 @@ w.__tvShortsComments = (json) => {
   loading = false;
   list.querySelectorAll('.tv-skel').forEach((x) => x.remove());
   if (m.count) $('sheetTitle').textContent = 'Comments  ' + m.count.replace(/\s*comments?$/i, '');
-  if (m.state === 'failed' && !m.more) { list.innerHTML = '<div class="tv-note">Couldn\'t load the comments.<br><button id="retry" class="tv-btn" type="button">Try again</button></div>'; return; }
+  if (m.state === 'failed' && !m.more) { list.innerHTML = '<div class="tv-note">Couldn\'t load the comments.<br><button id="retry" class="btn btn-accent" type="button">Try again</button></div>'; return; }
   if (m.state === 'off' || (!m.items.length && !m.more)) { list.innerHTML = '<div class="tv-note">No comments here.</div>'; return; }
   list.insertAdjacentHTML('beforeend', m.items.map(commentHtml).join(''));
   next = m.next;

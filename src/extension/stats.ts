@@ -481,7 +481,7 @@ const swatches = (name: string, label: string, list: string[], cur: string) => `
 function youtubeLook(): string {
   const lk = state.look, c = lk.captions;
   const sample = `<div class="cap-stage"><span id="capSample" style="color:${c.color};background:${rgba(c.bg, c.bgOpacity / 100)};text-shadow:${captionShadow(c.edge)};font-family:${captionFamily(c.font)};font-size:${Math.round(16 * c.size / 100)}px">This is how captions look</span></div>`;
-  return `<h2>YouTube</h2><div class="card">${sw('lk-page', lk.page === 'app', 'Use this app’s look on YouTube', 'Recolours YouTube’s page, buttons and chips with the theme chosen under Appearance. Best effort: parts YouTube paints itself keep their colours.')}
+  return `<h2>YouTube</h2><div class="card">${sw('lk-page', lk.page === 'app', 'Tint YouTube’s own pages in your theme', 'TurboViewer’s own screens (Home, You, videos, Shorts, the dock) always use your theme. This only tints the YouTube pages we haven’t replaced yet, like search results, channels and playlists. Leave it on unless one of those looks wrong.')}
     ${nativeApp() ? '' : sw('lk-player', lk.ownPlayer, 'TurboViewer’s player controls (preview)', 'On a video page, YouTube’s own controls are hidden and TurboViewer’s are drawn over the video in your theme: play, seek, ±10 s, mute, speed, quality, captions, full screen. Swipe down on the video to play it in a corner player while you browse. YouTube still plays the video itself.')}</div>
   <h2>Video quality</h2><div class="card">${choices('quality', 'Quality', QUALITIES, lk.quality)}<p class="muted">Asks YouTube’s player for this quality when a video starts (mobile YouTube hides its own quality menu). If a video does not offer it, the next lower one is used. Auto lets YouTube decide.</p></div>
   <h2>Captions</h2><div class="card">${sample}
@@ -494,7 +494,7 @@ function youtubeLook(): string {
     <p class="muted">Applies to YouTube’s own captions (turn them on with CC in the player). <button class="btn" id="lk-reset-cap">Reset</button></p></div>`;
 }
 
-interface AppNative { feed?: (page: string) => string; feedMore?: () => void; feedReload?: () => void; setRecipe?: (json: string) => boolean; recipeVersion?: () => number; openYoutube?: (path: string) => void; adsBlocked?: () => boolean; setAdsBlocked?: (on: boolean) => void; pipAuto?: () => boolean; setPipAuto?: (on: boolean) => void; setFlag?: (key: string, on: boolean) => void; showKeyboard?: () => void }
+interface AppNative { feed?: (page: string) => string; feedMore?: () => void; feedReload?: () => void; setRecipe?: (json: string) => boolean; recipeVersion?: () => number; openYoutube?: (path: string) => void; adsBlocked?: () => boolean; setAdsBlocked?: (on: boolean) => void; pipAuto?: () => boolean; setPipAuto?: (on: boolean) => void; setFlag?: (key: string, on: boolean) => void; showKeyboard?: () => void; event?: (json: string) => void }
 const appNative = () => (globalThis as unknown as { TVNative?: AppNative }).TVNative;
 
 /** Settings that only exist in the Android app (the extension leaves them to the browser). */
@@ -743,7 +743,7 @@ const filtersHtml = () => {
   <span class="muted star-note">${STAR} only TurboViewer can show this: it needs watch time it measured itself, or profiles you made.</span>`;
 };
 
-let lastView = '', lastTabs = '', lastFbPage = '';
+let lastView = '', lastTabs = '', lastFbPage = '', lastFiltersHtml = '';
 // ---------- scroll guard (owner, rounds 12-14: "clicking anything snaps me back to the top") ----------
 // The cause on the owner's browsers is not found (the page keeps its scroll in every sandbox test). So: a jump to the very top that comes right after a
 // click, with no wheel, drag or scrolling key from the person, is undone. Only jumpTop() (a tab change, Home pressed again) may go to the top on purpose.
@@ -797,7 +797,12 @@ function render(): void {
   drawNav(screen);
   const hasData = state.all.length > 0, special = state.tab === 'data' || state.tab === 'app' || state.tab === 'you' || state.tab === 'home';
   $('filters').hidden = !hasData || special;
-  if (!$('filters').hidden && !$('filters').contains(document.activeElement)) { $('filters').innerHTML = filtersHtml(); themeSelects(); }
+  // The filters bar is rebuilt only when its markup changed and no themed dropdown is open: rebuilding it while a menu was open detached the real <select> the menu
+  // was about to change, so choosing "Shorts" did nothing (owner: "I can't even switch to Shorts").
+  if (!$('filters').hidden && !$('filters').contains(document.activeElement) && !document.querySelector('.themed-select-menu')) {
+    const fh = filtersHtml();
+    if (fh !== lastFiltersHtml || !$('filters').children.length) { lastFiltersHtml = fh; $('filters').innerHTML = fh; themeSelects(); }
+  }
   const now = Date.now(), f = state.filter;
   const view = $('view');
   let html: string;
@@ -843,7 +848,7 @@ function drawNav(screen: Screen): void {
 }
 const applyKind = () => filterWatches(visible(), { ...state.filter, range: 'all', minMs: 0 }); // the range and length are applied inside computeStats
 
-function refreshFilters(): void { $('filters').innerHTML = filtersHtml(); themeSelects(); }
+function refreshFilters(): void { lastFiltersHtml = filtersHtml(); $('filters').innerHTML = lastFiltersHtml; themeSelects(); }
 
 // ---------- actions ----------
 /** Imports, restores and deletes change the whole stored history, so they run one at a time (two at once would overwrite each other). */
@@ -963,14 +968,19 @@ function wire(): void {
   document.addEventListener('submit', (e) => {
     const f = (e.target as HTMLElement).closest<HTMLFormElement>('#tvSearch'); if (!f) return;
     e.preventDefault();
-    const q = String(new FormData(f).get('q') || '').trim().slice(0, 200); if (!q) return;
+    const q = String(new FormData(f).get('q') || '').trim().slice(0, 200); try { appNative()?.event?.(JSON.stringify({ e: 'search-submit', len: q.length })); } catch { /* not in the app */ } if (!q) return;
     const path = `/results?search_query=${encodeURIComponent(q)}`;
     (f.querySelector('input') as HTMLInputElement | null)?.blur();
     if (appNative()?.openYoutube) appNative()!.openYoutube!(path); else openYoutube(path);
   });
   armScrollGuard();
   // In the app a tap on a text field must take the focus from the hidden YouTube view and open the keyboard
-  document.addEventListener('focusin', (e) => { if ((e.target as HTMLElement | null)?.matches?.('input[type=text], input[type=search], input[type=password], textarea')) appNative()?.showKeyboard?.(); });
+  let focusAt = 0;
+  const ev = (o: Record<string, unknown>) => { try { appNative()?.event?.(JSON.stringify(o)); } catch { /* not in the app */ } };
+  document.addEventListener('focusin', (e) => { if ((e.target as HTMLElement | null)?.matches?.('input[type=text], input[type=search], input[type=password], textarea')) { focusAt = Date.now(); ev({ e: 'field-focus', tab: state.tab }); appNative()?.showKeyboard?.(); } });
+  document.addEventListener('focusout', (e) => { if (focusAt && (e.target as HTMLElement | null)?.matches?.('input[type=text], input[type=search], input[type=password], textarea')) { const ms = Date.now() - focusAt; if (ms < 1500) ev({ e: 'field-blur-quick', ms, tab: state.tab }); focusAt = 0; } });
+  // a tap on the search field itself: focus it by hand too (some WebViews only show the keyboard for a focus the page asks for)
+  document.addEventListener('pointerup', (e) => { const f = (e.target as HTMLElement | null)?.closest?.('.tv-search'); const i = f?.querySelector('input'); if (i && document.activeElement !== i) { ev({ e: 'search-tap' }); i.focus(); } });
   document.addEventListener('click', async (e) => {
     const sw = (e.target as HTMLElement).closest<HTMLElement>('[role=switch]');
     if (sw?.id) { const on = sw.getAttribute('aria-checked') !== 'true'; sw.setAttribute('aria-checked', String(on)); await toggled(sw.id, on); return; }
