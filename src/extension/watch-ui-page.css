@@ -43,7 +43,8 @@ html.tw-mini-doc, html.tw-mini-doc body { background: transparent !important; }
 .tw-channel span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tw-acts { display: flex; gap: 8px; padding: 8px 14px; overflow-x: auto; scrollbar-width: none; }
 .tw-acts::-webkit-scrollbar { display: none; }
-.tw-act { flex: none; display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 14px; font-weight: 600; font-size: 13px; }
+.tw-act { flex: none; display: inline-flex; align-items: center; gap: 8px; box-sizing: border-box !important; height: 40px !important; min-height: 0 !important; max-height: 40px; padding: 0 14px !important; margin: 0 !important; line-height: 1 !important; font-weight: 600; font-size: 13px; }
+.tw-act svg { width: 20px; height: 20px; flex: none; }
 .tw-act:active { transform: scale(.96); }
 .tw-act[disabled] { opacity: .45; }
 .tw-desc { margin: 4px 14px 6px; padding: 10px 12px; }

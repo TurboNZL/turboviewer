@@ -641,7 +641,7 @@ public class MainActivity extends Activity {
         // on a Short, previous and next Short beside play/pause (owner, round 10); Android shows up to three actions
         boolean shorts = currentPath.isEmpty() ? Policy.isShortsUrl(currentUrl) : currentPath.startsWith("/shorts");
         b.setActions(shorts ? java.util.Arrays.asList(pipAction(ACTION_PREV, 2, android.R.drawable.ic_media_previous, "Previous Short"), play, pipAction(ACTION_NEXT, 3, android.R.drawable.ic_media_next, "Next Short")) : Collections.singletonList(play));
-        if (Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(playing && !showingStats && Prefs.sp(this).getBoolean("pipAuto", true));
+        if (Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(playing && (!showingStats || mini) && Prefs.sp(this).getBoolean("pipAuto", true));
         return b.build();
     }
 
@@ -652,7 +652,7 @@ public class MainActivity extends Activity {
     }
 
     private void enterPip() {
-        if (!pipAllowed() || showingStats) return;
+        if (!pipAllowed() || (showingStats && !mini)) return;
         try {
             enterPictureInPictureMode(pipParams());
         } catch (RuntimeException e) {
@@ -884,6 +884,7 @@ public class MainActivity extends Activity {
         if (!startMini()) return;
         showHome(false);
         animateToMini();
+        refreshPip();
         addEvent("{\"e\":\"mini-enter\"}");
     }
 
@@ -1014,6 +1015,8 @@ public class MainActivity extends Activity {
         ytHost.bringToFront();
     }
 
+    private boolean pipFromMini;
+
     private void exitMini() {
         if (!mini) return;
         mini = false;
@@ -1036,7 +1039,7 @@ public class MainActivity extends Activity {
 
     /** The corner player's own buttons (called by the page): swipe down, tap to expand, close. */
     private void miniCommand(String cmd) {
-        if ("down".equals(cmd)) enterMini();
+        if ("down".equals(cmd)) { if (ownFull) setOwnFull(false, false); enterMini(); }
         else if ("expand".equals(cmd)) { if (mini) show(false); }
         else if ("close".equals(cmd) && mini) {
             yt.evaluateJavascript("document.querySelectorAll('video').forEach(function(v){v.pause()});window.__tvGo?__tvGo('/'):location.assign('/')", null);
@@ -1062,7 +1065,7 @@ public class MainActivity extends Activity {
         super.onUserLeaveHint();
         addEvent("{\"e\":\"leave-hint\",\"playing\":" + playing + ",\"stats\":" + showingStats + "}");
         // Android 12+ enters by itself (auto-enter); older versions are asked here.
-        if (Build.VERSION.SDK_INT < 31 && playing && !showingStats && Prefs.sp(this).getBoolean("pipAuto", true)) enterPip();
+        if (Build.VERSION.SDK_INT < 31 && playing && (!showingStats || mini) && Prefs.sp(this).getBoolean("pipAuto", true)) enterPip();
     }
 
     /** Width of the page before PiP, in px (kept so the page is never laid out narrower than the phone). */
@@ -1099,6 +1102,9 @@ public class MainActivity extends Activity {
         super.onPictureInPictureModeChanged(isInPip, cfg);
         if (isInPip && content.getWidth() > 0 && pagePxW == 0) pagePxW = content.getWidth();
         inPip = isInPip;
+        // round 24: Home pressed while the corner player plays goes to system PiP; the corner player gives the video back first and comes back after
+        if (isInPip && mini) { pipFromMini = true; show(false); }
+        else if (!isInPip && pipFromMini) { pipFromMini = false; ui.postDelayed(() -> { if (!mini && !inPip) enterMini(); }, 150); }
         fitPip();
         dockBox.setVisibility(isInPip || ownFull ? View.GONE : View.VISIBLE);
         updateShortsUi();
@@ -1577,6 +1583,9 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void feedMore() {
             runOnUiThread(() -> {
+                // a video in the corner player (or on screen) lives in this view: loading Home would end it. Round 24: Home's automatic "load more"
+                // fired as soon as the corner player showed Home, reloading YouTube's Home and losing the video (owner: "refreshes the home page")
+                if (mini || currentPath.startsWith("/watch") || yt != ytMain) return;
                 String cur = Uri.parse(currentUrl).getPath();
                 // the hidden page moved on (Shorts, a video): bring YouTube's Home back first; its fresh list replaces ours
                 if (cur == null || !cur.equals("/")) { feeds.remove("home"); yt.loadUrl(HOME); }

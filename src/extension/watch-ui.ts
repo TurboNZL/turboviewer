@@ -111,12 +111,20 @@ w.__tvWatchMode = (m) => setMode(m === 'mini' ? 'mini' : m === 'fs' ? 'fs' : 'fu
 // ---- gestures on the video: tap shows or hides the controls, double tap on a side skips 10 s, swipe down shrinks to the corner player ----
 let down: { x: number; y: number; t: number; id: number } | null = null, lastTap = 0, lastSide = 0;
 const flash = (icon: string) => { badge.innerHTML = svg(icon, 30); badge.classList.add('tw-show'); setTimeout(() => badge.classList.remove('tw-show'), 380); };
-vid.addEventListener('pointerdown', (e) => { if ((e.target as HTMLElement).closest('button, #seek')) return; down = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId }; });
+vid.addEventListener('pointerdown', (e) => { if ((e.target as HTMLElement).closest('button, #seek')) return; down = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId }; lastMv = { x: e.clientX, y: e.clientY }; try { vid.setPointerCapture(e.pointerId); } catch { /* ignore */ } });
+// (round 24) a swipe the browser takes over ends in pointercancel, not pointerup (owner: swiping up did not enter full screen): the last move decides
+let lastMv = { x: 0, y: 0 };
+vid.addEventListener('pointermove', (e) => { if (down && e.pointerId === down.id) lastMv = { x: e.clientX, y: e.clientY }; });
+vid.addEventListener('pointercancel', (e) => {
+  if (!down || e.pointerId !== down.id || mode === 'mini') { down = null; return; }
+  const dx = lastMv.x - down.x, dy = lastMv.y - down.y; down = null;
+  if (dy > 60 && Math.abs(dx) < dy * 0.7) cmd({ a: 'mini' }); else if (dy < -60 && Math.abs(dx) < -dy * 0.7 && mode !== 'fs') cmd({ a: 'full' });
+});
 vid.addEventListener('pointerup', (e) => {
   if (!down || e.pointerId !== down.id) return;
   const dx = e.clientX - down.x, dy = e.clientY - down.y, ms = performance.now() - down.t; down = null;
   if (mode === 'mini') { if (Math.abs(dx) < 20 && Math.abs(dy) < 20 && !(e.target as HTMLElement).closest('button')) cmd({ a: 'expand' }); return; }
-  if (dy > 60 && Math.abs(dx) < dy * 0.7 && ms < 900) { cmd({ a: mode === 'fs' ? 'full' : 'mini' }); return; }
+  if (dy > 60 && Math.abs(dx) < dy * 0.7 && ms < 900) { cmd({ a: 'mini' }); return; } // (round 24) from full screen too
   if (dy < -60 && Math.abs(dx) < -dy * 0.7 && ms < 900) { if (mode !== 'fs') cmd({ a: 'full' }); return; } // swipe up: full screen
   if (Math.abs(dx) > 18 || Math.abs(dy) > 18) return;
   // on a computer a click pauses or plays, like youtube.com, and leaves the controls as they are (round 23, owner)
@@ -171,7 +179,7 @@ acts.innerHTML = [['like', '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0
 const setText = (id: string, t: string) => { const e = $(id); if (e.textContent !== t) e.textContent = t; };
 function renderInfo(): void {
   setText('title', info.title);
-  setText('meta', [info.views ? compact(info.views) + ' views' : '', info.date].filter(Boolean).join(' · '));
+  setText('meta', [info.views ? String(compact(info.views)).replace(/\s*views?$/i, '') + ' views' : '', info.date].filter(Boolean).join(' · '));
   setText('channelName', info.channel);
   const img = $<HTMLImageElement>('avatar'), pic = flags.pics ? safePicture(info.avatar) : '';
   if (pic && img.getAttribute('src') !== pic) img.src = pic;
@@ -211,7 +219,7 @@ const thumbOf = (c: FeedCard) => c.thumb || (c.kind === 'short' ? `https://i.yti
 function renderRelated(): void {
   const list = related.filter((c) => c.id !== info.id).slice(0, 60);
   rel.innerHTML = list.map((c) => {
-    const sub = [c.channel, c.views ? compact(c.views) + ' views' : '', c.age].filter(Boolean).map(esc).join(' · ');
+    const sub = [c.channel, c.views ? String(compact(c.views)).replace(/\s*views?$/i, '') + ' views' : '', c.age].filter(Boolean).map(esc).join(' · ');
     const pic = flags.thumbs && /^https:\/\/i\d?\.ytimg\.com\//.test(thumbOf(c)) ? `<img src="${esc(thumbOf(c))}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '';
     const len = c.kind === 'live' ? 'live' : c.length;
     return `<button class="tw-card${c.kind === 'short' ? ' tw-short' : ''}" type="button" data-path="${esc(cardPath(c))}"><span class="tw-thumb">${pic}${len ? `<span class="chip tw-len">${esc(len)}</span>` : ''}</span><span class="tw-ct"><b>${esc(c.title || 'Untitled')}</b><span>${sub}</span></span></button>`;

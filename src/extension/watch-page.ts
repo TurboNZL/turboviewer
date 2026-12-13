@@ -13,7 +13,7 @@ import { findCommentsToken, parseComments, safePicture } from '../core/comments.
 type Api = HTMLElement & { getAvailableQualityLevels?: () => string[]; getPlaybackQuality?: () => string; setPlaybackQualityRange?: (a: string, b?: string) => void; setPlaybackQuality?: (q: string) => void; toggleSubtitles?: () => void; isSubtitlesOn?: () => boolean };
 type W = Window & { TVBridge?: { watch?: (j: string) => void; watchInfo?: (j: string) => void; watchComments?: (j: string) => void; event?: (j: string) => void }; __tvWatchCmd?: (j: string) => void; ytcfg?: { get?: (k: string) => unknown; data_?: Record<string, unknown> } };
 
-let adOn = false, adAt = 0, adCount = 0;
+let adOn = false, adAt = 0, adCount = 0, coverId = '';
 let infoLast = '', userMutedId = '', unmuteId = '', unmuteTries = 0, holdId = '', holdUntil = 0, holdReports = 0;
 const lastBy = (doc: Document, k: string): string => { try { return String((JSON.parse(doc.documentElement.getAttribute(k) || '{}') as { by?: string }).by ?? ''); } catch { return ''; } };
 let timer = 0, last = '', curLook: Look | null = null, wasOn = false;
@@ -155,6 +155,20 @@ function pass(doc: Document): void {
     adOn = adNow;
     if (adNow) { adAt = Date.now(); adCount++; }
     if (adCount <= 12) { try { w.TVBridge?.event?.(JSON.stringify(adNow ? { e: 'watch-ad', n: adCount, skip: !!doc.querySelector('.ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button'), host: doc.defaultView?.location.hostname === 'm.youtube.com' ? 'm' : 'www' } : { e: 'watch-ad-end', n: adCount, s: Math.round((Date.now() - adAt) / 1000) })); } catch { /* ignore */ } }
+  }
+  // (round 24) the owner saw a white page with text where the video should be: something of YouTube's covered the player. Report what, once per video
+  const pl = doc.getElementById('movie_player');
+  if (pl && id && coverId !== id) {
+    const r = pl.getBoundingClientRect();
+    if (r.width > 40 && r.height > 40) {
+      const at = doc.elementFromPoint(r.left + r.width / 2, Math.max(1, r.top) + Math.min(r.height, 200) / 2);
+      if (at && !pl.contains(at) && !at.contains(pl)) {
+        coverId = id;
+        const top = (() => { let e: Element | null = at; let n = 0; while (e && e.parentElement && e.parentElement !== doc.body && n++ < 30) e = e.parentElement; return e; })();
+        try { w.TVBridge?.event?.(JSON.stringify({ e: 'watch-covered', tag: at.tagName.toLowerCase().slice(0, 40), top: (top?.tagName || '').toLowerCase().slice(0, 40), y: Math.round(r.top) })); } catch { /* ignore */ }
+      }
+    }
+    if (r.top < -20 && doc.defaultView) doc.defaultView.scrollTo(0, 0);
   }
   const j = JSON.stringify(watchState(doc));
   if (j !== last) { last = j; wasOn = true; try { w.TVBridge?.watch?.(j); } catch { /* the app is gone */ } }
