@@ -22,6 +22,10 @@ rmSync('dist', { recursive: true, force: true });
   await build({ ...common, entryPoints: { 'shorts-ui': 'src/extension/shorts-ui.ts' }, outdir: out, format: 'iife' });
   cpSync('src/extension/shorts-ui.html', `${out}/shorts-ui.html`);
   writeFileSync(`${out}/shorts-ui.css`, `${readFileSync('node_modules/turbothemes/dist/base.css', 'utf8')}\n${readFileSync('src/extension/shorts-ui-page.css', 'utf8')}`);
+  // the app's own video player controls: the same kind of page, laid over the video (watch-ui.ts; watch-page.ts feeds it)
+  await build({ ...common, entryPoints: { 'watch-ui': 'src/extension/watch-ui.ts' }, outdir: out, format: 'iife' });
+  cpSync('src/extension/watch-ui.html', `${out}/watch-ui.html`);
+  writeFileSync(`${out}/watch-ui.css`, `${readFileSync('node_modules/turbothemes/dist/base.css', 'utf8')}\n${readFileSync('src/extension/watch-ui-page.css', 'utf8')}`);
   cpSync('src/extension/stats.html', `${out}/stats.html`);
   writeFileSync(`${out}/stats.css`, `${readFileSync('node_modules/turbothemes/dist/base.css', 'utf8')}\n${readFileSync('src/extension/motion.css', 'utf8')}\n${readFileSync('src/extension/stats.css', 'utf8')}`);
   cpSync('extension/icons', `${out}/icons`, { recursive: true });

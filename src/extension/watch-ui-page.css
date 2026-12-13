@@ -1,0 +1,24 @@
+/* TurboViewer's own video player screen (watch-ui.html): laid over the video by the app. Layout here; colours, radii and fonts are the engine's tokens. */
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: transparent !important; color: #fff; font: 14px/1.3 var(--font, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif); -webkit-tap-highlight-color: transparent; user-select: none; touch-action: none; }
+button { font: inherit; color: inherit; }
+.tw-stage { position: fixed; inset: 0; }
+.tw-shade { position: absolute; left: 0; right: 0; bottom: 0; height: 70%; background: linear-gradient(to top, rgba(0,0,0,.62), rgba(0,0,0,0)); pointer-events: none; transition: opacity .18s; }
+.tw-ctl { position: absolute; left: 0; right: 0; bottom: 0; padding: 0 8px 4px; transition: opacity .18s; }
+.tw-stage.tw-idle .tw-ctl, .tw-stage.tw-idle .tw-shade { opacity: 0; pointer-events: none; }
+.tw-row { display: flex; align-items: center; gap: 2px; }
+.tw-grow { flex: 1; }
+.tw-time { font-variant-numeric: tabular-nums; font-weight: 600; text-shadow: 0 1px 3px rgba(0,0,0,.7); padding: 0 6px; min-width: 42px; text-align: center; }
+.tw-seek { position: relative; flex: 1; height: 28px; display: flex; align-items: center; touch-action: none; }
+.tw-track { position: relative; width: 100%; height: 4px; border-radius: 4px; background: rgba(255,255,255,.32); }
+.tw-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: hsl(var(--accent)); border-radius: inherit; }
+.tw-knob { position: absolute; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: hsl(var(--accent)); left: 0; }
+.tw-b { appearance: none; border: 0; background: none; min-width: 42px; height: 42px; padding: 0 6px; border-radius: var(--radius, 999px); display: grid; place-items: center; font-weight: 700; text-shadow: 0 1px 3px rgba(0,0,0,.7); }
+.tw-b:active { background: rgba(255,255,255,.2); }
+.tw-b.tw-on { color: hsl(var(--accent)); }
+.tw-txt { font-size: 13px; }
+.tw-badge { position: absolute; left: 50%; top: 45%; width: 64px; height: 64px; margin: -32px 0 0 -32px; border-radius: 50%; display: grid; place-items: center; background: hsl(var(--surface) / .6); color: hsl(var(--fg)); opacity: 0; transform: scale(.8); transition: opacity .2s, transform .2s; pointer-events: none; }
+.tw-badge.tw-show { opacity: 1; transform: scale(1); }
+.tw-mini { position: absolute; inset: 0; display: flex; align-items: center; justify-content: space-between; padding: 0 4px; background: linear-gradient(to right, rgba(0,0,0,.5), transparent 40%, transparent 65%, rgba(0,0,0,.5)); }
+.tw-mini[hidden] { display: none; }
+.tw-mini .tw-b { min-width: 48px; height: 48px; background: hsl(var(--surface) / .55); color: hsl(var(--fg)); border-radius: 50%; }

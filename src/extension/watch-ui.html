@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>TurboViewer player</title>
+<link rel="stylesheet" href="watch-ui.css">
+</head>
+<body>
+<main id="stage" class="tw-stage" aria-label="Video player">
+  <div class="tw-shade" aria-hidden="true"></div>
+  <div id="badge" class="tw-badge" aria-hidden="true"></div>
+  <section id="ctl" class="tw-ctl">
+    <div class="tw-row">
+      <span id="cur" class="tw-time">0:00</span>
+      <div id="seek" class="tw-seek" role="slider" aria-label="Position" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0"><div class="tw-track"><div id="fill" class="tw-fill"></div><div id="knob" class="tw-knob"></div></div></div>
+      <span id="dur" class="tw-time">0:00</span>
+    </div>
+    <div class="tw-row tw-btns">
+      <button id="pp" class="tw-b" type="button" aria-label="Play or pause"></button>
+      <button id="back" class="tw-b" type="button" aria-label="Back 10 seconds"></button>
+      <button id="fwd" class="tw-b" type="button" aria-label="Forward 10 seconds"></button>
+      <button id="mute" class="tw-b" type="button" aria-label="Sound"></button>
+      <span class="tw-grow"></span>
+      <button id="rate" class="tw-b tw-txt" type="button" aria-label="Speed"></button>
+      <button id="qual" class="tw-b tw-txt" type="button" aria-label="Quality"></button>
+      <button id="cc" class="tw-b" type="button" aria-label="Captions"></button>
+      <button id="full" class="tw-b" type="button" aria-label="Full screen"></button>
+    </div>
+  </section>
+  <section id="mini" class="tw-mini" hidden><button id="mpp" class="tw-b" type="button" aria-label="Play or pause"></button><button id="mx" class="tw-b" type="button" aria-label="Close"></button></section>
+</main>
+<script src="watch-ui.js"></script>
+</body>
+</html>

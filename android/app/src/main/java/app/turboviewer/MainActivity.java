@@ -62,6 +62,7 @@ public class MainActivity extends Activity {
     private static final String HOME = "https://m.youtube.com/";
     private static final String STATS_URL = "https://appassets.androidplatform.net/assets/web/stats.html";
     private static final String DOCK_URL = "https://appassets.androidplatform.net/assets/web/dock.html";
+    private static final String WATCH_URL = "https://appassets.androidplatform.net/assets/web/watch-ui.html";
     private static final String SHORTS_URL = "https://appassets.androidplatform.net/assets/web/shorts-ui.html";
     private static final int REQ_FILE = 1, REQ_SAVE = 2;
     /** Dock colours: the engine theme chosen in Settings (look.theme), or these until the settings page has told the app. */
@@ -81,6 +82,11 @@ public class MainActivity extends Activity {
     /** The app's own Shorts screen (shorts-ui.html), laid over the YouTube view while a Short shows. */
     private WebView shortsWeb;
     private boolean shortsReady, shortsFailed;
+    /** TurboViewer's own video player screen (watch-ui.html in a see-through WebView over the video), fed by the YouTube page (watch-page.ts). */
+    private WebView watchWeb;
+    private boolean watchReady, watchFailed, watchOn;
+    /** Where the video sits in the YouTube view, in CSS px (reported by the page), and the app's own screen is laid exactly over it. */
+    private int watchTop, watchHeight;
     private LinearLayout dockBox;
     private boolean dockReady;
     private String dockScreen = "";
@@ -148,6 +154,9 @@ public class MainActivity extends Activity {
         shortsWeb = new WebView(this);
         shortsWeb.setVisibility(View.GONE);
         content.addView(shortsWeb, new FrameLayout.LayoutParams(-1, -1));
+        watchWeb = new WebView(this);
+        watchWeb.setVisibility(View.GONE);
+        content.addView(watchWeb, new FrameLayout.LayoutParams(-1, -1));
         content.addView(stats, new FrameLayout.LayoutParams(-1, -1));
 
         bar = new LinearLayout(this);
@@ -199,6 +208,7 @@ public class MainActivity extends Activity {
         setupStats();
         setupDock();
         setupShorts();
+        setupWatch();
         show(false);
         AdBlock.ready = () -> runOnUiThread(() -> {
             mark("filtersReady");
@@ -457,7 +467,7 @@ public class MainActivity extends Activity {
             scriptHandler.remove();
             scriptHandler = null;
         }
-        pageScripts = "window.__TV_DEVICE=" + JSONObject.quote(device) + ";window.__TV_ACCOUNT=" + JSONObject.quote(account) + ";window.__TV_LOOK=" + lookJson() + ";window.__TV_RECIPE=" + recipeJson() + ";window.__TV_OWN_SHORTS=" + (ownShortsOn() && !shortsFailed) + ";\n" + asset("web/adblock.js") + "\n" + asset("web/meta.js") + "\n" + asset("web/native.js") + "\n" + asset("web/content-android.js");
+        pageScripts = "window.__TV_DEVICE=" + JSONObject.quote(device) + ";window.__TV_ACCOUNT=" + JSONObject.quote(account) + ";window.__TV_LOOK=" + lookJson() + ";window.__TV_RECIPE=" + recipeJson() + ";window.__TV_OWN_SHORTS=" + (ownShortsOn() && !shortsFailed) + ";window.__TV_OWN_WATCH=" + (ownPlayerOn() && !watchFailed) + ";\n" + asset("web/adblock.js") + "\n" + asset("web/meta.js") + "\n" + asset("web/native.js") + "\n" + asset("web/content-android.js");
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             scriptHandler = WebViewCompat.addDocumentStartJavaScript(yt, pageScripts, Collections.singleton("https://*.youtube.com"));
         }
@@ -483,6 +493,7 @@ public class MainActivity extends Activity {
 
     private void refreshPip() {
         ui.post(this::updateShortsUi);
+        ui.post(this::updateWatchUi);
         if (pipAllowed()) setPictureInPictureParams(pipParams());
     }
 
@@ -492,6 +503,143 @@ public class MainActivity extends Activity {
             enterPictureInPictureMode(pipParams());
         } catch (RuntimeException e) {
             logNav("pip-failed", "app:" + e.getClass().getSimpleName());
+        }
+    }
+
+    // ---------------------------------------------------------------- TurboViewer's own video player screen
+
+    /** The player controls are TurboViewer's own unless the person switched them off (the web settings page saves look.ownPlayer). */
+    private boolean ownPlayerOn() {
+        try {
+            String m = store.getMeta("look");
+            return m.isEmpty() || new JSONObject(m).optBoolean("ownPlayer", true);
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
+    private void setupWatch() {
+        if (!ownPlayerOn()) return;
+        WebSettings s = watchWeb.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        watchWeb.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+        watchWeb.setVerticalScrollBarEnabled(false);
+        watchWeb.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        watchWeb.addJavascriptInterface(new WatchBridge(), "TVWatch");
+        watchWeb.setWebViewClient(new WebViewClient() {
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+                return assets.shouldInterceptRequest(r.getUrl());
+            }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                return true;
+            }
+
+            @Override
+            public void onReceivedError(WebView v, WebResourceRequest r, android.webkit.WebResourceError e) {
+                if (r.isForMainFrame()) watchGiveUp();
+            }
+        });
+        watchWeb.loadUrl(WATCH_URL);
+        // not drawn after a few seconds: the page draws its own controls again (player-skin.ts)
+        ui.postDelayed(() -> {
+            if (!watchReady) watchGiveUp();
+        }, 6000);
+    }
+
+    private void watchGiveUp() {
+        watchFailed = true;
+        watchReady = false;
+        watchWeb.setVisibility(View.GONE);
+        yt.evaluateJavascript("window.__TV_OWN_WATCH=false;window.__tvLook&&__tvLook(window.__TV_LOOK)", null);
+        mark("watchUiFailed");
+    }
+
+    private void onWatchState(String json) {
+        try {
+            JSONObject o = new JSONObject(json);
+            watchOn = o.optBoolean("on", false);
+            if (watchOn) {
+                watchTop = o.optInt("top", 0);
+                watchHeight = o.optInt("h", 0);
+            }
+        } catch (Exception e) {
+            return;
+        }
+        if (watchReady) watchWeb.evaluateJavascript("window.__tvWatchState&&__tvWatchState(" + JSONObject.quote(json) + ")", null);
+        updateWatchUi();
+    }
+
+    /** Lays the screen over the video (or over the corner player) and shows it only where it belongs. */
+    private void updateWatchUi() {
+        if (watchWeb == null) return;
+        boolean show = watchReady && ownPlayerOn() && watchOn && !inPip && currentPath.startsWith("/watch") && (mini || (!showingStats && yt.getVisibility() == View.VISIBLE));
+        if (show) {
+            FrameLayout.LayoutParams lp;
+            float d = getResources().getDisplayMetrics().density;
+            if (mini) {
+                FrameLayout.LayoutParams hp = (FrameLayout.LayoutParams) ytHost.getLayoutParams();
+                lp = new FrameLayout.LayoutParams(hp.width, hp.height, Gravity.BOTTOM | Gravity.END);
+                lp.setMargins(0, 0, hp.rightMargin, hp.bottomMargin);
+            } else {
+                lp = new FrameLayout.LayoutParams(-1, Math.max(1, Math.round(watchHeight * d)), Gravity.TOP);
+                lp.topMargin = Math.round(watchTop * d);
+            }
+            FrameLayout.LayoutParams cur = (FrameLayout.LayoutParams) watchWeb.getLayoutParams();
+            if (cur.width != lp.width || cur.height != lp.height || cur.topMargin != lp.topMargin || cur.rightMargin != lp.rightMargin || cur.bottomMargin != lp.bottomMargin || cur.gravity != lp.gravity) watchWeb.setLayoutParams(lp);
+            watchWeb.evaluateJavascript("window.__tvWatchMode&&__tvWatchMode('" + (mini ? "mini" : "full") + "')", null);
+            if (mini) {
+                watchWeb.setOutlineProvider(ytHost.getOutlineProvider());
+                watchWeb.setClipToOutline(true);
+                watchWeb.setElevation(dp(11));
+            } else {
+                watchWeb.setClipToOutline(false);
+                watchWeb.setElevation(0f);
+            }
+            watchWeb.bringToFront();
+        }
+        int want = show ? View.VISIBLE : View.GONE;
+        if (watchWeb.getVisibility() != want) watchWeb.setVisibility(want);
+    }
+
+    private final class WatchBridge {
+        @JavascriptInterface
+        public void cmd(String json) {
+            if (json == null || json.length() > 600) return;
+            ui.post(() -> {
+                try {
+                    String a = new JSONObject(json).optString("a");
+                    if (a.equals("mini") || a.equals("expand") || a.equals("close")) {
+                        miniCommand(a.equals("mini") ? "down" : a);
+                        return;
+                    }
+                } catch (Exception e) {
+                    return;
+                }
+                yt.evaluateJavascript("window.__tvWatchCmd&&__tvWatchCmd(" + JSONObject.quote(json) + ")", null);
+            });
+        }
+
+        @JavascriptInterface
+        public void ready() {
+            ui.post(() -> {
+                if (watchFailed) return;
+                watchReady = true;
+                watchWeb.evaluateJavascript("window.__tvTheme&&__tvTheme()", null);
+                updateWatchUi();
+                mark("watchUi");
+            });
+        }
+
+        @JavascriptInterface
+        public String appearance() {
+            return store.getMeta("appearance");
         }
     }
 
@@ -505,6 +653,7 @@ public class MainActivity extends Activity {
         yt.evaluateJavascript("window.__tvMini&&__tvMini(true)", null);
         showHome(false);
         layoutMini();
+        updateWatchUi();
         addEvent("{\"e\":\"mini-enter\"}");
     }
 
@@ -544,7 +693,9 @@ public class MainActivity extends Activity {
         yt.setScaleY(1f);
         yt.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
         shortsWeb.bringToFront(); // the YouTube view goes back under our own screens
+        watchWeb.bringToFront();
         stats.bringToFront();
+        ui.post(this::updateWatchUi);
         addEvent("{\"e\":\"mini-exit\"}");
     }
 
@@ -604,6 +755,7 @@ public class MainActivity extends Activity {
         fitPip();
         dockBox.setVisibility(isInPip ? View.GONE : View.VISIBLE);
         updateShortsUi();
+        updateWatchUi();
         yt.evaluateJavascript("window.__tvPip&&__tvPip(" + isInPip + ")", null);
         if (isInPip) {
             if (Build.VERSION.SDK_INT >= 33) registerReceiver(pipReceiver, pipFilter(), Context.RECEIVER_NOT_EXPORTED);
@@ -703,6 +855,13 @@ public class MainActivity extends Activity {
             if (json != null && json.length() < 600) addEvent(json);
         }
 
+        /** The video's state from the page (watch-page.ts), for the app's own player screen. */
+        @JavascriptInterface
+        public void watch(String json) {
+            if (json == null || json.length() > 4000) return;
+            ui.post(() -> onWatchState(json));
+        }
+
         /** The page's player asked for the corner player ("down" = swiped down, "expand", "close"). */
         @JavascriptInterface
         public void mini(String cmd) {
@@ -732,6 +891,7 @@ public class MainActivity extends Activity {
                 highlight(path);
                 if (wasShorts != path.startsWith("/shorts")) refreshPip(); // previous/next Short buttons come and go with Shorts
                 updateShortsUi();
+                updateWatchUi();
             });
             mark("firstNav");
         }
@@ -883,6 +1043,7 @@ public class MainActivity extends Activity {
             else if (key.equals("appearance")) runOnUiThread(() -> {
                 if (dockWeb != null) dockWeb.evaluateJavascript("window.__tvDockTheme&&__tvDockTheme()", null);
                 if (shortsReady) shortsWeb.evaluateJavascript("window.__tvTheme&&__tvTheme()", null);
+                if (watchReady) watchWeb.evaluateJavascript("window.__tvTheme&&__tvTheme()", null);
             });
         }
 
@@ -1416,6 +1577,7 @@ public class MainActivity extends Activity {
         // the dock page re-reads the appearance even when the colours did not change: a new UI style (Liquid to Expressive) keeps them
         if (dockWeb != null) dockWeb.evaluateJavascript("window.__tvDockTheme&&__tvDockTheme()", null);
         if (shortsReady) shortsWeb.evaluateJavascript("window.__tvTheme&&__tvTheme()", null);
+                if (watchReady) watchWeb.evaluateJavascript("window.__tvTheme&&__tvTheme()", null);
         try {
             String m = store.getMeta("look");
             // the stats page saves the look whenever the theme changes, often with the same colours (a caption or quality choice, a radius):

@@ -1,4 +1,5 @@
 import { applyPlayerSkin } from './player-skin.ts';
+import { applyWatchPage, stopWatchPage } from './watch-page.ts';
 import { lookCss, normalizeLook, pickQuality, scaledCaptionPx, type Look } from '../core/look.ts';
 
 /**
@@ -61,7 +62,9 @@ export function applyLook(raw: unknown, doc: Document = document): void {
   if (st) st.textContent = lookCss(current);
   scaleAll(doc);
   applyQuality(doc);
-  applyPlayerSkin(current, doc);
+  // the app has the player controls as its own screen over the video (watch-ui.ts); the extension, and the app when that screen fails to load, draw them in the page
+  if ((doc.defaultView as (Window & { __TV_OWN_WATCH?: boolean }) | null)?.__TV_OWN_WATCH) { applyPlayerSkin({ ...current, ownPlayer: false }, doc); applyWatchPage(current, doc); }
+  else { stopWatchPage(doc); applyPlayerSkin(current, doc); }
   if (!qualityHooked && doc.addEventListener) { qualityHooked = true; for (const ev of ['playing', 'loadeddata']) doc.addEventListener(ev, () => { applyQuality(doc); setTimeout(() => applyQuality(doc), 1500); }, true); }
   if (!observer && typeof MutationObserver !== 'undefined' && doc.documentElement) {
     let queued = false;
