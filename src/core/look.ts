@@ -8,7 +8,7 @@ export interface Captions { size: number; color: string; bg: string; bgOpacity: 
 /** The engine theme's colours as #rrggbb, plus the corner radius of controls and cards in px. */
 export interface ThemeTokens { bg: string; surface: string; raised: string; fg: string; muted: string; accent: string; accentFg: string; line: string; ctlR: number; cardR: number; chipR: number; dark: boolean }
 /** `page: 'app'` recolours YouTube with the app's theme; `'off'` leaves YouTube's own colours. */
-export interface Look { captions: Captions; page: 'app' | 'off'; theme: ThemeTokens | null; quality: Quality }
+export interface Look { captions: Captions; page: 'app' | 'off'; theme: ThemeTokens | null; quality: Quality; ownPlayer: boolean }
 /** YouTube's own names for playback quality, best first; 'auto' leaves the choice to YouTube. */
 export const QUALITIES: [string, string][] = [['auto', 'Auto'], ['hd2160', '4K'], ['hd1440', '1440p'], ['hd1080', '1080p'], ['hd720', '720p'], ['large', '480p'], ['medium', '360p'], ['small', '240p'], ['tiny', '144p']];
 export type Quality = string;
@@ -22,7 +22,7 @@ export function pickQuality(want: string, offered: string[]): string | null {
 
 export const CAPTION_SIZES = { min: 50, max: 300, step: 10 } as const;
 export const DEFAULT_CAPTIONS: Captions = { size: 100, color: '#ffffff', bg: '#000000', bgOpacity: 0, edge: 'shadow', font: 'default' };
-export const DEFAULT_LOOK: Look = { captions: { ...DEFAULT_CAPTIONS }, page: 'app', theme: null, quality: 'auto' };
+export const DEFAULT_LOOK: Look = { captions: { ...DEFAULT_CAPTIONS }, page: 'app', theme: null, quality: 'auto', ownPlayer: false };
 /** Caption colours offered as swatches (no colour wheel: a native colour input is the OS's control, not the theme's). */
 export const CAPTION_TEXT_COLOURS = ['#ffffff', '#ffff00', '#00ffff', '#00ff00', '#ff79c6', '#000000'];
 export const CAPTION_BG_COLOURS = ['#000000', '#1f1f26', '#ffffff', '#003366', '#4a0033'];
@@ -34,7 +34,7 @@ const clamp = (n: number, a: number, b: number) => Math.max(a, Math.min(b, n));
 
 /** Reads a saved look, including the round-4 shape (`page: { mode, accent }`), into the current one. A page theme is on unless switched off. */
 export function normalizeLook(raw: unknown): Look {
-  const r = (raw && typeof raw === 'object' ? raw : {}) as { captions?: Partial<Captions>; page?: unknown; theme?: unknown; quality?: unknown };
+  const r = (raw && typeof raw === 'object' ? raw : {}) as { captions?: Partial<Captions>; page?: unknown; theme?: unknown; quality?: unknown; ownPlayer?: unknown };
   const c = r.captions ?? {};
   const size = Number(c.size);
   const captions: Captions = {
@@ -44,7 +44,7 @@ export function normalizeLook(raw: unknown): Look {
     edge: c.edge === 'shadow' || c.edge === 'outline' || c.edge === 'none' ? c.edge : DEFAULT_CAPTIONS.edge,
     font: CAPTION_FONTS.some(([v]) => v === c.font) ? c.font! : 'default',
   };
-  return { captions, page: r.page === 'off' ? 'off' : 'app', theme: normalizeTokens(r.theme), quality: QUALITIES.some(([v]) => v === r.quality) ? (r.quality as string) : 'auto' };
+  return { captions, page: r.page === 'off' ? 'off' : 'app', theme: normalizeTokens(r.theme), quality: QUALITIES.some(([v]) => v === r.quality) ? (r.quality as string) : 'auto', ownPlayer: r.ownPlayer === true };
 }
 
 export function normalizeTokens(raw: unknown): ThemeTokens | null {

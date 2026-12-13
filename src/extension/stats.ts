@@ -481,7 +481,8 @@ const swatches = (name: string, label: string, list: string[], cur: string) => `
 function youtubeLook(): string {
   const lk = state.look, c = lk.captions;
   const sample = `<div class="cap-stage"><span id="capSample" style="color:${c.color};background:${rgba(c.bg, c.bgOpacity / 100)};text-shadow:${captionShadow(c.edge)};font-family:${captionFamily(c.font)};font-size:${Math.round(16 * c.size / 100)}px">This is how captions look</span></div>`;
-  return `<h2>YouTube</h2><div class="card">${sw('lk-page', lk.page === 'app', 'Use this app’s look on YouTube', 'Recolours YouTube’s page, buttons and chips with the theme chosen under Appearance. Best effort: parts YouTube paints itself keep their colours.')}</div>
+  return `<h2>YouTube</h2><div class="card">${sw('lk-page', lk.page === 'app', 'Use this app’s look on YouTube', 'Recolours YouTube’s page, buttons and chips with the theme chosen under Appearance. Best effort: parts YouTube paints itself keep their colours.')}
+    ${sw('lk-player', lk.ownPlayer, 'TurboViewer’s player controls (preview)', 'On a video page, YouTube’s own controls are hidden and TurboViewer’s are drawn over the video in your theme: play, seek, ±10 s, mute, speed, quality, captions, full screen. YouTube still plays the video itself.')}</div>
   <h2>Video quality</h2><div class="card">${choices('quality', 'Quality', QUALITIES, lk.quality)}<p class="muted">Asks YouTube’s player for this quality when a video starts (mobile YouTube hides its own quality menu). If a video does not offer it, the next lower one is used. Auto lets YouTube decide.</p></div>
   <h2>Captions</h2><div class="card">${sample}
     <div class="form" role="group" aria-label="Caption size"><span class="muted lbl">Size</span><button type="button" class="btn" data-capstep="-1" aria-label="Smaller captions"${c.size <= CAPTION_SIZES.min ? ' disabled' : ''}>−</button><b id="lk-size-v" aria-live="polite">${c.size}%</b><button type="button" class="btn" data-capstep="1" aria-label="Bigger captions"${c.size >= CAPTION_SIZES.max ? ' disabled' : ''}>+</button></div>
@@ -934,6 +935,7 @@ async function toggled(id: string, on: boolean): Promise<void> {
   else if (id.startsWith('flag-')) { const k = id.slice(5); if (k in state.appFlags) { state.appFlags[k] = on; await setMeta(k, on); appNative()?.setFlag?.(k, on); } }
   else if (id === 'pipOn') appNative()?.setPipAuto?.(on);
   else if (id === 'adsOn') appNative()?.setAdsBlocked?.(on);
+  else if (id === 'lk-player') { state.look.ownPlayer = on; await saveLook(); }
   else if (id === 'lk-page') { state.look.page = on ? 'app' : 'off'; await saveLook(); }
 }
 

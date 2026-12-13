@@ -1,3 +1,4 @@
+import { applyPlayerSkin } from './player-skin.ts';
 import { lookCss, normalizeLook, pickQuality, scaledCaptionPx, type Look } from '../core/look.ts';
 
 /**
@@ -60,6 +61,7 @@ export function applyLook(raw: unknown, doc: Document = document): void {
   if (st) st.textContent = lookCss(current);
   scaleAll(doc);
   applyQuality(doc);
+  applyPlayerSkin(current, doc);
   if (!qualityHooked && doc.addEventListener) { qualityHooked = true; for (const ev of ['playing', 'loadeddata']) doc.addEventListener(ev, () => { applyQuality(doc); setTimeout(() => applyQuality(doc), 1500); }, true); }
   if (!observer && typeof MutationObserver !== 'undefined' && doc.documentElement) {
     let queued = false;
