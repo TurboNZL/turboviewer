@@ -80,7 +80,7 @@ describe('feed parser', () => {
     expect([text('a'), text({ simpleText: 'b' }), text({ runs: [{ text: 'c' }, { text: 'd' }] }), text({ content: 'e' }), text(5)]).toEqual(['a', 'b', 'cd', 'e', '']);
   });
   it('maps pages and card paths', () => {
-    expect(['/', '/feed/subscriptions', '/results', '/@x', '/channel/UCx', '/watch', '/feed/history'].map(feedPageOf)).toEqual(['home', 'subscriptions', 'search', 'channel', 'channel', null, null]);
+    expect(['/', '/feed/subscriptions', '/results', '/@x', '/channel/UCx', '/watch', '/feed/history'].map(feedPageOf)).toEqual(['home', 'subscriptions', 'search', 'channel', 'channel', 'watch', null]);
     expect([cardPath({ id: 'x', kind: 'video' }), cardPath({ id: 'x', kind: 'short' }), cardPath({ id: 'x', kind: 'live' }), cardPath({ id: 'x', kind: 'playlist' })]).toEqual(['/watch?v=x', '/shorts/x', '/watch?v=x', '/playlist?list=x']);
   });
   it('tells the page from the response when it can', () => {

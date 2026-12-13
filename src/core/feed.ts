@@ -203,12 +203,13 @@ export function parseFeed(json: unknown, maxNodes = 200_000): FeedParse {
 }
 
 /** The pages whose data is a feed of cards. */
-export type FeedPage = 'home' | 'subscriptions' | 'search' | 'channel';
-export const FEED_PAGES: readonly FeedPage[] = ['home', 'subscriptions', 'search', 'channel'];
+export type FeedPage = 'home' | 'subscriptions' | 'search' | 'channel' | 'watch';
+export const FEED_PAGES: readonly FeedPage[] = ['home', 'subscriptions', 'search', 'channel', 'watch'];
 export function feedPageOf(path: string): FeedPage | null {
   if (path === '/' || path === '') return 'home';
   if (path.startsWith('/feed/subscriptions')) return 'subscriptions';
   if (path.startsWith('/results')) return 'search';
+  if (path.startsWith('/watch')) return 'watch'; // the videos YouTube suggests beside the one playing (round 15: our own watch screen)
   if (path.startsWith('/@') || path.startsWith('/channel/') || path.startsWith('/c/') || path.startsWith('/user/')) return 'channel';
   return null;
 }

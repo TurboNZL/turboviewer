@@ -7,29 +7,48 @@
 <link rel="stylesheet" href="watch-ui.css">
 </head>
 <body>
-<main id="stage" class="tw-stage" aria-label="Video player">
-  <div class="tw-shade" aria-hidden="true"></div>
-  <div id="badge" class="tw-badge" aria-hidden="true"></div>
-  <section id="ctl" class="tw-ctl">
-    <div class="tw-row">
-      <span id="cur" class="tw-time">0:00</span>
-      <div id="seek" class="tw-seek" role="slider" aria-label="Position" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0"><div class="tw-track"><div id="fill" class="tw-fill"></div><div id="knob" class="tw-knob"></div></div></div>
-      <span id="dur" class="tw-time">0:00</span>
-    </div>
-    <div class="tw-row tw-btns">
-      <button id="pp" class="tw-b" type="button" aria-label="Play or pause"></button>
-      <button id="back" class="tw-b" type="button" aria-label="Back 10 seconds"></button>
-      <button id="fwd" class="tw-b" type="button" aria-label="Forward 10 seconds"></button>
-      <button id="mute" class="tw-b" type="button" aria-label="Sound"></button>
-      <span class="tw-grow"></span>
-      <button id="rate" class="tw-b tw-txt" type="button" aria-label="Speed"></button>
-      <button id="qual" class="tw-b tw-txt" type="button" aria-label="Quality"></button>
-      <button id="cc" class="tw-b" type="button" aria-label="Captions"></button>
-      <button id="full" class="tw-b" type="button" aria-label="Full screen"></button>
-    </div>
-  </section>
-  <section id="mini" class="tw-mini" hidden><button id="mpp" class="tw-b" type="button" aria-label="Play or pause"></button><button id="mx" class="tw-b" type="button" aria-label="Close"></button></section>
+<main id="stage" class="tw-stage" aria-label="Video">
+  <div id="top" class="tw-top" aria-hidden="true"></div>
+  <div id="vid" class="tw-video" aria-label="Video player">
+    <div class="tw-shade" aria-hidden="true"></div>
+    <div id="badge" class="tw-badge" aria-hidden="true"></div>
+    <section id="ctl" class="tw-ctl">
+      <div class="tw-row">
+        <span id="cur" class="tw-time">0:00</span>
+        <div id="seek" class="tw-seek" role="slider" aria-label="Position" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0"><div class="tw-track"><div id="fill" class="tw-fill"></div><div id="knob" class="tw-knob"></div></div></div>
+        <span id="dur" class="tw-time">0:00</span>
+      </div>
+      <div class="tw-row tw-btns">
+        <button id="pp" class="tw-b" type="button" aria-label="Play or pause"></button>
+        <button id="back" class="tw-b" type="button" aria-label="Back 10 seconds"></button>
+        <button id="fwd" class="tw-b" type="button" aria-label="Forward 10 seconds"></button>
+        <button id="mute" class="tw-b" type="button" aria-label="Sound"></button>
+        <span class="tw-grow"></span>
+        <button id="rate" class="tw-b tw-txt" type="button" aria-label="Speed"></button>
+        <button id="qual" class="tw-b tw-txt" type="button" aria-label="Quality"></button>
+        <button id="cc" class="tw-b" type="button" aria-label="Captions"></button>
+        <button id="full" class="tw-b" type="button" aria-label="Full screen"></button>
+      </div>
+    </section>
+    <section id="mini" class="tw-mini" hidden><button id="mpp" class="tw-b" type="button" aria-label="Play or pause"></button><button id="mx" class="tw-b" type="button" aria-label="Close"></button></section>
+  </div>
+  <div id="scroll" class="tw-scroll">
+    <section class="tw-info">
+      <h1 id="title" class="tw-title"></h1>
+      <p id="meta" class="tw-meta"></p>
+    </section>
+    <section class="tw-chan"><button id="channel" class="tw-channel" type="button"><img id="avatar" alt="" hidden><span id="channelName"></span></button></section>
+    <nav id="acts" class="tw-acts" aria-label="Actions"></nav>
+    <section id="descBox" class="tw-desc" hidden><p id="desc" class="tw-desc-t"></p><button id="descMore" class="tw-link" type="button">Show more</button></section>
+    <h2 class="tw-h">Up next</h2>
+    <section id="related" class="tw-rel" aria-label="Up next"></section>
+  </div>
 </main>
+<div id="sheetScrim" class="tw-sheet-scrim" hidden></div>
+<section id="sheet" class="tw-sheet bt-shell" aria-label="Comments" hidden>
+  <header id="sheetHead" class="tw-sheet-head"><span class="tw-grip" aria-hidden="true"></span><h2 id="sheetTitle">Comments</h2><button id="sheetClose" class="tw-icon-btn" type="button" aria-label="Close comments"></button></header>
+  <div id="list" class="tw-list"></div>
+</section>
 <script src="watch-ui.js"></script>
 </body>
 </html>

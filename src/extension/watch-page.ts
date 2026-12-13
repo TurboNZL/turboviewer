@@ -7,10 +7,12 @@
 import type { Look } from '../core/look.ts';
 import { pickQuality } from '../core/look.ts';
 import { activeVideo } from './active-video.ts';
+import { findCommentsToken, parseComments, safePicture } from '../core/comments.ts';
 
 type Api = HTMLElement & { getAvailableQualityLevels?: () => string[]; getPlaybackQuality?: () => string; setPlaybackQualityRange?: (a: string, b?: string) => void; setPlaybackQuality?: (q: string) => void; toggleSubtitles?: () => void; isSubtitlesOn?: () => boolean };
-type W = Window & { TVBridge?: { watch?: (j: string) => void; event?: (j: string) => void }; __tvWatchCmd?: (j: string) => void };
+type W = Window & { TVBridge?: { watch?: (j: string) => void; watchInfo?: (j: string) => void; watchComments?: (j: string) => void; event?: (j: string) => void }; __tvWatchCmd?: (j: string) => void; ytcfg?: { get?: (k: string) => unknown; data_?: Record<string, unknown> } };
 
+let infoLast = '';
 let timer = 0, last = '', curLook: Look | null = null, wasOn = false;
 const onWatch = (doc: Document) => /^\/watch/.test(doc.defaultView?.location.pathname ?? '');
 const playerOf = (doc: Document) => doc.querySelector('#movie_player, .html5-video-player') as Api | null;
@@ -28,7 +30,64 @@ export function watchState(doc: Document): Record<string, unknown> {
   };
 }
 
-export function runWatchCommand(doc: Document, c: { a?: string; t?: number; d?: number; r?: number; q?: string }): void {
+
+const meta = (doc: Document, id: string): { title?: string; channel?: string; channelId?: string; views?: string; likes?: string; desc?: string; date?: string } => {
+  try { return (JSON.parse(doc.documentElement.getAttribute('data-tv-videos') || '{}') as Record<string, never>)[id] ?? {}; } catch { return {}; }
+};
+const likeButton = (doc: Document) => doc.querySelector<HTMLElement>('like-button-view-model button, ytm-like-button-renderer button, segmented-like-dislike-button-view-model button[aria-pressed], button[aria-label*="like this video" i]');
+const dislikeButton = (doc: Document) => doc.querySelector<HTMLElement>('dislike-button-view-model button, ytm-dislike-button-renderer button, button[aria-label*="dislike this video" i]');
+const countText = (el: Element | null | undefined): string => { const t = (el?.textContent || '').trim(); return t.length <= 12 && /\d/.test(t) ? t : ''; };
+
+/** What the screen shows around the video (title, channel, counts, description); text and counts only, sent when something changes. */
+export function watchInfo(doc: Document): Record<string, unknown> {
+  const id = idOf(doc), m = meta(doc, id), lb = likeButton(doc), db = dislikeButton(doc);
+  let pics: Record<string, string> = {};
+  try { pics = JSON.parse(doc.documentElement.getAttribute('data-tv-avatars') || '{}') as Record<string, string>; } catch { /* none */ }
+  return {
+    id, title: m.title || '', channel: m.channel || '', channelId: m.channelId || '', avatar: safePicture(pics[m.channelId || ''] || ''), views: m.views || '', likes: countText(lb) || m.likes || '',
+    date: m.date || '', desc: m.desc || '', liked: lb?.getAttribute('aria-pressed') === 'true', disliked: db?.getAttribute('aria-pressed') === 'true', canLike: !!lb,
+  };
+}
+
+/** Comments from YouTube's own data endpoint, as the Shorts screen does (same call the page makes). */
+function commentsFor(w: W, doc: Document) {
+  const cfg = (k: string): unknown => { try { return w.ytcfg?.get ? w.ytcfg.get(k) : w.ytcfg?.data_?.[k]; } catch { return undefined; } };
+  const innertube = async (body: Record<string, unknown>): Promise<unknown> => {
+    const keyParam = typeof cfg('INNERTUBE_API_KEY') === 'string' ? '&key=' + encodeURIComponent(cfg('INNERTUBE_API_KEY') as string) : '';
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    const name = cfg('INNERTUBE_CONTEXT_CLIENT_NAME'), ver = cfg('INNERTUBE_CONTEXT_CLIENT_VERSION');
+    if (name !== undefined) headers['X-Youtube-Client-Name'] = String(name);
+    if (typeof ver === 'string') headers['X-Youtube-Client-Version'] = ver;
+    const r = await w.fetch('/youtubei/v1/next?prettyPrint=false' + keyParam, { method: 'POST', credentials: 'same-origin', headers, body: JSON.stringify({ context: cfg('INNERTUBE_CONTEXT'), ...body }) });
+    if (!r.ok) throw new Error('http ' + r.status);
+    return JSON.parse(await r.text());
+  };
+  const send = (o: unknown) => { try { w.TVBridge?.watchComments?.(JSON.stringify(o)); } catch { /* ignore */ } };
+  const ev = (o: Record<string, string | number | boolean>) => { try { w.TVBridge?.event?.(JSON.stringify(o)); } catch { /* ignore */ } };
+  return async (token: string) => {
+    const id = idOf(doc), started = Date.now();
+    try {
+      if (!cfg('INNERTUBE_CONTEXT')) throw new Error('no context');
+      let t = token;
+      if (!t) { t = findCommentsToken(await innertube({ videoId: id })); if (!t) { send({ id, items: [], next: '', count: '', state: 'off' }); ev({ e: 'watch-comments', ok: 'no-token' }); return; } }
+      const page = parseComments(await innertube({ continuation: t }));
+      send({ id, ...page, more: !!token, state: 'ok' });
+      ev({ e: 'watch-comments', ok: 'yes', n: page.items.length, ms: Date.now() - started });
+    } catch (err) {
+      send({ id, items: [], next: '', count: '', more: !!token, state: 'failed' });
+      ev({ e: 'watch-comments', ok: 'no', why: String((err as Error)?.message || 'error').slice(0, 40) });
+    }
+  };
+}
+
+export function runWatchCommand(doc: Document, c: { a?: string; t?: number; d?: number; r?: number; q?: string; token?: string; path?: string }, comments?: (token: string) => Promise<void>): void {
+  const w = doc.defaultView as W;
+  // commands that do not need the video
+  if (c.a === 'like') { likeButton(doc)?.click(); setTimeout(() => { infoLast = ''; }, 400); return; }
+  if (c.a === 'dislike') { dislikeButton(doc)?.click(); setTimeout(() => { infoLast = ''; }, 400); return; }
+  if (c.a === 'comments') { void comments?.(typeof c.token === 'string' ? c.token : ''); return; }
+  if (c.a === 'channel') { const m = meta(doc, idOf(doc)); if (m.channelId && /^UC[\w-]{20,24}$/.test(m.channelId)) w.location.assign('/channel/' + m.channelId); return; }
+  if (c.a === 'open') { const p = c.path; if (typeof p === 'string' && /^\/(watch\?v=[\w-]{6,20}|shorts\/[\w-]{6,20})$/.test(p)) { const g = (w as unknown as { __tvGo?: (p: string) => void }).__tvGo; g ? g(p) : w.location.assign(p); } return; }
   const v = activeVideo(doc), a = playerOf(doc); if (!v) return;
   const num = (x: unknown, lo: number, hi: number) => (typeof x === 'number' && Number.isFinite(x) ? Math.max(lo, Math.min(hi, x)) : NaN);
   switch (c.a) {
@@ -57,14 +116,17 @@ function pass(doc: Document): void {
   if (!want) { if (wasOn) { wasOn = false; last = ''; try { w.TVBridge?.watch?.('{"on":false}'); } catch { /* the app is gone */ } } return; }
   const j = JSON.stringify(watchState(doc));
   if (j !== last) { last = j; wasOn = true; try { w.TVBridge?.watch?.(j); } catch { /* the app is gone */ } }
+  const info = JSON.stringify(watchInfo(doc));
+  if (info !== infoLast && idOf(doc)) { infoLast = info; try { w.TVBridge?.watchInfo?.(info); } catch { /* the app is gone */ } }
 }
 
 /** Start or stop reporting for this page according to the look (cheap and idempotent). */
 export function applyWatchPage(look: Look, doc: Document = document): void {
   curLook = look;
   const w = doc.defaultView as W | null; if (!w) return;
-  w.__tvWatchCmd = (json) => { try { runWatchCommand(doc, JSON.parse(json) as never); } catch { /* ignore a bad command */ } };
-  last = '';
+  const comments = commentsFor(w, doc);
+  w.__tvWatchCmd = (json) => { try { runWatchCommand(doc, JSON.parse(json) as never, comments); } catch { /* ignore a bad command */ } };
+  last = ''; infoLast = '';
   pass(doc);
   if (look.ownPlayer && !timer) timer = setInterval(() => pass(doc), 250) as unknown as number;
   if (!look.ownPlayer && timer) { clearInterval(timer); timer = 0; }

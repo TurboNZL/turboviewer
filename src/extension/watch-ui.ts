@@ -6,7 +6,7 @@
  */
 import { start } from 'turbothemes';
 
-interface Native { cmd?: (json: string) => void; ready?: () => void; appearance?: () => string }
+interface Native { cmd?: (json: string) => void; ready?: () => void; appearance?: () => string; share?: (id: string) => void }
 const native = () => (globalThis as unknown as { TVWatch?: Native }).TVWatch;
 const cmd = (o: Record<string, unknown>) => { try { native()?.cmd?.(JSON.stringify(o)); } catch { /* the app is gone */ } };
 const KEY = 'turboviewer.appearance';
@@ -14,6 +14,8 @@ const themes = start({ persist: true, picker: false, appearance: { theme: 'syste
 
 export interface WatchState { on: boolean; id: string; t: number; d: number; paused: boolean; muted: boolean; rate: number; q: string; qs: string[]; cc: boolean; live: boolean; ended: boolean }
 import { QUALITY_NAMES, nextQuality, nextRate, clock } from '../core/watch.ts';
+import { cardPath, type FeedCard } from '../core/feed.ts';
+import { safePicture } from '../core/comments.ts';
 
 const svg = (d: string, s = 24) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const I = {
@@ -26,8 +28,8 @@ const I = {
   full: '<path d="M4 9V4h5"/><path d="M20 9V4h-5"/><path d="M4 15v5h5"/><path d="M20 15v5h-5"/>', x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
 };
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const stage = $('stage'), ctl = $('ctl'), seek = $('seek'), fill = $('fill'), knob = $('knob'), badge = $('badge');
-$('back').innerHTML = svg(I.back); $('fwd').innerHTML = svg(I.fwd); $('cc').innerHTML = svg(I.cc); $('full').innerHTML = svg(I.full); $('mx').innerHTML = svg(I.x);
+const stage = $('stage'), vid = $('vid'), ctl = $('ctl'), seek = $('seek'), fill = $('fill'), knob = $('knob'), badge = $('badge');
+$('back').innerHTML = svg(I.back); $('fwd').innerHTML = svg(I.fwd); $('cc').innerHTML = svg(I.cc); $('full').innerHTML = svg(I.full); $('mx').innerHTML = svg(I.x); $('sheetClose').innerHTML = svg(I.x, 22);
 
 let st: WatchState = { on: false, id: '', t: 0, d: 0, paused: true, muted: false, rate: 1, q: 'auto', qs: [], cc: false, live: false, ended: false };
 let mode: 'full' | 'mini' = 'full', scrubbing = false, hideAt = 0, hidden = false;
@@ -49,18 +51,29 @@ function render(): void {
   if (st.paused) hideAt = Date.now() + 3200;
 }
 function setMode(m: 'full' | 'mini'): void {
-  mode = m; stage.classList.toggle('tw-mini-mode', m === 'mini'); $('mini').hidden = m !== 'mini'; ctl.hidden = m === 'mini';
+  mode = m; stage.classList.toggle('tw-mini-mode', m === 'mini'); document.documentElement.classList.toggle('tw-mini-doc', m === 'mini'); $('mini').hidden = m !== 'mini'; ctl.hidden = m === 'mini';
   if (m === 'full') wake();
 }
 const w = window as unknown as { __tvWatchState?: (j: string) => void; __tvWatchMode?: (m: string) => void; __tvTheme?: () => void };
-w.__tvWatchState = (json) => { try { st = JSON.parse(json) as WatchState; } catch { return; } render(); };
+w.__tvWatchState = (json) => {
+  let n: WatchState & { top?: number; h?: number };
+  try { n = JSON.parse(json) as WatchState & { top?: number; h?: number }; } catch { return; }
+  st = n; place(n.top, n.h); render();
+};
+/** The video region sits exactly where YouTube's page has the video (its position and height in CSS px; the strip under the top bar), our page below it. */
+function place(top?: number, h?: number): void {
+  const t = Math.max(0, Math.min(400, Math.round(top ?? 0))), hh = h && h > 40 ? Math.round(h) : Math.round(innerWidth * 9 / 16);
+  const root = document.documentElement.style;
+  if (root.getPropertyValue('--vt') !== t + 'px') root.setProperty('--vt', t + 'px');
+  if (root.getPropertyValue('--vh') !== hh + 'px') root.setProperty('--vh', hh + 'px');
+}
 w.__tvWatchMode = (m) => setMode(m === 'mini' ? 'mini' : 'full');
 
 // ---- gestures on the video: tap shows or hides the controls, double tap on a side skips 10 s, swipe down shrinks to the corner player ----
 let down: { x: number; y: number; t: number; id: number } | null = null, lastTap = 0, lastSide = 0;
 const flash = (icon: string) => { badge.innerHTML = svg(icon, 30); badge.classList.add('tw-show'); setTimeout(() => badge.classList.remove('tw-show'), 380); };
-stage.addEventListener('pointerdown', (e) => { if ((e.target as HTMLElement).closest('button, #seek')) return; down = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId }; });
-stage.addEventListener('pointerup', (e) => {
+vid.addEventListener('pointerdown', (e) => { if ((e.target as HTMLElement).closest('button, #seek')) return; down = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId }; });
+vid.addEventListener('pointerup', (e) => {
   if (!down || e.pointerId !== down.id) return;
   const dx = e.clientX - down.x, dy = e.clientY - down.y, ms = performance.now() - down.t; down = null;
   if (mode === 'mini') { if (Math.abs(dx) < 20 && Math.abs(dy) < 20 && !(e.target as HTMLElement).closest('button')) cmd({ a: 'expand' }); return; }
@@ -71,7 +84,7 @@ stage.addEventListener('pointerup', (e) => {
   lastTap = now; lastSide = side;
   hidden ? wake() : setHidden(true);
 });
-stage.addEventListener('pointercancel', () => { down = null; });
+vid.addEventListener('pointercancel', () => { down = null; });
 
 // ---- buttons ----
 const press = (id: string, f: () => void) => $(id).addEventListener('click', () => { wake(); f(); });
@@ -88,6 +101,107 @@ seek.addEventListener('pointermove', (e) => { if (!scrubbing) return; const p = 
 const endScrub = (e: PointerEvent) => { if (!scrubbing) return; scrubbing = false; const p = Math.max(0, Math.min(1, posAt(e.clientX))); st.t = p * st.d; cmd({ a: 'seek', t: Math.round(st.t * 10) / 10 }); };
 seek.addEventListener('pointerup', endScrub); seek.addEventListener('pointercancel', endScrub);
 setInterval(render, 500); // the controls hide by themselves
+
+
+// ---- the page around the video: title, channel, actions, description, comments, up next ----
+const I2 = {
+  up: '<path d="M7 10v12"/><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z"/>',
+  down: '<path d="M17 14V2"/><path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z"/>',
+  chat: '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>', share: '<path d="m15 14 5-5-5-5"/><path d="M4 20v-7a4 4 0 0 1 4-4h12"/>',
+};
+export interface Info { id: string; title: string; channel: string; channelId: string; avatar: string; views: string; likes: string; date: string; desc: string; liked: boolean; disliked: boolean; canLike: boolean }
+export interface CommentsMsg { id: string; items: { author: string; text: string; likes: string; when: string; avatar: string; replies: string }[]; next: string; count: string; more: boolean; state: 'ok' | 'failed' | 'off' }
+const esc = (x: string) => x.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+const compact = (n: string): string => {
+  if (!/^\d+$/.test(n)) return n;
+  const v = Number(n), f = (x: number, u: string) => (x >= 100 ? Math.round(x) : Math.round(x * 10) / 10) + u;
+  return v >= 1e9 ? f(v / 1e9, 'B') : v >= 1e6 ? f(v / 1e6, 'M') : v >= 1e3 ? f(v / 1e3, 'K') : String(v);
+};
+let info: Info = { id: '', title: '', channel: '', channelId: '', avatar: '', views: '', likes: '', date: '', desc: '', liked: false, disliked: false, canLike: false };
+let flags = { thumbs: true, pics: true };
+const acts = $('acts');
+acts.innerHTML = [['like', I2.up, 'Like'], ['dislike', I2.down, 'Dislike'], ['comments', I2.chat, 'Comments'], ['share', I2.share, 'Share']]
+  .map(([a, icon, label]) => `<button class="tw-act" type="button" data-act="${a}" aria-label="${label}">${svg(icon!, 20)}<span data-count="${a}">${a === 'comments' ? label : ''}</span></button>`).join('');
+const setText = (id: string, t: string) => { const e = $(id); if (e.textContent !== t) e.textContent = t; };
+let descOpen = false;
+function renderInfo(): void {
+  setText('title', info.title);
+  setText('meta', [info.views ? compact(info.views) + ' views' : '', info.date].filter(Boolean).join(' · '));
+  setText('channelName', info.channel);
+  const img = $<HTMLImageElement>('avatar'), pic = flags.pics ? safePicture(info.avatar) : '';
+  if (pic && img.getAttribute('src') !== pic) img.src = pic;
+  img.hidden = !pic; $('channel').hidden = !info.channel;
+  const b = (a: string) => acts.querySelector<HTMLButtonElement>(`[data-act="${a}"]`)!;
+  b('like').setAttribute('aria-pressed', String(info.liked)); b('dislike').setAttribute('aria-pressed', String(info.disliked));
+  b('like').disabled = b('dislike').disabled = !info.canLike;
+  const lc = acts.querySelector('[data-count="like"]')!; const t = compact(info.likes) || 'Like'; if (lc.textContent !== t) lc.textContent = t;
+  const box = $('descBox'); box.hidden = !info.desc;
+  setText('desc', info.desc); box.classList.toggle('tw-open', descOpen);
+  $('descMore').textContent = descOpen ? 'Show less' : 'Show more';
+}
+w2().__tvWatchInfo = (json) => { let n: Info; try { n = JSON.parse(json) as Info; } catch { return; } if (n.id !== info.id) { descOpen = false; if (!sheet.hidden) closeSheet(); shownFor = ''; $('scroll').scrollTop = 0; } info = n; renderInfo(); renderRelated(); };
+function w2() { return window as unknown as { __tvWatchInfo?: (j: string) => void; __tvWatchRelated?: (j: string) => void; __tvWatchComments?: (j: string) => void; __tvWatchFlags?: (j: string) => void }; }
+w2().__tvWatchFlags = (json) => { try { const f = JSON.parse(json) as { thumbs?: boolean; pics?: boolean }; flags = { thumbs: f.thumbs !== false, pics: f.pics !== false }; renderInfo(); renderRelated(); } catch { /* keep */ } };
+$('descMore').addEventListener('click', () => { descOpen = !descOpen; renderInfo(); });
+acts.addEventListener('click', (e) => {
+  const bt = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-act]'); if (!bt || bt.disabled) return;
+  const a = bt.dataset.act!;
+  if (a === 'comments') openSheet(); else if (a === 'share') { if (info.id) native()?.share?.(info.id); } else cmd({ a });
+});
+$('channel').addEventListener('click', () => cmd({ a: 'channel' }));
+
+// up next: the videos YouTube suggests, as our own cards
+let related: FeedCard[] = [];
+const rel = $('related');
+const thumbOf = (c: FeedCard) => c.thumb || (c.kind === 'short' ? `https://i.ytimg.com/vi/${encodeURIComponent(c.id)}/oardefault.jpg` : `https://i.ytimg.com/vi/${encodeURIComponent(c.id)}/mqdefault.jpg`);
+function renderRelated(): void {
+  const list = related.filter((c) => c.id !== info.id).slice(0, 60);
+  rel.innerHTML = list.map((c) => {
+    const sub = [c.channel, c.views ? compact(c.views) + ' views' : '', c.age].filter(Boolean).map(esc).join(' · ');
+    const pic = flags.thumbs && /^https:\/\/i\d?\.ytimg\.com\//.test(thumbOf(c)) ? `<img src="${esc(thumbOf(c))}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '';
+    const len = c.kind === 'live' ? 'live' : c.length;
+    return `<button class="tw-card${c.kind === 'short' ? ' tw-short' : ''}" type="button" data-path="${esc(cardPath(c))}"><span class="tw-thumb">${pic}${len ? `<span class="tw-len">${esc(len)}</span>` : ''}</span><span class="tw-ct"><b>${esc(c.title || 'Untitled')}</b><span>${sub}</span></span></button>`;
+  }).join('');
+  $('scroll').classList.toggle('tw-norel', !list.length);
+}
+w2().__tvWatchRelated = (json) => { try { related = (JSON.parse(json) as { cards?: FeedCard[] }).cards ?? []; } catch { return; } renderRelated(); };
+rel.addEventListener('click', (e) => { const c = (e.target as HTMLElement).closest<HTMLElement>('[data-path]'); if (c?.dataset.path) cmd({ a: 'open', path: c.dataset.path }); });
+
+// comments: a sheet, loaded from YouTube's own data endpoint by the page
+const sheet = $('sheet'), sheetScrim = $('sheetScrim'), list = $('list');
+let nextTok = '', loading = false, shownFor = '';
+const io = typeof IntersectionObserver === 'function' ? new IntersectionObserver((es) => { if (es.some((x) => x.isIntersecting) && nextTok && !loading) moreComments(); }, { root: list, rootMargin: '300px' }) : null;
+function openSheet(): void {
+  sheet.hidden = false; sheetScrim.hidden = false; sheet.classList.remove('tw-closing');
+  if (shownFor === info.id && list.children.length) return;
+  shownFor = info.id; nextTok = ''; loading = true;
+  $('sheetTitle').textContent = 'Comments';
+  list.innerHTML = '<div class="tw-skel"></div><div class="tw-skel"></div><div class="tw-skel"></div>';
+  cmd({ a: 'comments' });
+}
+function moreComments(): void { loading = true; list.querySelector('.tw-more')?.remove(); list.insertAdjacentHTML('beforeend', '<div class="tw-skel tw-more"></div>'); cmd({ a: 'comments', token: nextTok }); }
+function closeSheet(): void { sheet.classList.add('tw-closing'); sheetScrim.hidden = true; setTimeout(() => { if (sheet.classList.contains('tw-closing')) sheet.hidden = true; }, 230); }
+sheetScrim.addEventListener('click', closeSheet); $('sheetClose').addEventListener('click', closeSheet);
+let headY = -1;
+$('sheetHead').addEventListener('pointerdown', (e) => { headY = e.clientY; });
+$('sheetHead').addEventListener('pointerup', (e) => { if (headY >= 0 && e.clientY - headY > 60) closeSheet(); headY = -1; });
+list.addEventListener('click', (e) => { if ((e.target as HTMLElement).closest('#retry')) { shownFor = ''; openSheet(); } });
+export function commentHtml(c: CommentsMsg['items'][number]): string {
+  const pic = safePicture(c.avatar);
+  return `<article class="tw-c">${pic ? `<img src="${esc(pic)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<span class="tw-c-ph"></span>'}<div class="tw-c-body"><div class="tw-c-meta"><b>${esc(c.author)}</b>${esc(c.when)}</div><div class="tw-c-text">${esc(c.text)}</div><div class="tw-c-foot">${c.likes ? `<span>${svg(I2.up, 14)}${esc(c.likes)}</span>` : ''}${c.replies ? `<span>${esc(c.replies)} replies</span>` : ''}</div></div></article>`;
+}
+w2().__tvWatchComments = (json) => {
+  let m: CommentsMsg; try { m = JSON.parse(json) as CommentsMsg; } catch { return; }
+  if (m.id !== shownFor) return;
+  loading = false; list.querySelectorAll('.tw-skel').forEach((x) => x.remove());
+  if (m.count) $('sheetTitle').textContent = 'Comments  ' + m.count.replace(/\s*comments?$/i, '');
+  if (m.state === 'failed' && !m.more) { list.innerHTML = '<div class="tw-note">Couldn\'t load the comments.<br><button id="retry" class="tw-btn" type="button">Try again</button></div>'; return; }
+  if (m.state === 'off' || (!m.items.length && !m.more)) { list.innerHTML = '<div class="tw-note">No comments here.</div>'; return; }
+  list.insertAdjacentHTML('beforeend', m.items.map(commentHtml).join(''));
+  nextTok = m.next; list.querySelector('.tw-sentinel')?.remove();
+  if (nextTok) { list.insertAdjacentHTML('beforeend', '<div class="tw-sentinel" style="height:1px"></div>'); const sn = list.querySelector('.tw-sentinel'); if (sn && io) io.observe(sn); }
+};
+place(); renderInfo(); renderRelated();
 
 // ---- the engine look, as the Shorts screen does it ----
 function stored(): { theme: string; ui: string } | null {

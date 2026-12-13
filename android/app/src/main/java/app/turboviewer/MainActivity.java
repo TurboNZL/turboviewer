@@ -588,8 +588,8 @@ public class MainActivity extends Activity {
                 lp = new FrameLayout.LayoutParams(hp.width, hp.height, Gravity.BOTTOM | Gravity.END);
                 lp.setMargins(0, 0, hp.rightMargin, hp.bottomMargin);
             } else {
-                lp = new FrameLayout.LayoutParams(-1, Math.max(1, Math.round(watchHeight * d)), Gravity.TOP);
-                lp.topMargin = Math.round(watchTop * d);
+                // the whole screen: the video region where YouTube's video is, our own page above and below it (watch-ui.ts)
+                lp = new FrameLayout.LayoutParams(-1, -1, Gravity.TOP);
             }
             FrameLayout.LayoutParams cur = (FrameLayout.LayoutParams) watchWeb.getLayoutParams();
             if (cur.width != lp.width || cur.height != lp.height || cur.topMargin != lp.topMargin || cur.rightMargin != lp.rightMargin || cur.bottomMargin != lp.bottomMargin || cur.gravity != lp.gravity) watchWeb.setLayoutParams(lp);
@@ -632,8 +632,25 @@ public class MainActivity extends Activity {
                 if (watchFailed) return;
                 watchReady = true;
                 watchWeb.evaluateJavascript("window.__tvTheme&&__tvTheme()", null);
+                watchWeb.evaluateJavascript("window.__tvWatchFlags&&__tvWatchFlags(" + JSONObject.quote("{\"thumbs\":" + !"false".equals(store.getMeta("thumbs").trim()) + ",\"pics\":" + !"false".equals(store.getMeta("channelPics").trim()) + "}") + ")", null);
+                String rel = feeds.get("watch");
+                if (rel != null) watchWeb.evaluateJavascript("window.__tvWatchRelated&&__tvWatchRelated(" + JSONObject.quote(rel) + ")", null);
                 updateWatchUi();
                 mark("watchUi");
+            });
+        }
+
+        /** Android's share sheet with the video's address (the id is checked; nothing else from the page goes in). */
+        @JavascriptInterface
+        public void share(String id) {
+            if (id == null || !id.matches("[\\w-]{6,20}")) return;
+            ui.post(() -> {
+                Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "https://www.youtube.com/watch?v=" + id);
+                try {
+                    startActivity(Intent.createChooser(send, null));
+                } catch (Exception e) {
+                    logNav("share-failed", "app:" + e.getClass().getSimpleName());
+                }
             });
         }
 
@@ -855,6 +872,23 @@ public class MainActivity extends Activity {
             if (json != null && json.length() < 600) addEvent(json);
         }
 
+        /** The title, channel, counts and description of the video on screen, and its comments, for the app's own video screen. */
+        @JavascriptInterface
+        public void watchInfo(String json) {
+            if (json == null || json.length() > 20_000) return;
+            ui.post(() -> {
+                if (watchReady) watchWeb.evaluateJavascript("window.__tvWatchInfo&&__tvWatchInfo(" + JSONObject.quote(json) + ")", null);
+            });
+        }
+
+        @JavascriptInterface
+        public void watchComments(String json) {
+            if (json == null || json.length() > 400_000) return;
+            ui.post(() -> {
+                if (watchReady) watchWeb.evaluateJavascript("window.__tvWatchComments&&__tvWatchComments(" + JSONObject.quote(json) + ")", null);
+            });
+        }
+
         /** The video's state from the page (watch-page.ts), for the app's own player screen. */
         @JavascriptInterface
         public void watch(String json) {
@@ -917,8 +951,11 @@ public class MainActivity extends Activity {
         /** A feed page's cards as our own list (feed-collect.ts): kept in memory for our Home, never stored or sent anywhere. */
         @JavascriptInterface
         public void feed(String page, String json) {
-            if (page == null || json == null || json.length() > 1_000_000 || !page.matches("home|subscriptions|search|channel")) return;
+            if (page == null || json == null || json.length() > 1_000_000 || !page.matches("home|subscriptions|search|channel|watch")) return;
             feeds.put(page, json);
+            if (page.equals("watch")) ui.post(() -> {
+                if (watchReady) watchWeb.evaluateJavascript("window.__tvWatchRelated&&__tvWatchRelated(" + JSONObject.quote(json) + ")", null);
+            });
             if (page.equals("home")) runOnUiThread(() -> {
                 endWarmHome();
                 if (showingStats && appScreen.equals("home")) stats.evaluateJavascript("window.__tvFeed&&window.__tvFeed()", null);

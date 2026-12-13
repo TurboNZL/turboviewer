@@ -27,10 +27,13 @@
       length: parseInt(d.lengthSeconds, 10) || 0, live: !!d.isLive,
       // for the app's own Shorts screen: the counts YouTube gives with the video (digits only)
       views: mf && /^\d+$/.test(String(mf.viewCount || '')) ? String(mf.viewCount) : (/^\d+$/.test(String(d.viewCount || '')) ? String(d.viewCount) : ''),
-      likes: mf && /^\d+$/.test(String(mf.likeCount || '')) ? String(mf.likeCount) : ''
+      likes: mf && /^\d+$/.test(String(mf.likeCount || '')) ? String(mf.likeCount) : '',
+      // for the app's own video screen: the description (cut) and the publishing day
+      desc: typeof d.shortDescription === 'string' ? d.shortDescription.slice(0, 3000) : '',
+      date: mf && /^\d{4}-\d{2}-\d{2}/.test(String(mf.publishDate || '')) ? String(mf.publishDate).slice(0, 10) : ''
     };
     var old = cache[id];
-    if (old && old.title === next.title && old.channel === next.channel && old.channelId === next.channelId && old.length === next.length && old.live === next.live && old.views === next.views && old.likes === next.likes) return;
+    if (old && old.title === next.title && old.channel === next.channel && old.channelId === next.channelId && old.length === next.length && old.live === next.live && old.views === next.views && old.likes === next.likes && old.desc === next.desc && old.date === next.date) return;
     if (!old) { order.push(id); if (order.length > 24) delete cache[order.shift()]; }
     cache[id] = next;
     dirty = true;
