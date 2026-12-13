@@ -45,15 +45,19 @@
       var css = 'html.tv-pip,html.tv-pip body{background:#000!important;overflow:hidden!important}html.tv-pip.tv-pip-fill #movie_player,html.tv-pip.tv-pip-fill .html5-video-player{position:fixed!important;left:0!important;top:0!important;width:100vw!important;height:calc(100vw*var(--tv-pip-ar,1.7778))!important;max-width:none!important;z-index:2147482000!important;background:#000!important;transform:none!important}html.tv-pip.tv-pip-fill video{left:0!important;top:0!important;width:100vw!important;height:calc(100vw*var(--tv-pip-ar,1.7778))!important;object-fit:contain!important;transform:none!important}html.tv-pip.tv-pip-fill .ytp-chrome-bottom,html.tv-pip.tv-pip-fill .ytp-chrome-top,html.tv-pip.tv-pip-fill .ytp-gradient-bottom,html.tv-pip.tv-pip-fill .ytp-gradient-top,html.tv-pip.tv-pip-fill .ytp-large-play-button,html.tv-pip.tv-pip-fill .player-controls-content,html.tv-pip.tv-pip-fill ytm-mobile-top-bar-renderer,html.tv-pip.tv-pip-fill header,html.tv-pip.tv-pip-fill #header-bar,html.tv-pip.tv-pip-fill tv-player-skin{opacity:0!important;pointer-events:none!important}';
       // the themed corner player (round 15, __tvMini) uses the same player layout as PiP, but keeps TurboViewer's own bar
       css = css.replace(/html\.tv-pip\.tv-pip-fill ([^,{]+)/g, function (all, sel) { return sel === 'tv-player-skin' ? all : all + ',html.tv-mini ' + sel; }) + 'html.tv-mini,html.tv-mini body{overflow:hidden!important;background:#000!important}';
+      // everything YouTube draws over its own video in the player (gradients, big play ring, pause overlay, spinner, unmute button...) goes; only the picture and the captions stay
+      css += 'html.tv-mini .html5-video-player>:not(.html5-video-container):not(.ytp-caption-window-container):not(video),html.tv-pip.tv-pip-fill .html5-video-player>:not(.html5-video-container):not(.ytp-caption-window-container):not(video){opacity:0!important;pointer-events:none!important}';
       st.textContent = css;
       (document.head || root).appendChild(st);
     }
   }
   // The corner player: the app shrinks this page into a small themed window (MainActivity.enterMini); the page shows only the video strip, with its own mini controls.
+  setInterval(function () { var r = document.documentElement; if (r && window.__tvMiniOn && !r.classList.contains('tv-mini')) { r.classList.add('tv-mini'); } }, 400);
   window.__tvMini = function (on) {
     ensurePipCss();
     var root = document.documentElement;
     if (on) { root.style.setProperty('--tv-pip-ar', '0.5625'); try { window.scrollTo(0, 0); } catch (e) { /* ignore */ } } // the corner window shows the top strip, never a scrolled page
+    window.__tvMiniOn = !!on;
     root.classList.toggle('tv-mini', !!on);
     try { window.dispatchEvent(new Event('resize')); } catch (e) { /* ignore */ }
   };

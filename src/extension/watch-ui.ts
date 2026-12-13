@@ -28,7 +28,7 @@ const I = {
   full: '<path d="M4 9V4h5"/><path d="M20 9V4h-5"/><path d="M4 15v5h5"/><path d="M20 15v5h-5"/>', x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
 };
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const stage = $('stage'), vid = $('vid'), ctl = $('ctl'), seek = $('seek'), fill = $('fill'), knob = $('knob'), badge = $('badge');
+const stage = $('stage'), vid = $('vid'), ctl = $('ctl'), seek = $<HTMLInputElement>('seek'), badge = $('badge');
 $('back').innerHTML = svg(I.back); $('fwd').innerHTML = svg(I.fwd); $('cc').innerHTML = svg(I.cc); $('full').innerHTML = svg(I.full); $('mx').innerHTML = svg(I.x); $('sheetClose').innerHTML = svg(I.x, 22);
 
 let st: WatchState = { on: false, id: '', t: 0, d: 0, paused: true, muted: false, rate: 1, q: 'auto', qs: [], cc: false, live: false, ended: false };
@@ -36,7 +36,7 @@ let mode: 'full' | 'mini' = 'full', scrubbing = false, hideAt = 0, hidden = fals
 
 function drawPos(p: number): void {
   const x = Math.max(0, Math.min(1, p)) * 100;
-  fill.style.width = x + '%'; knob.style.left = x + '%'; seek.setAttribute('aria-valuenow', String(Math.round(x)));
+  seek.value = String(Math.round(x * 10)); seek.style.setProperty('--p', x + '%');
 }
 function setHidden(h: boolean): void { hidden = h; stage.classList.toggle('tw-idle', h); }
 const wake = () => { setHidden(false); hideAt = Date.now() + 3200; };
@@ -59,6 +59,7 @@ w.__tvWatchState = (json) => {
   let n: WatchState & { top?: number; h?: number };
   try { n = JSON.parse(json) as WatchState & { top?: number; h?: number }; } catch { return; }
   if (loadingFor && n.id === loadingFor) endLoading();
+  stage.classList.toggle('tw-nostate', !n.on); // no video yet (or a moment without one): cover YouTube's page instead of letting it show
   st = n; place(n.top, n.h); render();
 };
 // A video is being opened (from Home, or an up-next card): cover YouTube's own page, which shows through until the video's data arrives (owner: "youtube's page shines through").
@@ -66,7 +67,7 @@ let loadingFor = '', loadTimer = 0;
 function endLoading(): void { loadingFor = ''; stage.classList.remove('tw-loading'); clearTimeout(loadTimer); }
 function startLoading(id: string): void {
   loadingFor = id || 'x'; stage.classList.add('tw-loading'); clearTimeout(loadTimer); loadTimer = window.setTimeout(endLoading, 9000);
-  info = { id: '', title: '', channel: '', channelId: '', avatar: '', views: '', likes: '', date: '', desc: '', liked: false, disliked: false, canLike: false }; descOpen = false; renderInfo(); $('scroll').scrollTop = 0;
+  info = { id: '', title: '', channel: '', channelId: '', avatar: '', views: '', likes: '', date: '', desc: '', liked: false, disliked: false, canLike: false }; renderInfo(); $("scroll").scrollTop = 0;
 }
 w.__tvWatchLoading = (id) => startLoading(id);
 /** The video region sits exactly where YouTube's page has the video (its position and height in CSS px; the strip under the top bar), our page below it. */
@@ -87,6 +88,7 @@ vid.addEventListener('pointerup', (e) => {
   const dx = e.clientX - down.x, dy = e.clientY - down.y, ms = performance.now() - down.t; down = null;
   if (mode === 'mini') { if (Math.abs(dx) < 20 && Math.abs(dy) < 20 && !(e.target as HTMLElement).closest('button')) cmd({ a: 'expand' }); return; }
   if (dy > 60 && Math.abs(dx) < dy * 0.7 && ms < 900) { cmd({ a: 'mini' }); return; }
+  if (dy < -60 && Math.abs(dx) < -dy * 0.7 && ms < 900) { cmd({ a: 'full' }); return; } // swipe up: full screen
   if (Math.abs(dx) > 18 || Math.abs(dy) > 18) return;
   const now = performance.now(), side = e.clientX < innerWidth / 2 ? -1 : 1;
   if (now - lastTap < 280 && side === lastSide) { lastTap = 0; cmd({ a: 'by', d: side * 10 }); flash(side < 0 ? I.back : I.fwd); return; }
@@ -104,11 +106,10 @@ press('qual', () => cmd({ a: 'quality', q: nextQuality(st.q, st.qs) })); press('
 press('full', () => cmd({ a: 'full' })); press('mx', () => cmd({ a: 'close' }));
 
 // ---- the position bar ----
-const posAt = (x: number) => { const r = seek.getBoundingClientRect(); return (x - r.left) / Math.max(r.width, 1); };
-seek.addEventListener('pointerdown', (e) => { if (!st.d || st.live) return; scrubbing = true; seek.setPointerCapture(e.pointerId); drawPos(posAt(e.clientX)); wake(); });
-seek.addEventListener('pointermove', (e) => { if (!scrubbing) return; const p = Math.max(0, Math.min(1, posAt(e.clientX))); drawPos(p); $('cur').textContent = clock(p * st.d); });
-const endScrub = (e: PointerEvent) => { if (!scrubbing) return; scrubbing = false; const p = Math.max(0, Math.min(1, posAt(e.clientX))); st.t = p * st.d; cmd({ a: 'seek', t: Math.round(st.t * 10) / 10 }); };
-seek.addEventListener('pointerup', endScrub); seek.addEventListener('pointercancel', endScrub);
+seek.addEventListener('pointerdown', () => { if (!st.d || st.live) return; scrubbing = true; wake(); });
+seek.addEventListener('input', () => { if (!st.d || st.live) return; scrubbing = true; const p = Number(seek.value) / 1000; seek.style.setProperty('--p', p * 100 + '%'); $('cur').textContent = clock(p * st.d); wake(); });
+const endScrub = () => { if (!scrubbing) return; scrubbing = false; const p = Number(seek.value) / 1000; st.t = p * st.d; cmd({ a: 'seek', t: Math.round(st.t * 10) / 10 }); };
+seek.addEventListener('change', endScrub); seek.addEventListener('pointerup', endScrub); seek.addEventListener('pointercancel', endScrub);
 setInterval(render, 500); // the controls hide by themselves
 
 
@@ -132,7 +133,6 @@ const acts = $('acts');
 acts.innerHTML = [['like', I2.up, 'Like'], ['dislike', I2.down, 'Dislike'], ['comments', I2.chat, 'Comments'], ['share', I2.share, 'Share']]
   .map(([a, icon, label]) => `<button class="btn tw-act" type="button" data-act="${a}" aria-label="${label}">${svg(icon!, 20)}<span data-count="${a}">${a === 'comments' ? label : ''}</span></button>`).join('');
 const setText = (id: string, t: string) => { const e = $(id); if (e.textContent !== t) e.textContent = t; };
-let descOpen = false;
 function renderInfo(): void {
   setText('title', info.title);
   setText('meta', [info.views ? compact(info.views) + ' views' : '', info.date].filter(Boolean).join(' · '));
@@ -145,14 +145,22 @@ function renderInfo(): void {
   b('like').classList.toggle('btn-accent', info.liked); b('dislike').classList.toggle('btn-accent', info.disliked);
   b('like').disabled = b('dislike').disabled = !info.canLike;
   const lc = acts.querySelector('[data-count="like"]')!; const t = compact(info.likes) || 'Like'; if (lc.textContent !== t) lc.textContent = t;
-  const box = $('descBox'); box.hidden = !info.desc;
-  setText('desc', info.desc); box.classList.toggle('tw-open', descOpen);
-  $('descMore').textContent = descOpen ? 'Show less' : 'Show more';
 }
-w2().__tvWatchInfo = (json) => { let n: Info; try { n = JSON.parse(json) as Info; } catch { return; } if (n.id !== info.id) { descOpen = false; if (!sheet.hidden) closeSheet(); shownFor = ''; $('scroll').scrollTop = 0; } info = n; renderInfo(); renderRelated(); };
+w2().__tvWatchInfo = (json) => { let n: Info; try { n = JSON.parse(json) as Info; } catch { return; } if (n.id !== info.id) { if (!sheet.hidden) closeSheet(); if (!dsheet.hidden) closeD(); shownFor = ''; $('scroll').scrollTop = 0; } info = n; renderInfo(); renderRelated(); };
 function w2() { return window as unknown as { __tvWatchInfo?: (j: string) => void; __tvWatchRelated?: (j: string) => void; __tvWatchComments?: (j: string) => void; __tvWatchFlags?: (j: string) => void }; }
 w2().__tvWatchFlags = (json) => { try { const f = JSON.parse(json) as { thumbs?: boolean; pics?: boolean }; flags = { thumbs: f.thumbs !== false, pics: f.pics !== false }; renderInfo(); renderRelated(); } catch { /* keep */ } };
-$('descMore').addEventListener('click', () => { descOpen = !descOpen; renderInfo(); });
+// the description: a slide-up sheet from tapping the title, like the comments (and like YouTube's own)
+const dsheet = $('dsheet');
+function openD(): void {
+  if (!info.id) return;
+  const stat = (n: string, l: string) => n ? `<div class="tw-stat"><b>${esc(n)}</b><span>${l}</span></div>` : '';
+  $('dBody').innerHTML = `<div class="tw-d-title">${esc(info.title)}</div>${info.channel ? `<div class="tw-d-chan">${esc(info.channel)}</div>` : ''}<div class="tw-stats">${stat(compact(info.likes), 'Likes')}${stat(compact(info.views), 'Views')}${stat(info.date, 'Published')}</div>${info.desc ? `<div class="tw-d-text">${esc(info.desc)}</div>` : '<div class="tw-note">No description.</div>'}`;
+  dsheet.hidden = false; sheetScrim.hidden = false; dsheet.classList.remove('tw-closing'); $('dBody').scrollTop = 0;
+}
+function closeD(): void { dsheet.classList.add('tw-closing'); sheetScrim.hidden = true; setTimeout(() => { if (dsheet.classList.contains('tw-closing')) dsheet.hidden = true; }, 230); }
+$('infoBtn').addEventListener('click', openD); $('dClose').addEventListener('click', closeD);
+$('dClose').innerHTML = svg(I.x, 22);
+let dY = -1; $('dHead').addEventListener('pointerdown', (e) => { dY = e.clientY; }); $('dHead').addEventListener('pointerup', (e) => { if (dY >= 0 && e.clientY - dY > 60) closeD(); dY = -1; });
 acts.addEventListener('click', (e) => {
   const bt = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-act]'); if (!bt || bt.disabled) return;
   const a = bt.dataset.act!;
@@ -191,7 +199,7 @@ function openSheet(): void {
 }
 function moreComments(): void { loading = true; list.querySelector('.tw-more')?.remove(); list.insertAdjacentHTML('beforeend', '<div class="tw-skel tw-more"></div>'); cmd({ a: 'comments', token: nextTok }); }
 function closeSheet(): void { sheet.classList.add('tw-closing'); sheetScrim.hidden = true; setTimeout(() => { if (sheet.classList.contains('tw-closing')) sheet.hidden = true; }, 230); }
-sheetScrim.addEventListener('click', closeSheet); $('sheetClose').addEventListener('click', closeSheet);
+sheetScrim.addEventListener('click', () => { if (!sheet.hidden) closeSheet(); if (!dsheet.hidden) closeD(); }); $('sheetClose').addEventListener('click', closeSheet);
 let headY = -1;
 $('sheetHead').addEventListener('pointerdown', (e) => { headY = e.clientY; });
 $('sheetHead').addEventListener('pointerup', (e) => { if (headY >= 0 && e.clientY - headY > 60) closeSheet(); headY = -1; });
@@ -211,6 +219,7 @@ w2().__tvWatchComments = (json) => {
   nextTok = m.next; list.querySelector('.tw-sentinel')?.remove();
   if (nextTok) { list.insertAdjacentHTML('beforeend', '<div class="tw-sentinel" style="height:1px"></div>'); const sn = list.querySelector('.tw-sentinel'); if (sn && io) io.observe(sn); }
 };
+stage.classList.add('tw-nostate'); // until the first state arrives
 place(); renderInfo(); renderRelated();
 
 // ---- the engine look, as the Shorts screen does it ----

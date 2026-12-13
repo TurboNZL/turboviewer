@@ -15,11 +15,11 @@
     <section id="ctl" class="tw-ctl">
       <div class="tw-row">
         <span id="cur" class="tw-time">0:00</span>
-        <div id="seek" class="tw-seek" role="slider" aria-label="Position" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0"><div class="tw-track"><div id="fill" class="tw-fill"></div><div id="knob" class="tw-knob"></div></div></div>
+        <input id="seek" class="bt-range bt-hit tw-seek" type="range" min="0" max="1000" step="1" value="0" aria-label="Position">
         <span id="dur" class="tw-time">0:00</span>
       </div>
       <div class="tw-row tw-btns">
-        <button id="pp" class="btn btn-ghost tw-b" type="button" aria-label="Play or pause"></button>
+        <button id="pp" class="btn btn-accent tw-b tw-play" type="button" aria-label="Play or pause"></button>
         <button id="back" class="btn btn-ghost tw-b" type="button" aria-label="Back 10 seconds"></button>
         <button id="fwd" class="btn btn-ghost tw-b" type="button" aria-label="Forward 10 seconds"></button>
         <button id="mute" class="btn btn-ghost tw-b" type="button" aria-label="Sound"></button>
@@ -33,18 +33,18 @@
     <section id="mini" class="tw-mini" hidden><button id="mpp" class="btn btn-ghost tw-b" type="button" aria-label="Play or pause"></button><button id="mx" class="btn btn-ghost tw-b" type="button" aria-label="Close"></button></section>
   </div>
   <div id="scroll" class="tw-scroll">
-    <section class="tw-info">
-      <div id="title" class="tw-title" role="heading" aria-level="1"></div>
-      <p id="meta" class="tw-meta"></p>
-    </section>
+    <button id="infoBtn" class="tw-info" type="button" aria-label="Description"><span id="title" class="tw-title" role="heading" aria-level="1"></span><span id="meta" class="tw-meta"></span><span class="tw-more">…more</span></button>
     <section class="tw-chan"><button id="channel" class="tw-channel" type="button"><img id="avatar" alt="" hidden><span id="channelName"></span></button></section>
     <nav id="acts" class="tw-acts" aria-label="Actions"></nav>
-    <section id="descBox" class="card tw-desc" hidden><p id="desc" class="tw-desc-t"></p><button id="descMore" class="btn btn-ghost tw-link" type="button">Show more</button></section>
     <div class="tw-h" role="heading" aria-level="2">Up next</div>
     <section id="related" class="tw-rel" aria-label="Up next"></section>
   </div>
 </main>
 <div id="sheetScrim" class="tw-sheet-scrim" hidden></div>
+<section id="dsheet" class="tw-sheet bt-shell" aria-label="Description" hidden>
+  <header id="dHead" class="tw-sheet-head"><span class="tw-grip" aria-hidden="true"></span><div class="tw-sheet-title" role="heading" aria-level="2">Description</div><button id="dClose" class="btn btn-ghost tw-icon-btn" type="button" aria-label="Close description"></button></header>
+  <div id="dBody" class="tw-list"></div>
+</section>
 <section id="sheet" class="tw-sheet bt-shell" aria-label="Comments" hidden>
   <header id="sheetHead" class="tw-sheet-head"><span class="tw-grip" aria-hidden="true"></span><div id="sheetTitle" class="tw-sheet-title" role="heading" aria-level="2">Comments</div><button id="sheetClose" class="btn btn-ghost tw-icon-btn" type="button" aria-label="Close comments"></button></header>
   <div id="list" class="tw-list"></div>

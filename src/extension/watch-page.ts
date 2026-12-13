@@ -81,7 +81,7 @@ function commentsFor(w: W, doc: Document) {
   };
 }
 
-export function runWatchCommand(doc: Document, c: { a?: string; t?: number; d?: number; r?: number; q?: string; token?: string; path?: string }, comments?: (token: string) => Promise<void>): void {
+export function runWatchCommand(doc: Document, c: { a?: string; t?: number; d?: number; r?: number; q?: string; token?: string; path?: string; enter?: boolean }, comments?: (token: string) => Promise<void>): void {
   const w = doc.defaultView as W;
   // commands that do not need the video
   if (c.a === 'like') { likeButton(doc)?.click(); setTimeout(() => { infoLast = ''; }, 400); return; }
@@ -103,7 +103,14 @@ export function runWatchCommand(doc: Document, c: { a?: string; t?: number; d?: 
       break;
     }
     case 'cc': try { a?.toggleSubtitles?.(); } catch { /* none here */ } break;
-    case 'full': { const el = a ?? v; if (doc.fullscreenElement) void doc.exitFullscreen?.(); else void el.requestFullscreen?.(); break; }
+    case 'full': {
+      const el = a ?? v, enter = (c as { enter?: boolean }).enter === true;
+      if (doc.fullscreenElement) { if (!enter) void doc.exitFullscreen?.(); break; }
+      // the result goes in the report (a page may refuse a full screen request that no touch started)
+      const say = (ok: boolean, why = '') => { try { w.TVBridge?.event?.(JSON.stringify({ e: 'fullscreen', ok, why: why.slice(0, 40) })); } catch { /* ignore */ } };
+      try { const r = el.requestFullscreen?.(); if (r && typeof r.then === 'function') r.then(() => say(true), (err: unknown) => say(false, String((err as Error)?.name || err))); else say(!!r); } catch (err) { say(false, String((err as Error)?.name || 'error')); }
+      break;
+    }
     default: break;
   }
   last = ''; // publish the new state at once
