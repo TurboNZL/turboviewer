@@ -13,6 +13,7 @@ import { SYNC_PATH, makeCode, normalizeAddress, normalizeCode, pairingLink } fro
 import { NO_ACCOUNT, cleanAccount, listAccounts, reassign } from '../core/accounts.ts';
 import { countUnknown, healChannels } from '../core/heal.ts';
 import { applyShortAnswers, idsToCheck } from '../core/shorts-repair.ts';
+import { applyAvatarAnswers, channelsToCheck, ogImageOf } from '../core/avatar-repair.ts';
 import { LEGACY_ID, RECORDED_ID, groupOf, groupImports, importIdFor, removeImport, upsertImport, visibleWatches, type ImportInfo } from '../core/imports.ts';
 import { allWatches, clearWatches, getMeta, putWatches, removeWatches, setMeta } from './db.ts';
 import { findPhones, listenForPhone, type Phone, readSafetyCopy, safetyCopy, type SafetyCopy, autoCheckOn, canUseHelper, helperInfo, installViaHelper, type HelperInfo, canUpdateInPlace, checkNow, currentVersion, installUpdate, isUpdate, lastState, nativeApp, pickFolder, storedFolderName, type UpdateState } from './updater.ts';
@@ -103,6 +104,52 @@ async function checkShortsExt(ids: string[]): Promise<{ shorts: string[]; checke
   return { shorts, checked, error };
 }
 
+/** Finding channel pictures for imported watches (Takeout names a channel but gives no picture): each channel's page names it as og:image. No developer API, no key. */
+const picsFix = { running: false, stop: false, total: 0, done: 0, found: 0, msg: '' };
+async function findPictures(): Promise<void> {
+  if (picsFix.running) return;
+  const known = await getMeta<Record<string, string>>('avatarChecks', {});
+  const ids = channelsToCheck(state.all, known);
+  Object.assign(picsFix, { running: true, stop: false, total: ids.length, done: 0, found: 0, msg: '' });
+  render();
+  const BATCH = appNative()?.fetchPictures ? 10 : 12;
+  for (let i = 0; i < ids.length && !picsFix.stop; i += BATCH) {
+    const batch = ids.slice(i, i + BATCH);
+    let r: { pics: Record<string, string>; checked: number; error: string };
+    try {
+      const n = appNative();
+      if (n?.fetchPictures) r = JSON.parse(await new Promise<string>((res) => setTimeout(() => res(n.fetchPictures!(JSON.stringify(batch))), 0)));
+      else r = await fetchPicturesExt(batch);
+    } catch (err) { r = { pics: {}, checked: 0, error: String((err as Error)?.message || err).slice(0, 80) }; }
+    if (r.error) { picsFix.msg = `Stopped: ${r.error}. Tap Find pictures again to carry on where it stopped.`; break; }
+    for (const id of batch) known[id] = r.pics[id] ?? '';
+    picsFix.done += batch.length; picsFix.found += Object.keys(r.pics).length;
+    await setMeta('avatarChecks', known);
+    const changed = applyAvatarAnswers(state.all, known);
+    if (changed.length) { await putWatches(changed); const by = new Map(changed.map((w) => [w.id, w])); state.all = state.all.map((w) => by.get(w.id) ?? w); }
+    if (state.tab === 'data') render();
+    await new Promise((res) => setTimeout(res, 500));
+  }
+  picsFix.running = false;
+  if (!picsFix.msg) picsFix.msg = picsFix.stop ? 'Stopped.' : `Done: ${picsFix.found} pictures found for ${picsFix.done} channels.`;
+  render();
+}
+async function fetchPicturesExt(ids: string[]): Promise<{ pics: Record<string, string>; checked: number; error: string }> {
+  const pics: Record<string, string> = {}; let checked = 0, error = '';
+  const queue = ids.slice();
+  await Promise.all(Array.from({ length: 3 }, async () => {
+    for (let id = queue.shift(); id && !error; id = queue.shift()) {
+      try {
+        const res = await fetch(`https://www.youtube.com/channel/${id}`, { credentials: 'omit' });
+        if (res.status === 429 || res.status >= 500) { error = `YouTube answered ${res.status}`; continue; }
+        if (res.ok) { const u = ogImageOf((await res.text()).slice(0, 600_000)); if (u) pics[id] = u; }
+        checked++;
+      } catch { error = 'the browser did not let this page ask youtube.com'; }
+    }
+  }));
+  return { pics, checked, error };
+}
+
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const initial = (s: string) => esc((s.trim()[0] ?? '?').toUpperCase());
 const dur = (ms: number) => (ms > 0 ? formatDuration(ms) : '—');
@@ -113,6 +160,8 @@ async function heal(): Promise<number> {
   const cache = await getMeta<Record<string, boolean>>('shortChecks', {});
   const byId = new Map(fixed.map((w) => [w.id, w]));
   for (const w of applyShortAnswers(state.all.map((x) => byId.get(x.id) ?? x), cache)) byId.set(w.id, w);
+  const pcache = await getMeta<Record<string, string>>('avatarChecks', {});
+  for (const w of applyAvatarAnswers(state.all.map((x) => byId.get(x.id) ?? x), pcache)) byId.set(w.id, w);
   fixed.length = 0; fixed.push(...byId.values());
   if (!fixed.length) return 0;
   await putWatches(fixed);
@@ -512,6 +561,12 @@ function history(now: number): string {
  * file recorded), each with the profile it belongs to. A profile is only a label you choose (nothing is read from Google), so a file
  * from another Google account gets its own.
  */
+function picsCard(): string {
+  const f = picsFix, pct = f.total ? Math.round((f.done / f.total) * 100) : 0;
+  return `<h2>Channel pictures for imported history</h2><div class="card"><p class="muted">Google's file names each channel but has no picture. TurboViewer can read each channel's public picture from its YouTube page (one anonymous request per channel, no developer key), then shows it on every watch of that channel. It remembers the answers. Pictures only display while “Show channel pictures” is on.</p>
+    <p class="form">${f.running ? `<button class="btn" id="picsStop">Stop</button><span class="muted">${f.done} of ${f.total} (${pct}%) · ${f.found} found</span>` : `<button class="btn btn-accent" id="findPics">Find pictures</button>${f.msg ? `<span class="muted">${esc(f.msg)}</span>` : ''}`}</p></div>`;
+}
+
 function shortsCard(): string {
   const f = shortsFix, pct = f.total ? Math.round((f.done / f.total) * 100) : 0;
   return `<h2>Shorts in imported files</h2><div class="card"><p class="muted">Google's file lists a Short as an ordinary video, so imported Shorts count as videos. TurboViewer can ask YouTube which of the imported ids are Shorts (one anonymous request per distinct video, a few at a time) and mark them. It remembers the answers, so a second import of the same file is marked at once. This can take a while for a long history; stopping and carrying on later is fine.</p>
@@ -556,7 +611,7 @@ function youtubeLook(): string {
     </div><p class="muted">Applies to YouTube’s own captions (turn them on with CC in the player). <button class="btn" id="lk-reset-cap">Reset</button></p></div>`;
 }
 
-interface AppNative { feed?: (page: string) => string; feedMore?: () => void; feedReload?: () => void; setRecipe?: (json: string) => boolean; recipeVersion?: () => number; openYoutube?: (path: string) => void; adsBlocked?: () => boolean; setAdsBlocked?: (on: boolean) => void; pipAuto?: () => boolean; setPipAuto?: (on: boolean) => void; setFlag?: (key: string, on: boolean) => void; showKeyboard?: () => void; event?: (json: string) => void; checkShorts?: (idsJson: string) => string }
+interface AppNative { feed?: (page: string) => string; feedMore?: () => void; feedReload?: () => void; setRecipe?: (json: string) => boolean; recipeVersion?: () => number; openYoutube?: (path: string) => void; adsBlocked?: () => boolean; setAdsBlocked?: (on: boolean) => void; pipAuto?: () => boolean; setPipAuto?: (on: boolean) => void; setFlag?: (key: string, on: boolean) => void; showKeyboard?: () => void; event?: (json: string) => void; checkShorts?: (idsJson: string) => string; fetchPictures?: (idsJson: string) => string }
 const appNative = () => (globalThis as unknown as { TVNative?: AppNative }).TVNative;
 
 /** Settings that only exist in the Android app (the extension leaves them to the browser). */
@@ -787,6 +842,7 @@ function data(): string {
   <div class="form"><label class="btn btn-accent file-btn">Choose watch-history.json<input type="file" id="takeout" accept=".json,application/json" multiple hidden></label></div></div>
   ${sourcesCard()}
   ${shortsCard()}
+  ${picsCard()}
   ${safetyCard()}
   <h2>Backup and restore</h2><div class="card">
     <p>A backup is one file with <b>every profile</b>: what TurboViewer recorded and each imported file, with their profiles and hidden settings. Restoring merges it in and never duplicates, so it is safe to restore the same file twice, or a backup from another device.</p>
@@ -1115,6 +1171,8 @@ function wire(): void {
     if (nav) { goScreen(nav.dataset.screen as Screen); return; }
     // the extension's Home: YouTube's Home is read only after the person allowed it (Firefox asks; permissions.request needs this click, before any await)
     if ((e.target as HTMLElement).closest('#feedAllow')) { void allowYoutube(); return; }
+    if ((e.target as HTMLElement).closest('#findPics')) { void findPictures(); return; }
+    if ((e.target as HTMLElement).closest('#picsStop')) { picsFix.stop = true; return; }
     if ((e.target as HTMLElement).closest('#findShorts')) { void findShorts(); return; }
     if ((e.target as HTMLElement).closest('#shortsStop')) { shortsFix.stop = true; return; }
     if ((e.target as HTMLElement).closest('#feedRetry')) { state.feed = null; void fetchHomeExt(); return; }

@@ -1477,6 +1477,56 @@ public class MainActivity extends Activity {
             return AdBlock.enabled(MainActivity.this);
         }
 
+        /** The picture address of each of these channels (their page's og:image on YouTube's own image hosts). Result: {"pics":{id:url},"checked":n,"error":""}. */
+        @JavascriptInterface
+        public String fetchPictures(String idsJson) {
+            final java.util.List<String> ids = new java.util.ArrayList<>();
+            try {
+                JSONArray a = new JSONArray(idsJson);
+                for (int i = 0; i < a.length() && i < 12; i++) {
+                    String id = a.optString(i, "");
+                    if (id.matches("UC[\\w-]{22}")) ids.add(id);
+                }
+            } catch (Exception e) { return "{\"pics\":{},\"checked\":0,\"error\":\"bad input\"}"; }
+            final java.util.concurrent.ConcurrentHashMap<String, String> pics = new java.util.concurrent.ConcurrentHashMap<>();
+            final java.util.concurrent.atomic.AtomicInteger done = new java.util.concurrent.atomic.AtomicInteger();
+            final java.util.concurrent.atomic.AtomicReference<String> err = new java.util.concurrent.atomic.AtomicReference<>("");
+            final java.util.regex.Pattern og = java.util.regex.Pattern.compile("<meta[^>]+property=[\"']og:image[\"'][^>]+content=[\"'](https://yt3\\.(?:ggpht|googleusercontent)\\.com/[^\"']+)[\"']");
+            java.util.concurrent.ExecutorService ex = java.util.concurrent.Executors.newFixedThreadPool(4);
+            for (final String id : ids) ex.execute(() -> {
+                if (!err.get().isEmpty()) return;
+                java.net.HttpURLConnection c = null;
+                try {
+                    c = (java.net.HttpURLConnection) new java.net.URL("https://www.youtube.com/channel/" + id).openConnection();
+                    c.setInstanceFollowRedirects(true);
+                    c.setConnectTimeout(8000);
+                    c.setReadTimeout(10000);
+                    c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Mobile Safari/537.36");
+                    c.setRequestProperty("Accept-Language", "en");
+                    int code = c.getResponseCode();
+                    if (code == 429 || code >= 500) { err.compareAndSet("", "YouTube answered " + code); return; }
+                    if (code == 200) {
+                        if (c.getURL().getHost().contains("consent")) { err.compareAndSet("", "YouTube asked for consent first"); return; }
+                        java.io.InputStream in = c.getInputStream();
+                        StringBuilder sb = new StringBuilder();
+                        byte[] buf = new byte[16384];
+                        int n;
+                        while ((n = in.read(buf)) > 0 && sb.length() < 600_000) {
+                            sb.append(new String(buf, 0, n, java.nio.charset.StandardCharsets.UTF_8));
+                            java.util.regex.Matcher m = og.matcher(sb);
+                            if (m.find()) { pics.put(id, m.group(1).replace("&amp;", "&")); break; }
+                        }
+                    }
+                    done.incrementAndGet();
+                } catch (Exception e) {
+                    err.compareAndSet("", "network: " + e.getClass().getSimpleName());
+                } finally { if (c != null) c.disconnect(); }
+            });
+            ex.shutdown();
+            try { ex.awaitTermination(100, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException ignored) { }
+            try { return new JSONObject().put("pics", new JSONObject(pics)).put("checked", done.get()).put("error", err.get()).toString(); } catch (Exception e) { return "{\"pics\":{},\"checked\":0,\"error\":\"failed\"}"; }
+        }
+
         /** Which of these video ids are Shorts (a Short's /shorts/ address answers 200, a video's redirects). Blocks the page's call thread, not the UI. Result: {"shorts":[ids],"checked":n,"error":""}. */
         @JavascriptInterface
         public String checkShorts(String idsJson) {
