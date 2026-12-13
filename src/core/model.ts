@@ -1,3 +1,5 @@
+import { isTwitchId, twitchChannelUrl, twitchWatchUrl } from './twitch.ts';
+
 /**
  * One watch of one video. The extension records them exactly (`exact: true`, real seconds watched); a Google Takeout import only knows
  * that a video was opened at a time (`exact: false`, `ms` 0), so time-based stats ignore those and count-based stats include them.
@@ -28,6 +30,10 @@ export interface Watch {
   avatar?: string;
   /** a label the user gave the Google account this was watched with (never read from Google), so history can be told apart */
   account?: string;
+  /** where it was watched; absent = YouTube (every watch before Twitch support), 'twitch' = twitch.tv (ids start with `tw:`, see core/twitch.ts) */
+  platform?: 'twitch';
+  /** Twitch: the stream's category (game) when the page showed it */
+  category?: string;
 }
 
 export const DAY = 86_400_000;
@@ -38,9 +44,10 @@ export function completion(w: Watch): number | null {
   return Math.min(1, Math.max(0, (w.reached ?? w.ms / 1000) / w.length));
 }
 
-export const watchUrl = (w: Pick<Watch, 'videoId' | 'kind'>) => (w.kind === 'short' ? `https://www.youtube.com/shorts/${w.videoId}` : `https://www.youtube.com/watch?v=${w.videoId}`);
-export const channelUrl = (channelId: string | null) => (channelId ? `https://www.youtube.com/channel/${channelId}` : null);
-export const thumbUrl = (videoId: string) => `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`;
+export const watchUrl = (w: Pick<Watch, 'videoId' | 'kind'>) => (isTwitchId(w.videoId) ? twitchWatchUrl(w.videoId) : w.kind === 'short' ? `https://www.youtube.com/shorts/${w.videoId}` : `https://www.youtube.com/watch?v=${w.videoId}`);
+export const channelUrl = (channelId: string | null) => (channelId ? (isTwitchId(channelId) ? twitchChannelUrl(channelId) : `https://www.youtube.com/channel/${channelId}`) : null);
+/** A YouTube thumbnail address; '' for a Twitch watch (no picture of a past moment of a live stream exists). */
+export const thumbUrl = (videoId: string) => (isTwitchId(videoId) ? '' : `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`);
 
 export const dayKey = (ts: number) => { const d = new Date(ts); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 export const mondayFirst = (d: Date) => (d.getDay() + 6) % 7;

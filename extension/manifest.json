@@ -62,6 +62,17 @@
         "content.js"
       ],
       "run_at": "document_end"
+    },
+    {
+      "matches": [
+        "https://www.twitch.tv/*",
+        "https://m.twitch.tv/*",
+        "https://clips.twitch.tv/*"
+      ],
+      "js": [
+        "twitch-content.js"
+      ],
+      "run_at": "document_idle"
     }
   ],
   "content_security_policy": {

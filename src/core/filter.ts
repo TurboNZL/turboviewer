@@ -13,6 +13,8 @@ export interface Filter {
   /** shortest exact watch that counts, in ms (stats.fm uses 30 s) */
   minMs: number;
   kind: 'all' | Watch['kind'];
+  /** YouTube, Twitch or both (a watch with no platform is YouTube's) */
+  platform: 'all' | 'youtube' | 'twitch';
   source: 'all' | Watch['source'];
   dayPart: DayPart;
   days: 'all' | 'weekdays' | 'weekends';
@@ -22,7 +24,7 @@ export interface Filter {
   text: string;
 }
 
-export const DEFAULT_FILTER: Filter = { range: 'all', from: '', to: '', minMs: 30_000, kind: 'all', source: 'all', dayPart: 'any', days: 'all', account: 'all', text: '' };
+export const DEFAULT_FILTER: Filter = { range: 'all', from: '', to: '', minMs: 30_000, kind: 'all', platform: 'all', source: 'all', dayPart: 'any', days: 'all', account: 'all', text: '' };
 
 const localDay = (s: string): number | null => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s); return m ? new Date(+m[1], +m[2] - 1, +m[3]).getTime() : null; };
 
@@ -34,7 +36,7 @@ export function filterRange(f: Filter, now = Date.now()): Range {
 
 const part = (h: number): Exclude<DayPart, 'any'> => (h >= 5 && h < 12 ? 'morning' : h >= 12 && h < 17 ? 'afternoon' : h >= 17 && h < 22 ? 'evening' : 'night');
 
-export const activeCount = (f: Filter) => [f.kind !== 'all', f.source !== 'all', f.dayPart !== 'any', f.days !== 'all', f.account !== 'all', !!f.text.trim()].filter(Boolean).length;
+export const activeCount = (f: Filter) => [f.kind !== 'all', (f.platform ?? 'all') !== 'all', f.source !== 'all', f.dayPart !== 'any', f.days !== 'all', f.account !== 'all', !!f.text.trim()].filter(Boolean).length;
 
 /** The watches that pass every filter except the range and the minimum length. */
 export function applyFilter(all: Watch[], f: Filter): Watch[] {
@@ -42,6 +44,7 @@ export function applyFilter(all: Watch[], f: Filter): Watch[] {
   if (!activeCount(f)) return all;
   return all.filter((w) => {
     if (f.kind !== 'all' && w.kind !== f.kind) return false;
+    if ((f.platform ?? 'all') !== 'all' && (w.platform ?? 'youtube') !== f.platform) return false;
     if (f.source !== 'all' && w.source !== f.source) return false;
     if (!matchesAccount(w, f.account)) return false;
     if (f.dayPart !== 'any' || f.days !== 'all') {

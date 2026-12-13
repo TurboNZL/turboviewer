@@ -54,6 +54,7 @@ for (const [target, out] of [['chrome', 'dist/extension'], ['firefox', 'dist/fir
   mkdirSync(out, { recursive: true });
   await build({ ...common, entryPoints: { background: 'src/extension/background.ts', stats: 'src/extension/stats.ts' }, outdir: out, format: 'iife' });
   await build({ ...common, entryPoints: { content: 'src/extension/content.ts' }, outdir: out, format: 'iife' });
+  await build({ ...common, entryPoints: { 'twitch-content': 'src/extension/twitch-content.ts' }, outdir: out, format: 'iife' }); // the Twitch recorder (twitch.tv)
   await build({ ...common, entryPoints: { takeover: 'src/extension/takeover.ts' }, outdir: out, format: 'iife' });
   await build({ ...common, entryPoints: { 'main-desk': 'src/extension/main-desk.ts' }, outdir: out, format: 'iife' }); // youtube.com's own world (manifest: world MAIN)
   // the own player and Shorts screens, laid over youtube.com's player in an iframe (desktop-own.ts)

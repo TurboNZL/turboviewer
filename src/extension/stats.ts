@@ -1,6 +1,7 @@
 import { themeSelects, themes, watchThemeTokens } from './appearance.ts';
 import { QUALITIES, CAPTION_BG_COLOURS, CAPTION_FONTS, CAPTION_SIZES, CAPTION_TEXT_COLOURS, DEFAULT_CAPTIONS, captionFamily, captionShadow, captionVariant, lookDefaults, normalizeLook, rgba, type Look, type ThemeTokens } from '../core/look.ts';
 import { DAY, channelUrl, completion, formatDuration, thumbUrl, watchUrl, type Watch } from '../core/model.ts';
+import { isTwitchId } from '../core/twitch.ts';
 import { RANGES, computeStats, timeSeries, type Stats, type TopRow } from '../core/stats.ts';
 import { computeInsights } from '../core/insights.ts';
 import { DEFAULT_FILTER, activeCount, filterRange, filterWatches, type Filter } from '../core/filter.ts';
@@ -241,8 +242,8 @@ function topRows(rows: TopRow[], kind: 'channels' | 'videos', by: 'plays' | 'ms'
   if (!rows.length) return '<p class="muted">Nothing yet.</p>';
   const list = [...rows].sort((a, b) => b[by] - a[by] || b.plays - a.plays).slice(0, n);
   return `<ul class="list">${list.map((r, i) => {
-    const href = kind === 'videos' ? `https://www.youtube.com/watch?v=${r.videoId}` : channelUrl(r.channelId) ?? `https://www.youtube.com/results?search_query=${encodeURIComponent(r.label)}`;
-    const pic = kind === 'channels' && state.channelPics && r.pic ? `<img class="thumb avatar-img" loading="lazy" referrerpolicy="no-referrer" src="${esc(r.pic)}" alt="">` : kind === 'videos' && state.thumbs && r.videoId ? `<img class="thumb" loading="lazy" referrerpolicy="no-referrer" src="${thumbUrl(r.videoId)}" alt="">` : `<span class="avatar">${initial(r.label)}</span>`;
+    const href = kind === 'videos' ? watchUrl({ videoId: r.videoId ?? '', kind: 'video' }) : channelUrl(r.channelId) ?? `https://www.youtube.com/results?search_query=${encodeURIComponent(r.label)}`;
+    const pic = kind === 'channels' && state.channelPics && r.pic ? `<img class="thumb avatar-img" loading="lazy" referrerpolicy="no-referrer" src="${esc(r.pic)}" alt="">` : kind === 'videos' && state.thumbs && r.videoId && thumbUrl(r.videoId) ? `<img class="thumb" loading="lazy" referrerpolicy="no-referrer" src="${thumbUrl(r.videoId)}" alt="">` : `<span class="avatar">${initial(r.label)}</span>`;
     // a channel with no picture yet: opening its page also fetches the picture from that page (owner, round 22)
     const chpic = kind === 'channels' && !r.pic && r.channelId && /^UC[\w-]{22}$/.test(r.channelId) ? ` data-chpic="${esc(r.channelId)}"` : '';
     return `<li class="row"><span class="rank">${i + 1}</span>${pic}<div class="grow"><div class="t"><a href="${esc(href)}"${chpic} target="_blank" rel="noreferrer noopener">${esc(r.label)}</a></div>${kind === 'videos' ? `<div class="s">${esc(r.sub)}</div>` : ''}</div><div class="num"><b>${r.plays}</b> watches${r.ms > 0 ? `<br>${dur(r.ms)}` : ''}</div></li>`;
@@ -353,9 +354,9 @@ function youView(now: number): string {
   if (state.channelPics) for (const w of state.all) if (w.avatar) { pics.set(w.channelId || w.channel, w.avatar); }
   const face = (w: Watch) => { const u = state.channelPics ? (w.avatar || pics.get(w.channelId || w.channel)) : ''; return u ? `<img class="avatar avatar-img" loading="lazy" referrerpolicy="no-referrer" src="${esc(u)}" alt="">` : `<span class="avatar">${initial(w.channel)}</span>`; };
   const tc = state.thumbs ? thumbCache() : {};
-  const pic = (w: Watch) => state.thumbs && w.videoId ? `<img class="thumb" data-rthumb="${esc(w.videoId)}" loading="lazy" referrerpolicy="no-referrer" src="${esc(tc[w.videoId] || thumbUrl(w.videoId))}" alt="">` : face(w);
-  if (state.thumbs) setTimeout(() => void fillRecentThumbs(recent.map((w) => w.videoId).filter(Boolean)), 300);
-  const rows = recent.map((w) => `<li class="row">${pic(w)}<div class="grow"><div class="t"><a href="#" data-yt="${esc(`/${w.kind === 'short' ? 'shorts/' : 'watch?v='}${w.videoId}`)}">${esc(w.title)}</a></div><div class="s">${esc(w.channel)} · ${new Date(w.ts).toLocaleString()}</div></div><div class="num">${formatDuration(w.ms)}</div></li>`).join('');
+  const pic = (w: Watch) => state.thumbs && w.videoId && thumbUrl(w.videoId) ? `<img class="thumb" data-rthumb="${esc(w.videoId)}" loading="lazy" referrerpolicy="no-referrer" src="${esc(tc[w.videoId] || thumbUrl(w.videoId))}" alt="">` : face(w);
+  if (state.thumbs) setTimeout(() => void fillRecentThumbs(recent.map((w) => w.videoId).filter((id) => id && thumbUrl(id))), 300);
+  const rows = recent.map((w) => `<li class="row">${pic(w)}<div class="grow"><div class="t">${isTwitchId(w.videoId) ? `<a href="${esc(watchUrl(w))}" target="_blank" rel="noreferrer noopener">` : `<a href="#" data-yt="${esc(`/${w.kind === 'short' ? 'shorts/' : 'watch?v='}${w.videoId}`)}">`}${esc(w.title)}</a></div><div class="s">${esc(w.channel)} · ${new Date(w.ts).toLocaleString()}</div></div><div class="num">${formatDuration(w.ms)}</div></li>`).join('');
   return `${searchBar()}<h2>You</h2><div class="you-grid">${links}</div>
   <h2>Today</h2><div class="card"><p><b>${today.length}</b> watches${ms ? ` · <b>${formatDuration(ms)}</b> measured` : ''}</p></div>
   <h2>Watched recently</h2>${rows ? `<div class="card"><ul class="list">${rows}</ul></div>` : '<p class="muted">Videos you watch in this app appear here, and tapping one opens it again.</p>'}`;
@@ -712,8 +713,8 @@ function history(now: number): string {
   if (!rows.length) return '<p class="muted">No watches match.</p>';
   return `${nowWatching(now)}<p class="muted">${rows.length} watches</p><div class="card"><ul class="list">${shown.map((w) => {
     const c = completion(w);
-    const pic = state.channelPics && w.avatar ? `<img class="thumb avatar-img" loading="lazy" referrerpolicy="no-referrer" src="${esc(w.avatar)}" alt="">` : state.thumbs ? `<img class="thumb" loading="lazy" referrerpolicy="no-referrer" src="${thumbUrl(w.videoId)}" alt="">` : `<span class="avatar">${initial(w.channel)}</span>`;
-    return `<li class="row">${pic}<div class="grow"><div class="t"><a href="${esc(watchUrl(w))}" target="_blank" rel="noreferrer noopener">${esc(w.title)}</a>${w.kind !== 'video' ? `<span class="badge">${w.kind}</span>` : ''}${w.exact ? '' : '<span class="badge" title="From a Takeout import: no watch time">imported</span>'}</div><div class="s">${esc(w.channel)} · ${new Date(w.ts).toLocaleString()}</div></div><div class="num">${w.exact ? `<b>${formatDuration(w.ms)}</b>${c !== null ? `<div class="bar"><i style="width:${Math.round(c * 100)}%"></i></div>` : ''}` : ''}</div><button class="btn" data-del="${esc(w.id)}" title="Delete this watch" aria-label="Delete this watch">✕</button></li>`;
+    const pic = state.channelPics && w.avatar ? `<img class="thumb avatar-img" loading="lazy" referrerpolicy="no-referrer" src="${esc(w.avatar)}" alt="">` : state.thumbs && thumbUrl(w.videoId) ? `<img class="thumb" loading="lazy" referrerpolicy="no-referrer" src="${thumbUrl(w.videoId)}" alt="">` : `<span class="avatar">${initial(w.channel)}</span>`;
+    return `<li class="row">${pic}<div class="grow"><div class="t"><a href="${esc(watchUrl(w))}" target="_blank" rel="noreferrer noopener">${esc(w.title)}</a>${isTwitchId(w.videoId) ? '<span class="badge">Twitch</span>' : ''}${w.kind !== 'video' ? `<span class="badge">${w.kind}</span>` : ''}${w.exact ? '' : '<span class="badge" title="From a Takeout import: no watch time">imported</span>'}</div><div class="s">${esc(w.channel)} · ${new Date(w.ts).toLocaleString()}</div></div><div class="num">${w.exact ? `<b>${formatDuration(w.ms)}</b>${c !== null ? `<div class="bar"><i style="width:${Math.round(c * 100)}%"></i></div>` : ''}` : ''}</div><button class="btn" data-del="${esc(w.id)}" title="Delete this watch" aria-label="Delete this watch">✕</button></li>`;
   }).join('')}</ul></div>${rows.length > shown.length ? `<p><button class="btn" id="more">Show ${Math.min(200, rows.length - shown.length)} more</button></p>` : ''}`;
 }
 
@@ -1033,6 +1034,7 @@ const filtersHtml = () => {
   return `<select class="input" id="range" aria-label="Time range">${RANGES.map((r) => opt(r.id, r.label, f.range)).join('')}${opt('custom', 'Custom…', f.range)}</select>
   ${f.range === 'custom' ? `<input class="input" type="date" id="from" value="${f.from}" aria-label="From"><input class="input" type="date" id="to" value="${f.to}" aria-label="To">` : ''}
   <select class="input" id="minMs" aria-label="Shortest watch that counts">${[[0, 'Any length'], [10_000, `${STAR} 10 s or more`], [30_000, `${STAR} 30 s or more`], [60_000, `${STAR} 1 min or more`], [120_000, `${STAR} 2 min or more`]].map(([v, l]) => opt(String(v), String(l), String(f.minMs))).join('')}</select>
+  ${state.all.some((w) => w.platform === 'twitch') || f.platform !== 'all' ? `<select class="input" id="platform" aria-label="Platform">${opt('all', 'YouTube and Twitch', f.platform)}${opt('youtube', 'YouTube', f.platform)}${opt('twitch', 'Twitch', f.platform)}</select>` : ''}
   <select class="input" id="kind" aria-label="Kind">${opt('all', 'All kinds', f.kind)}${opt('video', 'Videos', f.kind)}${opt('short', 'Shorts', f.kind)}${opt('live', 'Live', f.kind)}</select>
   <select class="input" id="dayPart" aria-label="Time of day">${opt('any', 'Any time of day', f.dayPart)}${opt('morning', 'Morning (5–12)', f.dayPart)}${opt('afternoon', 'Afternoon (12–17)', f.dayPart)}${opt('evening', 'Evening (17–22)', f.dayPart)}${opt('night', 'Night (22–5)', f.dayPart)}</select>
   <select class="input" id="days" aria-label="Days">${opt('all', 'Every day', f.days)}${opt('weekdays', 'Weekdays', f.days)}${opt('weekends', 'Weekends', f.days)}</select>
@@ -1464,6 +1466,7 @@ function wire(): void {
     else if (id === 'from') f.from = el.value; else if (id === 'to') f.to = el.value;
     else if (id === 'minMs') f.minMs = Number(el.value);
     else if (id === 'kind') f.kind = el.value as Filter['kind'];
+    else if (id === 'platform') f.platform = el.value as Filter['platform'];
     else if (id === 'dayPart') f.dayPart = el.value as Filter['dayPart'];
     else if (id === 'days') f.days = el.value as Filter['days'];
     else return;

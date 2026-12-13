@@ -1,6 +1,6 @@
-# Plan: Twitch as a second platform (idea, not started)
+# Plan: Twitch as a second platform
 
-Asked for in round 7. Nothing here is built; it needs the owner's decisions and device testing first.
+Asked for in round 7. **Phase 1 built (2026-12-14):** the extension records twitch.tv (`src/extension/twitch-content.ts`, same tracker as YouTube): live channels, past streams and clips, with title, channel and category read from the page (selector guesses, unverified on the real site), no time counted while an ad label shows, and the stream kept when Twitch moves it to its corner player. Watches carry `platform: 'twitch'` and `tw:` ids (`src/core/twitch.ts`); the backup format is unchanged (the field is optional, old builds read a Twitch watch as a YouTube one with a Twitch address). The stats page has a platform filter (shown once a Twitch watch exists), Twitch badges in History, Twitch links, no thumbnails for Twitch. Decision taken for the owner's question 1: a platform field, not a separate store. **Next phases:** category stats (Top categories), the Android second entry (m.twitch.tv in its own WebView), read-only chat with 7TV emotes, channel pictures (static-cdn.jtvnw.net would need adding to the page's image hosts).
 
 ## What is different from YouTube
 - **No history to import.** Twitch has no Takeout watch history, so the history starts the day the app starts recording (no backfill). The data request tool (GDPR export) has little watch data; check before promising anything.
