@@ -21,7 +21,11 @@ const kindOf = (): Kind => (/^\/watch/.test(location.pathname) ? 'watch' : /^\/s
 let on = false, frame: HTMLIFrameElement | null = null, mounted: Kind = null, wired = false, shortsStarted = false, posTimer = 0, lastVideo = '';
 // both screens are kept once made (hidden when not used): going back to a video or a Short shows the screen at once instead of loading it again
 const frames: Partial<Record<'watch' | 'shorts', HTMLIFrameElement>> = {}, ready: Partial<Record<'watch' | 'shorts', boolean>> = {};
+// for the diagnostics report (takeover.ts reads it when a video's screen is slow): was each screen made, did its page load, did it say it was ready
+const loads: Record<'watch' | 'shorts', number> = { watch: 0, shorts: 0 };
+let why = 'not run';
 const w = window as W;
+w.__tvDeskInfo = (): string => [`${why} mounted ${mounted ?? 'none'}`, ...(['watch', 'shorts'] as const).map((k) => `${frames[k] ? (frames[k]!.isConnected ? 'made' : 'gone') : 'none'} loads ${loads[k]} ${ready[k] ? 'ready' : 'not ready'}`)].join('|');
 
 function post(fn: string, arg: string, to: HTMLIFrameElement | null | undefined = frame): void { try { to?.contentWindow?.postMessage({ tvDesk: 1, fn, arg }, '*'); } catch { /* frame gone */ } }
 /** Something worth knowing in the next diagnostics report (names and numbers only; the background keeps the last few). */
@@ -160,6 +164,7 @@ function make(kind: 'watch' | 'shorts'): HTMLIFrameElement {
   f = document.createElement('iframe');
   f.id = 'tv-desk-' + kind; f.setAttribute('allow', 'clipboard-write; fullscreen');
   f.style.cssText = HIDDEN;
+  f.addEventListener('load', () => { loads[kind]++; });
   f.src = rt().getURL(`${kind === 'watch' ? 'watch-ui' : 'shorts-ui'}.html?desk=1`);
   // a child of <html>: YouTube's <body> is hidden under TurboViewer (takeover.ts, the layout below), and a frame inside it would be hidden too (round 20)
   document.documentElement.appendChild(f);
@@ -200,8 +205,9 @@ function videoChanged(): void {
 export function desktopOwn(look: Look): void {
   if (look.theme?.bg && /^#[0-9a-f]{6}$/i.test(look.theme.bg)) backdropBg = look.theme.bg;
   const want = !!look.ownPlayer && location.hostname === 'www.youtube.com';
-  if (want !== on) {
+  if (want !== on || w.__tvDeskWanted === undefined) { // the first call always decides: takeover.ts waits for a video's screen only when this says yes
     on = want;
+    why = !look.ownPlayer ? 'switch off' : want ? 'on' : 'not www';
     w.__TV_OWN_WATCH = want; w.__tvDeskWanted = want; // takeover.ts keeps its cover over a video page until this screen is ready
     w.__tvDeskShorts = want;
     if (want) { wire(); preload(); if (!shortsStarted) { shortsStarted = true; w.__TV_OWN_SHORTS = true; startShortsPage(w as never, () => undefined); } }

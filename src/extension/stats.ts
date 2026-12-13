@@ -366,7 +366,25 @@ window.addEventListener('message', (e) => {
     const why = String(d.tvActDone.why ?? '');
     toast(d.tvActDone.ok ? 'Saved to Watch later' : why === 'not signed in' ? 'Sign in to YouTube to use Watch later.' : `YouTube did not save it (${why || 'no reason given'}).`);
   } else if (typeof d?.tvQueued === 'number') toast(`Added to queue (${d.tvQueued} waiting). It plays when the current video ends.`);
+  else if ((d as { tvDiagAsk?: unknown } | null)?.tvDiagAsk) tellDiagReady();
+  else if ((d as { tvDiagSend?: unknown } | null)?.tvDiagSend) void sendDiagFromWait();
 });
+/** Diagnostics filled in (switched on, with a token): YouTube's loading screen (takeover.ts) then offers to send a report from there. */
+function tellDiagReady(): void {
+  if (framed) window.parent.postMessage({ tvDiag: { ready: !!(state.diag.on && state.diag.token.trim()) } }, 'https://www.youtube.com');
+}
+/** "Send diagnostics" on the loading screen: the same report as This extension → Diagnostics, with what the youtube.com page just measured. */
+async function sendDiagFromWait(): Promise<void> {
+  const answer = (ok: boolean, msg: string) => window.parent.postMessage({ tvDiagSent: { ok, msg: msg.slice(0, 160) } }, 'https://www.youtube.com');
+  if (!framed || !state.diag.on || !state.diag.token.trim()) { answer(false, 'Diagnostics are not switched on.'); return; }
+  try {
+    state.deskEvents = await getMeta<Record<string, unknown>[]>('deskEvents', []);
+    state.frameProbe = await getMeta<{ at: number; version: string; probe: Record<string, unknown>[] } | null>('frameProbe', null);
+    state.previewProbe = await getMeta<PreviewProbe | null>('previewProbe', null);
+    const path = await sendReport(state.diag.repo, state.diag.token, buildReport(diagInput()));
+    answer(true, `Sent: ${path}`);
+  } catch (err) { answer(false, `Not sent: ${(err as Error).message}`); }
+}
 
 function feedCardHtml(c: FeedCard, cls = ''): string {
   // a Short with no picture in the data: YouTube's own vertical frame of it (same image host as every other thumbnail)
@@ -723,7 +741,7 @@ function diagInput() {
     appearance: appearanceFacts(),
     parity: null, // the sanitised sample is gone (owner, round 12): the recipe-driven report replaces it
     accounts: listAccounts(w).filter((a) => a.name).length, imports: state.imports.length,
-    settings: { thumbnails: state.thumbs, captionSize: l.captions.size, captionStyle: l.captions.edge !== 'none' || l.captions.font !== 'default' || l.captions.color !== DEFAULT_CAPTIONS.color, pageTheme: l.page, themeKnown: !!l.theme, themeDark: l.theme?.dark ?? true, autoUpdate: state.autoUpdate },
+    settings: { thumbnails: state.thumbs, captionSize: l.captions.size, captionStyle: l.captions.edge !== 'none' || l.captions.font !== 'default' || l.captions.color !== DEFAULT_CAPTIONS.color, pageTheme: l.page, themeKnown: !!l.theme, themeDark: l.theme?.dark ?? true, autoUpdate: state.autoUpdate, ownPlayer: l.ownPlayer, playerSwitchUsed: !!l.playerChosen },
   };
 }
 
@@ -1170,7 +1188,7 @@ async function toggled(id: string, on: boolean): Promise<void> {
   else if (id === 'pipOn') appNative()?.setPipAuto?.(on);
   else if (id === 'adsOn') appNative()?.setAdsBlocked?.(on);
   else if (id === 'lk-capauto') { state.look.captions.auto = on; await saveLook(); render(); }
-  else if (id === 'lk-player') { state.look.ownPlayer = on; await saveLook(); }
+  else if (id === 'lk-player') { state.look.ownPlayer = on; state.look.playerChosen = true; await saveLook(); }
   else if (id === 'lk-page') { state.look.page = on ? 'app' : 'off'; await saveLook(); }
 }
 
@@ -1427,6 +1445,7 @@ function wire(): void {
   try { await load(); } catch (e) { loadError = `The history could not be loaded: ${e instanceof Error ? e.message : String(e)}`; }
   feedback.refresh();
   tell(loadError ? `error: ${loadError.slice(0, 160)}` : 'loaded');
+  tellDiagReady();
   // measured again once loaded (2026.12.27 stored this only here and the owner's report had none, so it now goes to the parent too)
   if (framed) setTimeout(() => sendProbe('after-load'), 4000);
   watchThemeTokens((t) => { void themeChanged(t); });

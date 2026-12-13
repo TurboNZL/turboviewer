@@ -632,7 +632,7 @@ public class MainActivity extends Activity {
     private boolean ownPlayerOn() {
         try {
             String m = store.getMeta("look");
-            return m.isEmpty() || new JSONObject(m).optBoolean("ownPlayer", true);
+            if (m.isEmpty()) return true; JSONObject o = new JSONObject(m); return !o.optBoolean("playerChosen", false) || o.optBoolean("ownPlayer", true); // only the switch itself counts (round 21, same as normalizeLook)
         } catch (Exception e) {
             return true;
         }

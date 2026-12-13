@@ -133,7 +133,7 @@ if (typeof document !== 'undefined' && (globalThis as unknown as { __TV_TEST__?:
   // The app's look on YouTube (theme colours and captions, set in TurboViewer's settings); read again whenever this tab comes back.
   let lastLook: Look = normalizeLook(null);
   // the own player and Shorts screens on a computer (desktop-own.ts) are decided first: applyLook then picks the page script that matches
-  const look = () => Promise.resolve(api.runtime.sendMessage({ type: 'look' })).then((l) => { lastLook = normalizeLook(l ?? null); desktopOwn(lastLook); applyLook(l ?? null); }).catch(() => undefined);
+  const look = () => Promise.resolve(api.runtime.sendMessage({ type: 'look' })).then((l) => { (window as unknown as { __tvLookAt?: number }).__tvLookAt = performance.now(); lastLook = normalizeLook(l ?? null); desktopOwn(lastLook); applyLook(l ?? null); }).catch(() => undefined);
   watchDesktopOwn(() => lastLook);
   // the quality row in YouTube's own player menu (quality-menu.ts) keeps its choice as the default, like TurboViewer's settings
   (window as unknown as { __tvSaveQuality?: (q: string) => void }).__tvSaveQuality = (q) => { void Promise.resolve(api.runtime.sendMessage({ type: 'set-quality', q })).catch(() => undefined); };
