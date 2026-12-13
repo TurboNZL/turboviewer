@@ -9,7 +9,7 @@
  * Nothing here is reported anywhere but to the app on this phone; the events it reports for diagnostics carry names and numbers only.
  */
 import { activeVideo } from './active-video.ts';
-import { spaNavigate } from './player-api.ts';
+import { spaNavigate, ytCfg } from './player-api.ts';
 import { findCommentsToken, parseComments, safePicture } from '../core/comments.ts';
 
 type Ev = Record<string, string | number | boolean>;
@@ -113,6 +113,8 @@ export function startShortsPage(w: W, report: (e: Ev) => void): void {
     return safePicture(img?.currentSrc || img?.src || '');
   };
   const domTitle = () => (q('yt-shorts-video-title-view-model')?.textContent || '').trim().slice(0, 300);
+  // (round 23) the handle the Short's own bar shows (@name) wins over the player data's display name, so every Short names its channel the same way (owner: the first one used the name)
+  const handleOr = (dom: string, data?: string): string => (/^@\S+$/.test(dom) ? dom : data || dom);
   const domChannel = () => (q('yt-reel-channel-bar-view-model a, yt-reel-channel-bar-view-model')?.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 100);
 
   let last = '', lastSent = 0, lastId = '';
@@ -126,7 +128,7 @@ export function startShortsPage(w: W, report: (e: Ev) => void): void {
     const lb = likeButton(), db = dislikeButton();
     const st = {
       on: true, own, id,
-      title: m.title || domTitle(), channel: m.channel || domChannel(), channelId: m.channelId || '', avatar: avatar(m.channelId || ''),
+      title: m.title || domTitle(), channel: handleOr(domChannel(), m.channel), channelId: m.channelId || '', avatar: avatar(m.channelId || ''),
       views: m.views || '', likes: countText(lb) || m.likes || '', liked: lb?.getAttribute('aria-pressed') === 'true',
       disliked: db?.getAttribute('aria-pressed') === 'true', comments: countText(commentButton()),
       canLike: !!lb, canComment: true,
@@ -211,7 +213,7 @@ export function startShortsPage(w: W, report: (e: Ev) => void): void {
   w.__tvShortsGo = go;
 
   // ---- comments, from YouTube's own data endpoint ----
-  const cfg = (k: string): unknown => { try { return w.ytcfg?.get ? w.ytcfg.get(k) : w.ytcfg?.data_?.[k]; } catch { return undefined; } };
+  const cfg = (k: string): unknown => ytCfg(w, doc, k);
   const innertube = async (body: Record<string, unknown>): Promise<unknown> => {
     const keyParam = typeof cfg('INNERTUBE_API_KEY') === 'string' ? '&key=' + encodeURIComponent(cfg('INNERTUBE_API_KEY') as string) : '';
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };

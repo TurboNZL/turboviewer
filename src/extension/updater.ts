@@ -53,7 +53,7 @@ export async function pickFolder(): Promise<string> {
  * Nothing is written through the browser's downloads, so no save boxes.
  */
 export const NATIVE_HOST = 'com.turbonzl.turboviewer';
-export interface HelperInfo { helper: number; folder: string; version: string; distro?: string }
+export interface HelperInfo { helper: number; folder: string; version: string; distro?: string; browser?: string }
 export const canUseHelper = () => !nativeApp() && typeof api.runtime.connectNative === 'function';
 
 /** Talks to the helper; `onStep` gets progress lines; resolves with the helper's final answer. */
@@ -78,7 +78,7 @@ function askHelper(req: { type: string; [k: string]: unknown }, onStep: (m: stri
 /** null when the helper is not installed (the browser cannot find it). */
 export async function helperInfo(): Promise<HelperInfo | null> {
   if (!canUseHelper()) return null;
-  try { const r = await askHelper({ type: 'hello' }, () => undefined, 5000); return { helper: Number(r.helper), folder: String(r.folder ?? ''), version: String(r.version ?? ''), distro: String(r.distro ?? '') }; } catch { return null; }
+  try { const r = await askHelper({ type: 'hello' }, () => undefined, 5000); return { helper: Number(r.helper), folder: String(r.folder ?? ''), version: String(r.version ?? ''), distro: String(r.distro ?? ''), browser: String(r.browser ?? '') }; } catch { return null; }
 }
 
 /** "Update now": the helper installs the latest release into its folder; then the extension reloads to pick up the new files. */

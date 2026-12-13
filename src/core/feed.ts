@@ -20,6 +20,8 @@ export interface FeedCard {
   avatar: string;
   /** which renderer it came from (diagnostics) */
   from: string;
+  /** YouTube's own feedback tokens from the card's menu (round 23): "Not interested" and "Don't recommend channel", when the card offers them */
+  ni?: string; nc?: string;
 }
 export interface FeedParse { cards: FeedCard[]; more: boolean; append: boolean; renderers: Record<string, number> }
 
@@ -186,6 +188,32 @@ const SKIP = /^(adSlotRenderer|promotedSparklesWebRenderer|promotedVideoRenderer
 /** A renderer name: camelCase letters ending in Renderer or ViewModel (never an id: ids have digits, - or _). */
 export const RENDERER = /^[a-z][a-zA-Z]{2,60}(Renderer|ViewModel)$/;
 
+const TOKEN = /^[A-Za-z0-9_\-=%+/]{20,2000}$/;
+/** The card menu's feedback tokens: an item's label or icon says which (NOT_INTERESTED / "Not interested", REMOVE / "Don't recommend channel"). */
+export function feedbackTokens(card: unknown): { ni?: string; nc?: string } {
+  const out: { ni?: string; nc?: string } = {};
+  let budget = 4000;
+  const label = (o: O): string => {
+    const t = o.title, x = o.text, ic = o.icon;
+    const s = isObj(t) && typeof t.content === 'string' ? t.content : isObj(x) && typeof x.simpleText === 'string' ? x.simpleText : isObj(x) && Array.isArray(x.runs) && isObj(x.runs[0]) && typeof x.runs[0].text === 'string' ? x.runs[0].text : '';
+    const icon = isObj(ic) && typeof ic.iconType === 'string' ? ic.iconType : '';
+    return `${icon} ${s}`.trim();
+  };
+  const walk = (v: unknown, hint: string, depth: number): void => {
+    if (budget-- <= 0 || depth > 40 || v === null || typeof v !== 'object') return;
+    if (Array.isArray(v)) { for (const x of v) walk(x, hint, depth + 1); return; }
+    const o = v as O, own = label(o) || hint;
+    const fe = o.feedbackEndpoint;
+    if (isObj(fe) && typeof fe.feedbackToken === 'string' && TOKEN.test(fe.feedbackToken)) {
+      if (/NOT_INTERESTED|not interested/i.test(own) && !out.ni) out.ni = fe.feedbackToken;
+      else if (/\bREMOVE\b|recommend.{0,12}channel/i.test(own) && !out.nc) out.nc = fe.feedbackToken;
+    }
+    for (const k in o) walk(o[k], own, depth + 1);
+  };
+  walk(card, '', 0);
+  return out;
+}
+
 /** Cards in a YouTube response, in page order, without duplicates. `append` says it continues the previous page (scrolling). */
 export function parseFeed(json: unknown, maxNodes = 200_000): FeedParse {
   const cards: FeedCard[] = [], seen = new Set<string>(), renderers: Record<string, number> = {};
@@ -201,6 +229,7 @@ export function parseFeed(json: unknown, maxNodes = 200_000): FeedParse {
       const make = CARD[k];
       if (make && isObj(val)) {
         const c = make(val, k);
+        if (c) { const fb = feedbackTokens(val); if (fb.ni) c.ni = fb.ni; if (fb.nc) c.nc = fb.nc; }
         if (c) { const key = `${c.kind === 'playlist' ? 'p' : 'v'}:${c.id}`; if (!seen.has(key)) { seen.add(key); cards.push(c); } continue; }
       }
       walk(val, depth + 1);
@@ -213,12 +242,13 @@ export function parseFeed(json: unknown, maxNodes = 200_000): FeedParse {
 }
 
 /** The pages whose data is a feed of cards. */
-export type FeedPage = 'home' | 'subscriptions' | 'search' | 'channel' | 'watch';
-export const FEED_PAGES: readonly FeedPage[] = ['home', 'subscriptions', 'search', 'channel', 'watch'];
+export type FeedPage = 'home' | 'subscriptions' | 'search' | 'channel' | 'watch' | 'playlist';
+export const FEED_PAGES: readonly FeedPage[] = ['home', 'subscriptions', 'search', 'channel', 'watch', 'playlist'];
 export function feedPageOf(path: string): FeedPage | null {
   if (path === '/' || path === '') return 'home';
   if (path.startsWith('/feed/subscriptions')) return 'subscriptions';
   if (path.startsWith('/results')) return 'search';
+  if (path.startsWith('/playlist')) return 'playlist'; // Watch later, Liked videos and other lists as our own screen (round 23)
   if (path.startsWith('/watch')) return 'watch'; // the videos YouTube suggests beside the one playing (round 15: our own watch screen)
   if (path.startsWith('/@') || path.startsWith('/channel/') || path.startsWith('/c/') || path.startsWith('/user/')) return 'channel';
   return null;
@@ -230,6 +260,7 @@ export function pageOfResponse(json: unknown): FeedPage | null {
   const id = get(json, 'endpoint', 'browseEndpoint', 'browseId');
   if (id === 'FEwhat_to_watch') return 'home';
   if (id === 'FEsubscriptions') return 'subscriptions';
+  if (typeof id === 'string' && /^VL[\w-]{2,64}$/.test(id)) return 'playlist';
   if (typeof id === 'string' && CHANNEL_ID.test(id)) return 'channel';
   if (json.estimatedResults !== undefined || get(json, 'endpoint', 'searchEndpoint') !== undefined) return 'search';
   return null;

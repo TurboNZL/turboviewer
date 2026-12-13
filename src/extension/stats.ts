@@ -57,7 +57,7 @@ const urlTab = new URLSearchParams(location.search).get('tab');
 const state = {
   feed: null as null | { cards: FeedCard[]; more: boolean; at: number },
   feedState: '' as '' | 'loading' | 'empty' | 'failed' | 'permission', feedMsg: '',
-  tab: (TABS.some(([id]) => id === urlTab) || urlTab === 'home' || urlTab === 'you' ? urlTab : 'overview') as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], update: null as UpdateState | null, autoUpdate: true, helper: undefined as HelperInfo | null | undefined, safety: undefined as SafetyCopy | null | undefined, safetyOn: true, persisted: undefined as boolean | undefined, copied: false, updateProblem: '', folder: '', updateMsg: '', updateBusy: false, thumbs: true, channelPics: true, appFlags: { ownHome: true, ownShorts: true, webDock: true, ytFallback: false } as Record<string, boolean>, frameProbe: null as { at: number; version: string; probe: Record<string, unknown>[] } | null, previewProbe: null as PreviewProbe | null, deskEvents: [] as Record<string, unknown>[], diag: DEFAULT_DIAG as DiagSettings, diagShow: false, diagMsg: '', look: normalizeLook(null) as Look, sync: { address: '', code: '', busy: false, msg: '', addrIn: '', codeIn: '', phones: [] as Phone[], finding: false, searched: false, qr: null as null | { link: string; stop: () => void }, pending: null as null | { body: string; code: string; device: string; count: number }, auto: false }, device: 'This browser', account: '', importAccount: '',
+  tab: (TABS.some(([id]) => id === urlTab) || urlTab === 'home' || urlTab === 'you' ? urlTab : 'overview') as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], update: null as UpdateState | null, autoUpdate: true, helper: undefined as HelperInfo | null | undefined, safety: undefined as SafetyCopy | null | undefined, safetyOn: true, persisted: undefined as boolean | undefined, copied: false, updateProblem: '', folder: '', updateMsg: '', updateBusy: false, thumbs: true, channelPics: true, appFlags: { ownHome: true, ownShorts: true, webDock: true, ytFallback: false } as Record<string, boolean>, frameProbe: null as { at: number; version: string; probe: Record<string, unknown>[] } | null, previewProbe: null as PreviewProbe | null, deskEvents: [] as Record<string, unknown>[], diag: DEFAULT_DIAG as DiagSettings, diagShow: false, diagMsg: '', look: normalizeLook(null) as Look, sync: { address: '', code: '', asking: '', busy: false, msg: '', addrIn: '', codeIn: '', phones: [] as Phone[], finding: false, searched: false, qr: null as null | { link: string; stop: () => void }, pending: null as null | { body: string; code: string; device: string; count: number }, auto: false }, device: 'This browser', account: '', importAccount: '',
   top: { kind: 'channels' as 'channels' | 'videos', by: 'plays' as 'plays' | 'ms' }, metric: 'auto' as 'auto' | 'plays' | 'ms', historyLimit: 100, notice: null as { kind: 'ok' | 'bad'; text: string } | null,
 };
 
@@ -202,7 +202,9 @@ async function load(): Promise<void> {
   void helperInfo().then(async (h) => {
     state.helper = h;
     // the helper can read the distribution's own name; an untouched default "Linux on X" becomes "Arch Linux on X"
-    if (h?.distro && /^Linux on /.test(state.device) && state.device === defaultDevice()) { state.device = defaultDevice(h.distro); await setMeta('device', state.device); }
+    // an untouched default name ("Linux on Google Chrome", or one an older version made from them) gets the distro and the real browser
+    const untouched = state.device === defaultDevice() || (!!h?.distro && state.device === defaultDevice(h.distro));
+    if (h && (h.distro || h.browser) && untouched) { const nm = defaultDevice(h.distro, h.browser); if (nm !== state.device) { state.device = nm; await setMeta('device', state.device); } }
     if (state.tab === 'app') render();
   });
   state.safetyOn = await getMeta('safetyCopy', true);
@@ -345,6 +347,7 @@ async function fillRecentThumbs(ids: string[]): Promise<void> {
   } finally { thumbFilling = false; }
 }
 function youView(now: number): string {
+  if (list) return listView();
   const recent = [...visible()].filter((w) => w.exact).sort((a, b) => b.ts - a.ts).slice(0, 8);
   const today = visible().filter((w) => dayKeyOf(w.ts) === dayKeyOf(now));
   const ms = today.reduce((a, w) => a + w.ms, 0);
@@ -372,6 +375,37 @@ function youView(now: number): string {
 const MORE_ICON = '<circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="19" r="1.6"/>';
 let cardMenu: HTMLElement | null = null, actSeq = 0;
 const actWaiting = new Map<number, string>();
+/** Watch later, Liked videos and other lists as TurboViewer's own screen under You (round 23, owner), instead of YouTube's page. */
+let list: null | { id: string; title: string; cards: FeedCard[]; state: 'loading' | 'ok' | 'failed'; why: string } = null;
+const LIST_NAMES: Record<string, string> = { WL: 'Watch later', LL: 'Liked videos' };
+function openList(id: string): boolean {
+  if (!/^[\w-]{2,64}$/.test(id)) return false;
+  const nat = appNative();
+  if (!framed && !nat?.loadList) return false; // TurboViewer in its own tab: YouTube's page, as before
+  list = { id, title: LIST_NAMES[id] ?? 'Playlist', cards: [], state: 'loading', why: '' };
+  if (nat?.loadList) { if (!nat.loadList(id)) return false; }
+  else {
+    const n = ++actSeq; actWaiting.set(n, 'list:' + id);
+    window.parent.postMessage({ tvAct: { a: 'list', id, n } }, 'https://www.youtube.com');
+    setTimeout(() => { if (actWaiting.delete(n) && list?.id === id && list.state === 'loading') { list.state = 'failed'; list.why = 'no answer'; rerenderYou(); } }, 15_000);
+  }
+  jumpTop(); rerenderYou();
+  return true;
+}
+function rerenderYou(): void { if (state.tab === 'you') render(); }
+/** The app (Android): YouTube's hidden page has the list now */
+(window as unknown as { __tvList?: () => void }).__tvList = () => {
+  if (!list) return;
+  try { const o = JSON.parse(appNative()?.feed?.('playlist') || '{}') as { cards?: unknown }; const c = cleanCards(o.cards); if (c) { list.cards = c.filter((x) => x.kind !== 'playlist'); list.state = 'ok'; rerenderYou(); } } catch { /* keep waiting */ }
+};
+function listView(): string {
+  const l = list!;
+  const back = `<button type="button" class="btn btn-ghost" data-list-back>‹ You</button>`;
+  const body = l.state === 'loading' ? '<div class="card feed-wait"><p>Loading…</p></div>'
+    : l.state === 'failed' ? `<div class="card"><p>${l.why === 'not signed in' ? 'Sign in to YouTube to see this list.' : 'YouTube did not send this list.'}</p><p><button type="button" class="btn" data-yt="/playlist?list=${esc(l.id)}" data-list-yt>Open it on YouTube</button></p></div>`
+    : l.cards.length ? `<div class="feed-grid">${l.cards.map((c) => feedCardHtml(c)).join('')}</div>` : '<p class="muted">Nothing here yet.</p>';
+  return `${back}<h2>${esc(l.title)}</h2>${body}`;
+}
 function closeCardMenu(): void { cardMenu?.remove(); cardMenu = null; }
 function toast(text: string): void {
   let t = document.getElementById('tvToast');
@@ -383,7 +417,10 @@ function openCardMenu(btn: HTMLElement): void {
   const id = btn.dataset.more ?? '', kind = btn.dataset.mk ?? 'video';
   if (cardMenu?.dataset.for === id) { closeCardMenu(); return; }
   closeCardMenu();
-  const items: [string, string][] = [['wl', 'Save to Watch later'], ...(kind !== 'short' ? [['queue', 'Add to queue'] as [string, string]] : []), ['copy', 'Copy link'], ['tab', 'Open in a new tab']];
+  const card = state.feed?.cards.find((c) => c.id === id);
+  // round 23 (owner): "Not interested" dislikes a video and uses YouTube's own Not interested for a Short; "Don't recommend channel" when YouTube offers it
+  const extra: [string, string][] = [...(kind === 'short' ? (card?.ni ? [['ni', 'Not interested'] as [string, string]] : []) : [['ni', 'Not interested'] as [string, string]]), ...(card?.nc ? [['nc', 'Don’t recommend channel'] as [string, string]] : [])];
+  const items: [string, string][] = [...extra, ['wl', 'Save to Watch later'], ...(kind !== 'short' ? [['queue', 'Add to queue'] as [string, string]] : []), ['copy', 'Copy link'], ['tab', 'Open in a new tab']];
   const m = document.createElement('div');
   m.className = 'card bt-popover feed-menu'; m.setAttribute('role', 'menu'); m.dataset.for = id;
   m.innerHTML = items.map(([a, t]) => `<button type="button" class="btn btn-ghost" role="menuitem" data-mi="${a}" data-id="${esc(id)}" data-mk="${esc(kind)}">${esc(t)}</button>`).join('');
@@ -398,6 +435,17 @@ function cardAction(a: string, id: string, kind: string): void {
   closeCardMenu();
   if (!/^[\w-]{6,20}$/.test(id)) return;
   const path = kind === 'short' ? `/shorts/${id}` : `/watch?v=${id}`, url = `https://www.youtube.com${path}`;
+  if (a === 'ni' || a === 'nc') {
+    if (!framed) { toast('This works when TurboViewer is open on youtube.com.'); return; }
+    const card = state.feed?.cards.find((c) => c.id === id);
+    const token = a === 'nc' ? card?.nc : kind === 'short' ? card?.ni : '';
+    const n = ++actSeq; actWaiting.set(n, a);
+    window.parent.postMessage({ tvAct: token ? { a: 'fb', token, n } : { a: 'dislike', id, n } }, 'https://www.youtube.com');
+    // the card leaves Home at once (YouTube's own menu does the same)
+    if (state.feed) { const ch = card?.channelId; state.feed.cards = state.feed.cards.filter((c) => c.id !== id && !(a === 'nc' && ch && c.channelId === ch)); const v = document.getElementById('view'); if (v && state.tab === 'home') drawHome(v); }
+    setTimeout(() => { if (actWaiting.delete(n)) toast('YouTube did not answer. Try again in a moment.'); }, 12_000);
+    return;
+  }
   if (a === 'wl') {
     if (!framed) { toast('Saving to Watch later works when TurboViewer is open on youtube.com.'); return; }
     const n = ++actSeq; actWaiting.set(n, id);
@@ -416,7 +464,21 @@ addEventListener('scroll', () => closeCardMenu(), true);
 window.addEventListener('message', (e) => {
   if (e.origin !== 'https://www.youtube.com' || e.source !== window.parent) return;
   const d = e.data as { tvActDone?: { n?: number; ok?: boolean; why?: string }; tvQueued?: number } | null;
-  if (d?.tvActDone && actWaiting.delete(Number(d.tvActDone.n))) {
+  const was = d?.tvActDone ? actWaiting.get(Number(d.tvActDone.n)) : undefined;
+  if (d?.tvActDone && was?.startsWith('list:') && actWaiting.delete(Number(d.tvActDone.n))) {
+    const r = d.tvActDone as { ok?: boolean; why?: string; cards?: unknown; title?: unknown };
+    if (list && 'list:' + list.id === was) {
+      const c = r.ok ? cleanCards(r.cards) : null;
+      if (c) { list.cards = c.filter((x) => x.kind !== 'playlist'); list.state = 'ok'; if (typeof r.title === 'string' && r.title && !LIST_NAMES[list.id]) list.title = r.title.slice(0, 120); }
+      else { list.state = 'failed'; list.why = String(r.why ?? ''); }
+      rerenderYou();
+    }
+    return;
+  }
+  if (d?.tvActDone && (was === 'ni' || was === 'nc') && actWaiting.delete(Number(d.tvActDone.n))) {
+    const why = String(d.tvActDone.why ?? '');
+    toast(d.tvActDone.ok ? (was === 'nc' ? 'YouTube won’t recommend this channel' : 'Got it, YouTube will show fewer like this') : why === 'not signed in' ? 'Sign in to YouTube for this.' : `YouTube did not take it (${why || 'no reason given'}).`);
+  } else if (d?.tvActDone && actWaiting.delete(Number(d.tvActDone.n))) {
     const why = String(d.tvActDone.why ?? '');
     toast(d.tvActDone.ok ? 'Saved to Watch later' : why === 'not signed in' ? 'Sign in to YouTube to use Watch later.' : `YouTube did not save it (${why || 'no reason given'}).`);
   } else if (typeof d?.tvQueued === 'number') toast(`Added to queue (${d.tvQueued} waiting). It plays when the current video ends.`);
@@ -470,12 +532,13 @@ function shortViews(s: string): string {
   return Number.isFinite(n) ? new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(n) : s;
 }
 /** A real default name for this device: "Linux on Brave". Browsers do not tell a page the computer's own name. */
-function defaultDevice(distro = ''): string {
+function defaultDevice(distro = '', named = ''): string {
   const n = navigator as Navigator & { brave?: unknown; userAgentData?: { platform?: string; brands?: { brand: string }[] } };
   const ua = navigator.userAgent;
   const os = n.userAgentData?.platform || (/Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows' : /Mac OS X/.test(ua) ? 'macOS' : /CrOS/.test(ua) ? 'ChromeOS' : /Linux/.test(ua) ? 'Linux' : 'This device');
   const brands = (n.userAgentData?.brands ?? []).map((b) => b.brand).filter((b) => !/Not.?A.?Brand|Chromium/i.test(b));
-  const browser = n.brave ? 'Brave' : /Helium/i.test(ua) || brands.some((b) => /Helium/i.test(b)) ? 'Helium' : /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /Vivaldi/.test(ua) ? 'Vivaldi' : /Firefox\//.test(ua) ? 'Firefox' : brands[0] || (/Chrome\//.test(ua) ? 'Chrome' : 'a browser');
+  // the helper names the browser that started it (round 23: Helium tells pages it is Google Chrome)
+  const browser = /^[A-Z][A-Za-z]{2,15}$/.test(named) ? named : n.brave ? 'Brave' : /Helium/i.test(ua) || brands.some((b) => /Helium/i.test(b)) ? 'Helium' : /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /Vivaldi/.test(ua) ? 'Vivaldi' : /Firefox\//.test(ua) ? 'Firefox' : brands[0] || (/Chrome\//.test(ua) ? 'Chrome' : 'a browser');
   return `${os === 'Linux' && distro ? distro : os} on ${browser}`.slice(0, 40);
 }
 /** The three lists of the Home page: full rows of videos above the Shorts row (never one card alone on a row), the Shorts, then the rest. */
@@ -561,6 +624,7 @@ function cleanCards(list: unknown): FeedCard[] | null {
   return (list as FeedCard[]).filter((c) => c && /^[A-Za-z0-9_-]{10,64}$/.test(c.id) && ['video', 'short', 'live', 'playlist'].includes(c.kind)).slice(0, 300).map((c): FeedCard => ({
     id: c.id, kind: c.kind, title: str(c.title, 200), channel: str(c.channel, 100), channelId: str(c.channelId, 40), length: str(c.length, 12), views: str(c.views, 40), age: str(c.age, 40),
     thumb: typeof c.thumb === 'string' && /^https:\/\/i\d?\.ytimg\.com\/[^"'\s]+$/.test(c.thumb) ? c.thumb : '', avatar: typeof c.avatar === 'string' && /^https:\/\/yt3\.(ggpht|googleusercontent)\.com\/[^"'\s]+$/.test(c.avatar) ? c.avatar : '', from: '',
+    ...(typeof c.ni === 'string' && /^[A-Za-z0-9_\-=%+/]{20,2000}$/.test(c.ni) ? { ni: c.ni } : {}), ...(typeof c.nc === 'string' && /^[A-Za-z0-9_\-=%+/]{20,2000}$/.test(c.nc) ? { nc: c.nc } : {}),
   }));
 }
 async function loadFeed(): Promise<void> {
@@ -773,7 +837,7 @@ function youtubeLook(): string {
     </div><p class="muted">Applies to YouTube’s own captions (turn them on with CC in the player). <button class="btn" id="lk-reset-cap">Reset</button></p></div>`;
 }
 
-interface AppNative { feed?: (page: string) => string; feedMore?: () => void; feedReload?: () => void; setRecipe?: (json: string) => boolean; recipeVersion?: () => number; openYoutube?: (path: string) => void; adsBlocked?: () => boolean; setAdsBlocked?: (on: boolean) => void; pipAuto?: () => boolean; setPipAuto?: (on: boolean) => void; setFlag?: (key: string, on: boolean) => void; showKeyboard?: () => void; event?: (json: string) => void; checkShorts?: (idsJson: string) => string; fetchPictures?: (idsJson: string) => string; dockPad?: () => number }
+interface AppNative { feed?: (page: string) => string; feedMore?: () => void; feedReload?: () => void; setRecipe?: (json: string) => boolean; recipeVersion?: () => number; openYoutube?: (path: string) => void; adsBlocked?: () => boolean; setAdsBlocked?: (on: boolean) => void; pipAuto?: () => boolean; setPipAuto?: (on: boolean) => void; setFlag?: (key: string, on: boolean) => void; showKeyboard?: () => void; event?: (json: string) => void; checkShorts?: (idsJson: string) => string; fetchPictures?: (idsJson: string) => string; dockPad?: () => number; loadList?: (id: string) => boolean }
 const appNative = () => (globalThis as unknown as { TVNative?: AppNative }).TVNative;
 
 /** Settings that only exist in the Android app (the extension leaves them to the browser). */
@@ -844,7 +908,7 @@ function appTab(): string {
   return `${state.notice ? `<div class="notice ${state.notice.kind}" role="status">${esc(state.notice.text)}</div>` : ''}${settings}${youtubeLook()}${appOnly()}${updatesCard()}${diagCard()}`;
 }
 
-interface SyncNative { syncStart?: (sealed: string) => string; syncTake?: () => string | null; syncRunning?: () => boolean; syncStop?: () => void }
+interface SyncNative { syncCode?: (code: string) => void; syncAsking?: () => string; syncAnswer?: (yes: boolean) => void; syncStart?: (sealed: string) => string; syncTake?: () => string | null; syncRunning?: () => boolean; syncStop?: () => void }
 const syncNative = () => (globalThis as unknown as { TVNative?: SyncNative }).TVNative;
 
 /** LAN sync: the phone shows an address and a code; the computer types them in. Both sides end up with every watch from both. */
@@ -853,21 +917,20 @@ function syncCard(): string {
   const msg = y.msg ? `<div class="notice" role="status">${esc(y.msg)}</div>` : '';
   if (n?.syncStart) {
     const on = !!y.code && (n.syncRunning?.() ?? true);
-    return `<h2>Pair other devices</h2><div class="card">${on
-      ? `<p>On the computer, open TurboViewer, go to Data, and under <b>Sync with your phone</b> press <b>Start search</b> (or type the address under Pair manually), then type the code:</p><div class="sync-big"><span class="muted">Phone address</span><b>${esc(y.address)}</b><span class="muted">Code</span><b>${esc(y.code)}</b></div><p class="muted">Keep this screen open. It stops by itself after 10 minutes. Both devices end up with every watch from both.</p><div class="form"><button class="btn" id="syncStop">Stop</button></div>`
-      : `<p class="muted">Both devices need to be on the same Wi-Fi. Your history goes straight from this phone to the computer, locked with a code that is made fresh each time; nothing goes through the internet.</p><div class="form"><button class="btn btn-accent" id="syncServe"${y.busy ? ' disabled' : ''}>Let a computer sync with this phone</button></div>`}${msg}</div>`;
+    return `<h2>Pair devices</h2><div class="card">${on
+      ? `${y.asking ? `<div class="notice" role="alertdialog" aria-label="Pairing request"><p><b>${esc(y.asking)}</b> wants to pair with this phone.</p><div class="form"><button class="btn btn-accent" id="askYes">Accept</button><button class="btn" id="askNo">Decline</button></div></div>` : ''}<p>On the other device, open TurboViewer's <b>Pair devices</b> card and press <b>Start search</b>, or type this address under <b>Pair by address</b>. You'll be asked to accept it here.</p><div class="sync-big"><span class="muted">This phone's address</span><b>${esc(y.address)}</b></div><p class="muted">Keep this screen open. It stops by itself after 10 minutes. Both devices end up with every watch from both.</p><div class="form"><button class="btn" id="syncStop">Stop</button></div>`
+      : `<p class="muted">Both devices need to be on the same Wi-Fi. Your history goes straight from this phone to the computer, locked with a code that is made fresh each time; nothing goes through the internet.</p><div class="form"><button class="btn btn-accent" id="syncServe"${y.busy ? ' disabled' : ''}>Let another device pair</button></div>`}${msg}</div>`;
   }
   const helper = canUseHelper() && state.helper !== null;
-  const phones = y.phones.length ? `<div class="form">${y.phones.map((p) => `<button class="btn${normalizeAddress(y.addrIn) === normalizeAddress(p.address) ? ' btn-accent' : ''}" data-phone="${esc(p.address)}">${esc(p.name)} · ${esc(p.address)}</button>`).join('')}</div>` : y.searched ? '<p class="muted">No phone answered. Open Settings → Data on the phone and press <b>Start pairing</b>, then search again.</p>' : '';
+  const phones = y.phones.length ? `<div class="form">${y.phones.map((p) => `<button class="btn${normalizeAddress(y.addrIn) === normalizeAddress(p.address) ? ' btn-accent' : ''}" data-phone="${esc(p.address)}">${esc(p.name)} · ${esc(p.address)}</button>`).join('')}</div>` : y.searched ? '<p class="muted">Nothing answered. On the phone open Settings → Data and press <b>Let another device pair</b>, then search again. If the two are on different Wi-Fi bands and still nothing shows, pair by the phone\'s address below.</p>' : '';
   const pending = y.pending ? `<div class="notice" role="alertdialog" aria-label="Pairing request"><p><b>${esc(y.pending.device)}</b> wants to pair and sent ${y.pending.count} watch${y.pending.count === 1 ? '' : 'es'}.</p><div class="form"><button class="btn btn-accent" id="pairAccept">Accept</button><button class="btn" id="pairDecline">Decline</button></div></div>` : '';
-  return `<h2>Pair other devices</h2><div class="card">${pending}
-    ${helper ? `<p><b>Scan with your phone</b></p>${y.qr ? `<div class="sync-qr">${qrSvg(y.qr.link)}</div><p class="muted">Open TurboViewer on the phone (or its camera) and scan this. You will be asked to accept the phone here. The code works for 10 minutes. <button class="btn" id="qrStop">Stop</button></p>` : '<div class="form"><button class="btn btn-accent" id="qrShow">Show a code</button></div>'}
-    <hr><p><b>Pair over Wi-Fi</b></p><p class="muted">On the phone open Settings → Data and press <b>Start pairing</b>, then press Start search here.</p>
+  return `<h2>Pair devices</h2><div class="card">${pending}
+    ${helper ? `<p><b>Scan with your phone</b></p>${y.qr ? `<div class="sync-qr">${qrSvg(y.qr.link)}</div><p class="muted">Open TurboViewer on the phone (or its camera) and scan this. You will be asked to accept the phone here. The code works for 10 minutes. <button class="btn" id="qrStop">Stop</button></p>` : '<div class="form"><button class="btn btn-accent" id="qrShow">Show a QR to scan</button></div>'}
+    <hr><p><b>Pair over Wi-Fi</b></p><p class="muted">On the phone open Settings → Data and press <b>Let another device pair</b>, then search here and pick it. The phone asks you to accept.</p>
     <div class="form"><button class="btn" id="syncFind"${y.finding ? ' disabled' : ''}>${y.finding ? 'Searching…' : 'Start search'}</button></div>${phones}` : '<p class="muted">Install the TurboViewer helper (This extension → Updates) and this card shows a code to scan and can search the network for your phone. Without it, use the manual option below.</p>'}
-    <details class="more"><summary>Pair manually</summary>
-    <div class="form"><label class="lbl" for="syncAddr">Phone address</label><input class="input" type="text" id="syncAddr" value="${esc(y.addrIn)}" placeholder="192.168.1.20:8765" autocomplete="off"></div>
-    <div class="form"><label class="lbl" for="syncCode">Code</label><input class="input" type="text" id="syncCode" value="${esc(y.codeIn)}" placeholder="ABCD-EFGH-JKMN" autocomplete="off" spellcheck="false"></div>
-    <div class="form"><button class="btn btn-accent" id="syncNow"${y.busy ? ' disabled' : ''}>Pair now</button></div>
+    <details class="more"><summary>Pair by address</summary>
+    <div class="form"><label class="lbl" for="syncAddr">The other device's address</label><input class="input" type="text" id="syncAddr" value="${esc(y.addrIn)}" placeholder="192.168.1.20:8765" autocomplete="off"></div>
+    <div class="form"><button class="btn btn-accent" id="syncNow"${y.busy ? ' disabled' : ''}>Ask to pair</button></div>
     <p class="muted">The browser asks once whether TurboViewer may talk to that address on your network.</p></details>
     ${msg}</div>`;
 }
@@ -891,9 +954,13 @@ async function phoneSyncStart(): Promise<void> {
   const address = n.syncStart!(JSON.stringify(sealed));
   y.busy = false;
   if (!address) { y.msg = 'Sync could not start. Check that the phone is on Wi-Fi (or its hotspot is on) and try again.'; render(); return; }
-  Object.assign(y, { address: address.replace(/^http:\/\//, ''), code, msg: 'Waiting for the computer…' }); render();
+  n.syncCode?.(code);
+  Object.assign(y, { address: address.replace(/^http:\/\//, ''), code, asking: '', msg: 'Waiting for another device…' }); render();
   clearInterval(syncTimer);
   syncTimer = window.setInterval(async () => {
+    // (round 23) a computer asks to pair: the person accepts here, and only then does it get what it needs (no code to type)
+    const asking = n.syncAsking?.() ?? '';
+    if (asking !== y.asking) { y.asking = asking; render(); }
     if (!(n.syncRunning?.() ?? true)) { clearInterval(syncTimer); Object.assign(y, { code: '', msg: y.msg.startsWith('Synced') ? y.msg : 'Sync stopped after 10 minutes.' }); render(); return; }
     const got = n.syncTake?.();
     if (!got) return;
@@ -961,6 +1028,28 @@ async function pairFromQr(host: string, port: number, rawCode: string): Promise<
   render();
 }
 
+/** (round 23) pairing without a code: ask the other device; the person accepts there, and it answers with what the sealed backups need. */
+async function askPair(): Promise<void> {
+  const y = state.sync, addr = normalizeAddress(y.addrIn);
+  if (!addr) { y.msg = 'Type the address the other device shows, like 192.168.1.20:8765.'; render(); return; }
+  const perms = (globalThis as unknown as { chrome?: { permissions?: { request: (p: { origins: string[] }) => Promise<boolean> } }; browser?: { permissions?: { request: (p: { origins: string[] }) => Promise<boolean> } } });
+  const req = (perms.browser ?? perms.chrome)?.permissions?.request, host = new URL(addr).hostname;
+  if (req && !(await req({ origins: [`http://${host}/*`] }).catch(() => false))) { y.msg = 'TurboViewer needs your permission to talk to that device.'; render(); return; }
+  y.busy = true; y.msg = 'Asking it to pair. Accept on the other device…'; render();
+  try {
+    const r = await fetch(addr + SYNC_PATH + '/ask', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ device: state.device }) }).catch(() => null);
+    if (!r?.ok) throw new Error('Could not reach it. Check that both are on the same network and its pairing screen is open.');
+    for (let i = 0; i < 90; i++) {
+      await new Promise((res) => setTimeout(res, 1000));
+      const a = await fetch(addr + SYNC_PATH + '/ask', { cache: 'no-store' }).then((x) => x.json() as Promise<{ state?: string; code?: string }>).catch(() => null);
+      if (a?.state === 'no') throw new Error('It was declined on the other device.');
+      if (a?.state === 'yes' && a.code && normalizeCode(a.code)) { y.codeIn = a.code; y.busy = false; await computerSync(); return; }
+      if (a?.state === 'none') throw new Error('The other device stopped waiting. Try again.');
+    }
+    throw new Error('Nobody accepted on the other device in time.');
+  } catch (e) { y.msg = (e as Error).message; }
+  y.busy = false; render();
+}
 async function computerSync(): Promise<void> {
   const y = state.sync, addr = normalizeAddress(y.addrIn), code = normalizeCode(y.codeIn);
   if (!addr) { y.msg = 'Type the phone address exactly as the phone shows it, like 192.168.1.20:8765.'; render(); return; }
@@ -1337,10 +1426,13 @@ function wire(): void {
     if (cardMenu && !cardMenu.contains(e.target as Node)) closeCardMenu();
     const cp = (e.target as HTMLElement).closest<HTMLElement>('[data-chpic]');
     if (cp) void pictureFor(cp.dataset.chpic!); // the link still opens the channel
+    if ((e.target as HTMLElement).closest('[data-list-back]')) { list = null; render(); return; }
     const yl = (e.target as HTMLElement).closest<HTMLElement>('[data-yt]');
     if (yl) {
       e.preventDefault();
       const path = yl.dataset.yt!;
+      const pl = /^\/playlist\?list=([\w-]{2,64})$/.exec(path)?.[1];
+      if (pl && !yl.hasAttribute('data-list-yt') && openList(pl)) return;
       if (appNative()?.openYoutube) appNative()!.openYoutube!(path);
       else if (path.startsWith('/')) openYoutube(path);
       return;
@@ -1357,7 +1449,7 @@ function wire(): void {
     if ((e.target as HTMLElement).closest('#feedRetry')) { state.feed = null; void fetchHomeExt(); return; }
     const fb = (e.target as HTMLElement).closest<HTMLElement>('#feedMore,#feedReload');
     if (fb) { if (fb.id === 'feedMore') { const b = fb as HTMLButtonElement; b.textContent = 'Loading…'; b.disabled = true; b.dataset.busy = String(state.feed?.cards.length ?? 0); setTimeout(() => { if (b.disabled) { b.textContent = 'Load more'; b.disabled = false; } }, 8000); if (framed) window.parent.postMessage({ tvHomeMore: 1 }, 'https://www.youtube.com'); else appNative()?.feedMore?.(); } else { state.feed = null; render(); appNative()?.feedReload?.(); } return; }
-    const t = (e.target as HTMLElement).closest<HTMLElement>('#recipeUpdate,#syncFind,#qrShow,#qrStop,#pairAccept,#pairDecline,[data-phone],#safetyRestore,#syncServe,#syncStop,#syncNow,#updCheck,#updNow,#updCopy,#updRetry,#updApk,#updPick,#updInstall,[data-tab],[data-go],[data-kind],[data-by],[data-metric],[data-del],[data-imp-hide],[data-imp-del],[data-acctdel],#lk-reset-cap,#diagShow,#diagSend,#more,#export,#exportEnc,#wipe,#clear');
+    const t = (e.target as HTMLElement).closest<HTMLElement>('#recipeUpdate,#syncFind,#qrShow,#qrStop,#pairAccept,#pairDecline,#askYes,#askNo,[data-phone],#safetyRestore,#syncServe,#syncStop,#syncNow,#updCheck,#updNow,#updCopy,#updRetry,#updApk,#updPick,#updInstall,[data-tab],[data-go],[data-kind],[data-by],[data-metric],[data-del],[data-imp-hide],[data-imp-del],[data-acctdel],#lk-reset-cap,#diagShow,#diagSend,#more,#export,#exportEnc,#wipe,#clear');
     // <body data-tab=…> (set for the CSS) matched [data-tab], so a click on anything unhandled switched to the current tab, scrolled to the top and moved focus (owner: "clicking anything snaps me to the top")
     if (!t || t === document.body || t === document.documentElement) return;
     const d = t.dataset;
@@ -1389,10 +1481,11 @@ function wire(): void {
     if (t.id === 'pairAccept') { await acceptPairing(); return; }
     if (t.id === 'pairDecline') { state.sync.pending = null; state.sync.msg = 'Declined: nothing was merged.'; render(); return; }
     if (t.id === 'qrStop') { state.sync.qr?.stop(); state.sync.qr = null; state.sync.msg = ''; render(); return; }
-    if (d.phone) { state.sync.addrIn = d.phone; render(); return; }
+    if (d.phone) { state.sync.addrIn = d.phone; await askPair(); return; } // round 23: picking a found device asks it to pair (it used to only fill the address)
     if (t.id === 'syncServe') { await phoneSyncStart(); return; }
     if (t.id === 'syncStop') { syncNative()?.syncStop?.(); clearInterval(syncTimer); Object.assign(state.sync, { code: '', msg: '' }); render(); return; }
-    if (t.id === 'syncNow') { await computerSync(); return; }
+    if (t.id === 'syncNow') { await askPair(); return; }
+    if (t.id === 'askYes' || t.id === 'askNo') { syncNative()?.syncAnswer?.(t.id === 'askYes'); state.sync.asking = ''; state.sync.msg = t.id === 'askYes' ? 'Accepted. Syncing…' : 'Declined: nothing was shared.'; render(); return; }
     if (d.tab || d.go) { state.tab = (d.tab ?? d.go) as Tab; state.notice = null; render(); jumpTop(); $('view').focus({ preventScroll: true }); if (d.anchor) document.getElementById(d.anchor)?.scrollIntoView({ block: 'start' }); }
     else if (d.kind) { state.top.kind = d.kind as 'channels' | 'videos'; render(); }
     else if (d.by) { state.top.by = d.by as 'plays' | 'ms'; render(); }

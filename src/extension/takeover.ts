@@ -15,7 +15,7 @@ import { goTo, navLog } from './yt-nav.ts';
 
 type Rt = { runtime: { getURL: (p: string) => string; sendMessage?: (m: unknown) => unknown } };
 const api = ((globalThis as unknown as { browser?: Rt }).browser ?? (globalThis as unknown as { chrome: Rt }).chrome);
-const w = window as unknown as { __tvDeskWanted?: boolean; __tvDeskReady?: boolean; __tvTakeover?: boolean; __tvContent?: number; __tvLookAt?: number; __tvDeskInfo?: () => string; __tvQueue?: string[] };
+const w = window as unknown as { __tvDeskWanted?: boolean; __tvDeskReady?: boolean; __tvTakeover?: boolean; __tvContent?: number; __tvLookAt?: number; __tvDeskInfo?: () => string; __tvQueue?: string[]; __tvMiniApp?: (on: boolean, keep?: boolean) => void; __tvDeskMiniExpand?: () => void };
 
 const CSS = 'html.tv-cover{background:#0f0f0f!important;overflow:hidden!important}html.tv-cover>body{visibility:hidden!important}'
   + 'html>iframe#tv-app{position:fixed;inset:0;width:100%;height:100%;border:0;z-index:2147483600;display:none;background:transparent}'
@@ -96,7 +96,7 @@ function start(): void {
     waitScreen(m === 'wait');
     if (m === 'app') {
       // TurboViewer's Home or You over a video that was playing: it stops (owner: leaving a video stops it)
-      if (was === 'off') for (const v of d.querySelectorAll('video')) { try { if (!v.paused) v.pause(); } catch { /* ignore */ } }
+      if (was === 'off' && !miniOn) for (const v of d.querySelectorAll('video')) { try { if (!v.paused) v.pause(); } catch { /* ignore */ } }
       try { frame?.focus(); } catch { /* ignore */ }
       // back from a video or a Short: TurboViewer's page comes in the way the app's screens do (owner, round 19: no pop-in on desktop)
       if (was !== 'app' && frame) { try { frame.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: 'ease-out' }); frame.contentWindow?.postMessage({ tvShown: 1 }, '*'); } catch { /* ignore */ } }
@@ -104,14 +104,22 @@ function start(): void {
     if (m === 'wait') waitSince = Date.now();
   };
 
+  // (round 23) the corner player on a computer (desktop-own.ts): the video page stays underneath, TurboViewer's Home comes over it
+  let miniOn = false;
+  w.__tvMiniApp = (on: boolean, keep?: boolean): void => {
+    miniOn = on;
+    if (on) { const f = ensureFrame('home'); if (frameTab !== 'home' && stage !== 'not started') { frameTab = 'home'; f.contentWindow?.postMessage({ tvTab: 'home' }, '*'); } setMode('app'); }
+    else if (!keep) setMode('off');
+  };
   const apply = (): void => {
     const path = location.pathname, tab = tabFor(path, location.search);
+    if (miniOn && /^\/watch/.test(path)) { lastPath = path; return; }
     if (tab) {
       ensureFrame(tab);
       // YouTube's own navigation (Back, its logo) came to another of our addresses: the page inside follows
       if (path !== lastPath && tab !== frameTab && stage !== 'not started') { frameTab = tab; frame!.contentWindow?.postMessage({ tvTab: tab }, '*'); }
       setMode('app');
-    } else if (/^\/(watch|shorts\/)/.test(path) && w.__tvDeskWanted !== false && !w.__tvDeskReady && (mode !== 'off' || path !== lastPath)) {
+    } else if (/^\/(watch|shorts(\/|$))/.test(path) && w.__tvDeskWanted !== false && !w.__tvDeskReady && (mode !== 'off' || path !== lastPath)) {
       // a video or a Short with TurboViewer's player: YouTube's page stays covered until our player screen is ready. It is never shown on its own any more
       // (round 20): after a while the loading screen offers a reload or YouTube's page, and the person picks.
       if (mode !== 'wait' && !(mode === 'off' && path === lastPath)) setMode('wait');
@@ -126,21 +134,31 @@ function start(): void {
     if (!m || typeof m !== 'object') return;
     if (typeof m.tvNav === 'string' && /^[a-z]{2,12}$/.test(m.tvNav)) { // the page inside moved to another tab: the address follows, so a refresh opens the same tab
       frameTab = m.tvNav;
-      if (mode === 'app') { try { history.replaceState(history.state, '', m.tvNav === 'home' ? '/' : m.tvNav === 'you' ? '/feed/you' : `/feed/you?tvtab=${m.tvNav}`); lastPath = location.pathname; } catch { /* keep the address */ } }
+      if (mode === 'app' && !miniOn) { try { history.replaceState(history.state, '', m.tvNav === 'home' ? '/' : m.tvNav === 'you' ? '/feed/you' : `/feed/you?tvtab=${m.tvNav}`); lastPath = location.pathname; } catch { /* keep the address */ } }
       return;
     }
     if (goPath(m.tvGo)) { // a card, a link or the Shorts tab: YouTube's page moves underneath, ours stays
       // the Shorts tab: back to the Short last shown in this tab, if any (YouTube's own move needs a Short's id; a bare /shorts loads a new page)
       const p = m.tvGo === '/shorts' && lastShort ? lastShort : m.tvGo || '/';
+      // from the corner player: its screen is already up, so a video opens full in it at once (no loading screen)
+      if (miniOn) { w.__tvDeskMiniExpand?.(); if (/^\/watch/.test(p)) { (w as { __tvDeskLoading?: (p: string) => void }).__tvDeskLoading?.(p); goTo(p); return; } }
       if (/^\/(watch|shorts)/.test(p) && w.__tvDeskWanted !== false) { w.__tvDeskReady = false; setMode('wait'); } else if (!tabFor(p.split('?')[0], '')) setMode('off');
       (w as { __tvDeskLoading?: (p: string) => void }).__tvDeskLoading?.(p);
       goTo(p);
       return;
     }
     // a card's menu (Home): "Save to Watch later" is YouTube's own call, made in YouTube's page world (main-desk.ts); the answer goes back to the frame
-    const act = (m as { tvAct?: { a?: unknown; id?: unknown; n?: unknown } }).tvAct;
-    if (act && act.a === 'wl' && typeof act.id === 'string' && /^[\w-]{6,20}$/.test(act.id)) {
-      d.dispatchEvent(new CustomEvent('tv-act', { detail: JSON.stringify({ a: 'wl', id: act.id, n: Number(act.n) || 0 }) }));
+    const act = (m as { tvAct?: { a?: unknown; id?: unknown; n?: unknown; token?: unknown } }).tvAct;
+    if (act && (act.a === 'wl' || act.a === 'dislike') && typeof act.id === 'string' && /^[\w-]{6,20}$/.test(act.id)) {
+      d.dispatchEvent(new CustomEvent('tv-act', { detail: JSON.stringify({ a: act.a, id: act.id, n: Number(act.n) || 0 }) }));
+      return;
+    }
+    if (act && act.a === 'list' && typeof act.id === 'string' && /^[\w-]{2,64}$/.test(act.id)) {
+      d.dispatchEvent(new CustomEvent('tv-act', { detail: JSON.stringify({ a: 'list', id: act.id, n: Number(act.n) || 0 }) }));
+      return;
+    }
+    if (act && act.a === 'fb' && typeof act.token === 'string' && /^[A-Za-z0-9_\-=%+/]{20,2000}$/.test(act.token)) {
+      d.dispatchEvent(new CustomEvent('tv-act', { detail: JSON.stringify({ a: 'fb', token: act.token, n: Number(act.n) || 0 }) }));
       return;
     }
     // "Add to queue": TurboViewer's own queue for this tab; desktop-own.ts plays the next one when a video ends
@@ -172,7 +190,11 @@ function start(): void {
   });
 
   d.addEventListener('tv-act-done', (e) => {
-    try { const r = JSON.parse(String((e as CustomEvent).detail || '{}')) as { n?: number; ok?: boolean; why?: string }; frame?.contentWindow?.postMessage({ tvActDone: { n: Number(r.n) || 0, ok: !!r.ok, why: String(r.why ?? '').slice(0, 40) } }, '*'); } catch { /* ignore */ }
+    try {
+      const r = JSON.parse(String((e as CustomEvent).detail || '{}')) as { n?: number; ok?: boolean; why?: string; cards?: unknown; title?: unknown };
+      // a playlist's cards (round 23) go to the frame as they are; the page inside cleans them like Home's
+      frame?.contentWindow?.postMessage({ tvActDone: { n: Number(r.n) || 0, ok: !!r.ok, why: String(r.why ?? '').slice(0, 40), ...(Array.isArray(r.cards) ? { cards: r.cards, title: String(r.title ?? '').slice(0, 120) } : {}) } }, '*');
+    } catch { /* ignore */ }
   });
 
   // what this page and the frame saw, kept by the background for the next diagnostics report

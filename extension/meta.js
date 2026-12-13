@@ -125,6 +125,12 @@
     try {
       if (c.a === 'call' && a && PLAYER_CALLS[c.m] && typeof a[c.m] === 'function') a[c.m].apply(a, Array.isArray(c.args) ? c.args.filter(function (x) { return typeof x === 'string' || typeof x === 'number'; }).slice(0, 2) : []);
       if (c.a === 'nav' && typeof c.url === 'string') out.nav = window.__tvSpaNav(c.url);
+      // (round 23) the few settings YouTube's own API calls need (comments), for the extension's isolated world, which cannot see window.ytcfg
+      if (c.a === 'cfg' && window.ytcfg && window.ytcfg.get) {
+        var keys = ['INNERTUBE_API_KEY', 'INNERTUBE_CONTEXT', 'INNERTUBE_CONTEXT_CLIENT_NAME', 'INNERTUBE_CONTEXT_CLIENT_VERSION'], cfg = {};
+        keys.forEach(function (k) { try { cfg[k] = window.ytcfg.get(k); } catch (x) { /* ignore */ } });
+        document.documentElement.setAttribute('data-tv-cfg', JSON.stringify(cfg));
+      }
       if (a) {
         out.api = typeof a.getAvailableQualityLevels === 'function';
         out.q = a.getPlaybackQuality ? String(a.getPlaybackQuality() || 'auto') : 'auto';

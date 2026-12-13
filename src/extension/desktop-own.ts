@@ -67,6 +67,10 @@ function wire(): void {
     if (m.t === 'cmd' && typeof m.j === 'string' && m.j.length < 2000) {
       // the screen's own way out (desktop). From Shorts it goes back to the page the Shorts were opened from: every Short swiped past is a step in the
       // browser's history, so history.back() only went to the previous Short (round 22, owner: "didn't take me back to the right page")
+      // (round 23) the corner player on a computer, like the phone's: i, the screen's Home, swipe down -> corner; tap -> back; close -> pause and leave it
+      if (kind === 'watch' && /^\{"a":"(mini|home)"\}$/.test(m.j)) { enterMini(); return; }
+      if (kind === 'watch' && m.j === '{"a":"expand"}') { exitMini(true); return; }
+      if (kind === 'watch' && m.j === '{"a":"close"}') { activeVideo(document)?.pause(); exitMini(false); return; }
       if (/^\{"a":"(home|back)"\}$/.test(m.j)) { activeVideo(document)?.pause(); if (!m.j.includes('back')) goTo('/'); else if (kind === 'shorts') goTo(beforeShorts || '/'); else if (history.length > 1) history.back(); else goTo('/'); return; }
       const f = kind === 'shorts' ? w.__tvShortsCmd : w.__tvWatchCmd;
       if (typeof f === 'function') (f as (j: string) => void)(m.j);
@@ -111,10 +115,18 @@ function holeAt(r: DOMRect | null): void {
   const l = Math.round(r.left), t = Math.round(r.top), rt2 = Math.round(r.right), b = Math.round(r.bottom);
   backdrop.style.clipPath = `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${l}px ${t}px, ${rt2}px ${t}px, ${rt2}px ${b}px, ${l}px ${b}px, ${l}px ${t}px)`;
 }
+let shortsNudges = 0;
 function placeShorts(): void {
   if (!frame || mounted !== 'shorts') return;
   const v = activeVideo(document);
-  const r = v?.getBoundingClientRect();
+  let r = v?.getBoundingClientRect();
+  // (round 23) the first Short's <video> can be 0x0 until it starts (owner: no picture until a step down and back up); the active reel's player box
+  // stands in, and YouTube is told the window changed so it lays the picture out
+  if (!r || r.width < 80 || r.height < 120) {
+    const box = document.querySelector('ytd-reel-video-renderer[is-active] #shorts-player, ytd-reel-video-renderer[is-active] #player-container, ytd-reel-video-renderer[is-active] .player-container');
+    r = box?.getBoundingClientRect();
+    if (shortsNudges < 6) { shortsNudges++; window.dispatchEvent(new Event('resize')); }
+  }
   if (!r || r.width < 80 || r.height < 120) return;
   holeAt(r);
   const s = frame.style;
@@ -132,7 +144,9 @@ const LAYOUT_CSS = 'html.tv-desk-watch,html.tv-desk-watch body,html.tv-desk-shor
   // a transformed or contained parent would turn the player's fixed place into one relative to that parent (and push it off screen)
   + 'html.tv-desk-watch :has(#movie_player){transform:none!important;filter:none!important;contain:none!important;perspective:none!important;will-change:auto!important}'
   + 'html.tv-desk-watch #movie_player:not(:fullscreen){position:fixed!important;left:var(--tvp-l,0)!important;top:var(--tvp-t,56px)!important;'
-  + 'width:var(--tvp-w,100vw)!important;height:var(--tvp-h,56.25vw)!important;max-width:none!important;max-height:none!important;margin:0!important;transform:none!important;z-index:2147482990!important}';
+  + 'width:var(--tvp-w,100vw)!important;height:var(--tvp-h,56.25vw)!important;max-width:none!important;max-height:none!important;margin:0!important;transform:none!important;z-index:2147482990!important}'
+  // the corner player sits above TurboViewer's own page (takeover.ts' frame is at 2147483600)
+  + 'html.tv-desk-mini #movie_player:not(:fullscreen){z-index:2147483640!important;border-radius:12px;overflow:hidden}';
 function ensureLayoutCss(): void {
   if (document.getElementById('tv-desk-layout')) return;
   const st = document.createElement('style'); st.id = 'tv-desk-layout'; st.textContent = LAYOUT_CSS;
@@ -147,9 +161,43 @@ function layoutPlayer(): void {
   r.setProperty('--tvp-l', left + 'px'); r.setProperty('--tvp-t', top + 'px'); r.setProperty('--tvp-w', wd + 'px'); r.setProperty('--tvp-h', ht + 'px');
   if (was !== wd + 'px') { try { window.dispatchEvent(new Event('resize')); } catch { /* ignore */ } } // YouTube sizes the picture to its player on a resize
 }
-addEventListener('resize', () => { if (mounted === 'watch') layoutPlayer(); });
+addEventListener('resize', () => { if (mounted === 'watch' && !mini) layoutPlayer(); });
+
+// The corner player on a computer: YouTube's page stays on the video (so it keeps playing), TurboViewer's Home comes over it and the player and our mini
+// controls sit in the bottom right corner above it.
+let mini = false;
+function miniBox(): { l: number; t: number; wd: number; ht: number } {
+  const wd = Math.round(Math.min(400, Math.max(260, innerWidth * 0.28))), ht = Math.round(wd * 9 / 16);
+  return { l: innerWidth - wd - 20, t: innerHeight - ht - 20, wd, ht };
+}
+function placeMini(): void {
+  const b = miniBox(), r = document.documentElement.style;
+  r.setProperty('--tvp-l', b.l + 'px'); r.setProperty('--tvp-t', b.t + 'px'); r.setProperty('--tvp-w', b.wd + 'px'); r.setProperty('--tvp-h', b.ht + 'px');
+  if (frame) frame.style.cssText = `position:fixed;left:${b.l}px;top:${b.t}px;width:${b.wd}px;height:${b.ht}px;border:0;border-radius:12px;z-index:2147483650;background:transparent;color-scheme:normal;display:block;visibility:visible`;
+  try { window.dispatchEvent(new Event('resize')); } catch { /* ignore */ }
+}
+function enterMini(): void {
+  if (mounted !== 'watch' || mini) return;
+  mini = true; document.documentElement.classList.add('tv-desk-mini');
+  placeMini(); post('__tvWatchMode', 'mini');
+  (w.__tvMiniApp as ((on: boolean) => void) | undefined)?.(true);
+  report(JSON.stringify({ e: 'mini-enter', how: 'desk' }));
+}
+/** expand: back to the full video screen; otherwise the corner closes (the video was paused) and TurboViewer's page stays. */
+function exitMini(expand: boolean): void {
+  if (!mini) return;
+  mini = false; document.documentElement.classList.remove('tv-desk-mini');
+  post('__tvWatchMode', 'full');
+  (w.__tvMiniApp as ((on: boolean, keep?: boolean) => void) | undefined)?.(false, !expand);
+  if (expand && frame) { frame.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0;z-index:2147483000;background:transparent;color-scheme:normal;display:block;visibility:visible'; layoutPlayer(); }
+  else if (!expand) { hide(); goTo('/'); }
+  report(JSON.stringify({ e: 'mini-exit', expand }));
+}
+w.__tvDeskMiniExpand = () => exitMini(true);
+addEventListener('resize', () => { if (mini) { const b = miniBox(); if (frame && frame.style.width !== b.wd + 'px') placeMini(); } });
 
 function hide(): void {
+  if (mini) { mini = false; document.documentElement.classList.remove('tv-desk-mini'); (w.__tvMiniApp as ((on: boolean, keep?: boolean) => void) | undefined)?.(false, true); }
   clearInterval(posTimer); posTimer = 0; showBackdrop(false);
   if (frame) frame.style.cssText = HIDDEN;
   frame = null; mounted = null; w.__tvDeskReady = false;
@@ -193,7 +241,7 @@ function mount(kind: Exclude<Kind, null>): void {
   document.documentElement.classList.add(kind === 'watch' ? 'tv-desk-watch' : 'tv-desk-shorts');
   // the screen comes in the way the app's screens do (owner: "page pop in animations like how mobile has it")
   try { f.animate(kind === 'watch' ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0, transform: 'translateY(18px)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2,.85,.3,1)' }); } catch { /* no animation */ }
-  if (kind === 'shorts') { showBackdrop(true); posTimer = window.setInterval(placeShorts, 250); placeShorts(); if (ready.shorts) post('__tvShortsShown', ''); }
+  if (kind === 'shorts') { shortsNudges = 0; showBackdrop(true); posTimer = window.setInterval(placeShorts, 250); placeShorts(); if (ready.shorts) post('__tvShortsShown', ''); }
   else { try { window.scrollTo(0, 0); } catch { /* ignore */ } layoutPlayer(); lastVideo = ''; videoChanged(); }
 }
 /** Another video in the same screen: its loading cover until the new video's state arrives (the old title and picture never show over the new one). */

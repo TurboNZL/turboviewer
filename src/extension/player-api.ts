@@ -18,6 +18,11 @@ function askMain(doc: Document, c: Record<string, unknown>): Record<string, unkn
   } catch { return {}; }
 }
 
+/** One of YouTube's page settings (ytcfg): directly where the page's world is ours (Android), through meta.js from the extension's isolated world. */
+export function ytCfg(w: { ytcfg?: { get?: (k: string) => unknown; data_?: Record<string, unknown> } }, doc: Document, k: string): unknown {
+  try { const v = w.ytcfg?.get ? w.ytcfg.get(k) : w.ytcfg?.data_?.[k]; if (v !== undefined) return v; } catch { /* ask the page */ }
+  try { askMain(doc, { a: 'cfg' }); return (JSON.parse(doc.documentElement.getAttribute('data-tv-cfg') || '{}') as Record<string, unknown>)[k]; } catch { return undefined; }
+}
 export function playerInfo(doc: Document): PlayerInfo {
   const a = playerEl(doc);
   if (direct(a)) {

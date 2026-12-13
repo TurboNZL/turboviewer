@@ -12,7 +12,7 @@ Run by hand:  turboviewer-updater.py --update   (install the latest release now)
 """
 import base64, hashlib, http.server, io, ipaddress, json, os, re, socket, struct, sys, tempfile, threading, time, urllib.request, zipfile
 
-HELPER_VERSION = 3
+HELPER_VERSION = 4
 HOST = 'com.turbonzl.turboviewer'
 REPO = 'TurboNZL/turboviewer'
 API = f'https://api.github.com/repos/{REPO}/releases/latest'
@@ -261,8 +261,9 @@ def local_ip():
 
 def discover(wait=1.5, port=DISCOVERY_PORT, targets=None, accept=None):
     """Asks the local network "TVSYNC?" and lists the phones that answer: [{address, name}]. The phone answers only while its sync screen is open."""
+    targets_default, ip_now = targets is None, None
     if targets is None:
-        ip = local_ip()
+        ip = ip_now = local_ip()
         targets = ['255.255.255.255'] + ([ip.rsplit('.', 1)[0] + '.255'] if ip else [])
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
@@ -289,7 +290,41 @@ def discover(wait=1.5, port=DISCOVERY_PORT, targets=None, accept=None):
                 found[f'{ip}:{p}'] = {'address': f'{ip}:{p}', 'name': re.sub(r'[^\w .-]', '', str(j.get('name', 'Phone')))[:40] or 'Phone'}
     finally:
         s.close()
+    if not found and targets_default and ip_now and is_private(ip_now):
+        found.update(sweep(ip_now))
     return list(found.values())
+
+
+def sweep(ip, port=8765, timeout=0.4):
+    """(round 23) Some routers do not pass broadcasts between their 2.4 GHz and 5 GHz networks or to wired computers; a phone with its pairing
+    screen open still answers a plain request. Asks every address of this computer's own /24 network for /turboviewer-sync/hello, in parallel."""
+    base = ip.rsplit('.', 1)[0]
+    found, lock = {}, threading.Lock()
+
+    def one(host):
+        try:
+            with socket.create_connection((host, port), timeout=timeout) as c:
+                c.settimeout(1.0)
+                c.sendall(f'GET /turboviewer-sync/hello HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n'.encode())
+                data = b''
+                while len(data) < 4096:
+                    chunk = c.recv(1024)
+                    if not chunk:
+                        break
+                    data += chunk
+            j = json.loads(data.split(b'\r\n\r\n', 1)[1].decode('utf-8'))
+            if j.get('tv') == 1:
+                with lock:
+                    found[f'{host}:{port}'] = {'address': f'{host}:{port}', 'name': re.sub(r'[^\w .-]', '', str(j.get('name', 'Phone')))[:40] or 'Phone'}
+        except (OSError, ValueError, IndexError, AttributeError):
+            pass
+
+    threads = [threading.Thread(target=one, args=(f'{base}.{i}',), daemon=True) for i in range(1, 255) if f'{base}.{i}' != ip]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(3)
+    return found
 
 
 class Listener:
@@ -361,7 +396,7 @@ def status():
         v = folder_version(EXT_DIR)
     except Exception as e:
         v = f'unknown ({e})'
-    return {'type': 'hello', 'helper': HELPER_VERSION, 'folder': EXT_DIR, 'version': v, 'distro': distro_name()}
+    return {'type': 'hello', 'helper': HELPER_VERSION, 'folder': EXT_DIR, 'version': v, 'distro': distro_name(), 'browser': browser_name()}
 
 
 def distro_name():
@@ -373,6 +408,29 @@ def distro_name():
                     return line.split('=', 1)[1].strip().strip('"\'')[:30]
     except OSError:
         pass
+    return ''
+
+
+KNOWN_BROWSERS = (('helium', 'Helium'), ('thorium', 'Thorium'), ('cromite', 'Cromite'), ('brave', 'Brave'), ('vivaldi', 'Vivaldi'),
+                  ('opera', 'Opera'), ('msedge', 'Edge'), ('edge', 'Edge'), ('ungoogled', 'Chromium'), ('chromium', 'Chromium'), ('chrome', 'Chrome'))
+
+
+def browser_name():
+    """Which browser started this helper, from the parent processes' program paths (Helium says it is Google Chrome to pages). Only a known name is
+    returned, never the path."""
+    pid = os.getppid()
+    for _ in range(4):
+        try:
+            exe = os.path.realpath(f'/proc/{pid}/exe').lower()
+            with open(f'/proc/{pid}/cmdline', 'rb') as f:
+                cmd = f.read().split(b'\0')[0].decode('utf-8', 'replace').lower()
+            for key, name in KNOWN_BROWSERS:
+                if key in exe or key in cmd:
+                    return name
+            with open(f'/proc/{pid}/stat', encoding='utf-8') as f:
+                pid = int(f.read().rsplit(')', 1)[1].split()[1])
+        except (OSError, ValueError, IndexError):
+            break
     return ''
 
 

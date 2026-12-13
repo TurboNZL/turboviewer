@@ -6,6 +6,7 @@
  *  - <html data-tv-lastplay / data-tv-lastpause>: which script last started or paused a video (function and file names only), so a video that starts or
  *    stops by itself can be traced in the diagnostics report (owner, round 19: "pausing the desktop player unpauses automatically").
  */
+import { parseFeed } from '../core/feed.ts';
 import { startFeeds } from './feed-collect.ts';
 import { sequenceIds } from './shorts-page.ts';
 
@@ -53,11 +54,19 @@ if (!w.__tvMainDesk && location.hostname === 'www.youtube.com') {
   // A card's "Save to Watch later" on TurboViewer's Home (round 20, owner: "videos don't have their ellipse button context menus"): the same call YouTube's own
   // menu makes, signed the way YouTube's page signs its calls (SAPISIDHASH from the page's own cookie), from this page only, for one video id at a time.
   document.addEventListener('tv-act', (e) => {
-    let m: { a?: string; id?: string; n?: number } = {};
+    let m: { a?: string; id?: string; n?: number; token?: string } = {};
     try { m = JSON.parse(String((e as CustomEvent).detail || '{}')) as typeof m; } catch { return; }
-    if (m.a !== 'wl' || typeof m.id !== 'string' || !/^[\w-]{6,20}$/.test(m.id)) return;
-    const n = Number(m.n) || 0;
-    void saveToWatchLater(m.id).then((why) => fire('tv-act-done', JSON.stringify({ n, ok: !why, why })));
+    const n = Number(m.n) || 0, done = (why: string) => fire('tv-act-done', JSON.stringify({ n, ok: !why, why }));
+    const okId = typeof m.id === 'string' && /^[\w-]{6,20}$/.test(m.id);
+    if (m.a === 'wl' && okId) void signedCall('/youtubei/v1/browse/edit_playlist', { playlistId: 'WL', actions: [{ addedVideoId: m.id, action: 'ACTION_ADD_VIDEO' }] }).then(done);
+    // round 23: "Not interested" on a video is a dislike (owner); on a Short, and "Don't recommend channel", YouTube's own feedback token from the card
+    else if (m.a === 'dislike' && okId) void signedCall('/youtubei/v1/like/dislike', { target: { videoId: m.id } }).then(done);
+    // round 23: Watch later, Liked videos or another list as TurboViewer's own screen: the first page of its videos
+    else if (m.a === 'list' && typeof m.id === 'string' && /^[\w-]{2,64}$/.test(m.id)) void signedJson('/youtubei/v1/browse', { browseId: 'VL' + m.id }).then((r) => {
+      const p = r.json ? parseFeed(r.json) : null, head = r.json ? listTitle(r.json) : '';
+      fire('tv-act-done', JSON.stringify({ n, ok: !!p, why: r.why, cards: p ? p.cards.filter((c) => c.kind !== 'playlist').slice(0, 200) : [], title: head }));
+    });
+    else if (m.a === 'fb' && typeof m.token === 'string' && /^[A-Za-z0-9_\-=%+/]{20,2000}$/.test(m.token)) void signedCall('/youtubei/v1/feedback', { feedbackTokens: [m.token], isFeedbackTokenUnencrypted: false, shouldMerge: false }).then(done);
   });
 
   const mark = (k: string) => { try { document.documentElement.setAttribute(k, JSON.stringify({ at: Date.now(), by: caller() })); } catch { /* ignore */ } };
@@ -66,6 +75,18 @@ if (!w.__tvMainDesk && location.hostname === 'www.youtube.com') {
   P.pause = function (this: HTMLMediaElement) { mark('data-tv-lastpause'); return pause.call(this); };
 }
 
+/** A playlist page's own title (its header), or ''. */
+function listTitle(j: unknown): string {
+  let out = '', budget = 3000;
+  const walk = (v: unknown, d: number): void => {
+    if (out || budget-- <= 0 || d > 14 || !v || typeof v !== 'object') return;
+    const o = v as Record<string, unknown>;
+    for (const k of ['playlistHeaderRenderer', 'pageHeaderRenderer']) { const h = o[k] as Record<string, unknown> | undefined; const t = h && (h.title as Record<string, unknown> | undefined); const s = typeof h?.pageTitle === 'string' ? h.pageTitle : t && typeof t.simpleText === 'string' ? t.simpleText : ''; if (s) { out = s.slice(0, 120); return; } }
+    for (const k in o) if (k !== 'contents' || d < 3) walk(o[k], d + 1);
+  };
+  walk(j, 0);
+  return out;
+}
 async function authHeader(): Promise<string> {
   const jar = new Map(document.cookie.split(/;\s*/).map((c) => { const i = c.indexOf('='); return [c.slice(0, i), c.slice(i + 1)] as [string, string]; }));
   const sid = jar.get('SAPISID') || jar.get('__Secure-3PAPISID');
@@ -76,23 +97,28 @@ async function authHeader(): Promise<string> {
   const p1 = jar.get('__Secure-1PAPISID'), p3 = jar.get('__Secure-3PAPISID');
   return `SAPISIDHASH ${ts}_${h}` + (p1 ? ` SAPISID1PHASH ${ts}_${await hash(p1)}` : '') + (p3 ? ` SAPISID3PHASH ${ts}_${await hash(p3)}` : '');
 }
-/** Adds a video to the signed-in account's Watch later list; '' when YouTube said it worked, otherwise a short reason (a word, for the page to show). */
-async function saveToWatchLater(id: string): Promise<string> {
+/** One of YouTube's own signed-in calls (Watch later, dislike, feedback, a playlist); its answer, or a short reason (a word, for the page to show). */
+async function signedJson(path: string, body: Record<string, unknown>): Promise<{ json?: unknown; why: string }> {
   try {
     const cfg = (window as unknown as { ytcfg?: { get: (k: string) => unknown } }).ytcfg;
     const ctx = cfg?.get('INNERTUBE_CONTEXT');
-    if (!ctx) return 'not ready';
+    if (!ctx) return { why: 'not ready' };
     const auth = await authHeader();
-    if (!auth) return 'not signed in';
+    if (!auth) return { why: 'not signed in' };
     const headers: Record<string, string> = {
       'content-type': 'application/json', authorization: auth, 'x-origin': 'https://www.youtube.com',
       'x-goog-authuser': String(cfg!.get('SESSION_INDEX') ?? '0'),
       'x-youtube-client-name': String(cfg!.get('INNERTUBE_CONTEXT_CLIENT_NAME') ?? '1'), 'x-youtube-client-version': String(cfg!.get('INNERTUBE_CONTEXT_CLIENT_VERSION') ?? ''),
     };
     const page = cfg!.get('DELEGATED_SESSION_ID'); if (typeof page === 'string' && page) headers['x-goog-pageid'] = page;
-    const r = await fetch('/youtubei/v1/browse/edit_playlist?prettyPrint=false', { method: 'POST', credentials: 'include', headers, body: JSON.stringify({ context: ctx, playlistId: 'WL', actions: [{ addedVideoId: id, action: 'ACTION_ADD_VIDEO' }] }) });
-    if (!r.ok) return `refused ${r.status}`;
-    const j = await r.json() as { status?: string };
-    return j.status === 'STATUS_SUCCEEDED' || j.status === undefined ? '' : 'refused';
-  } catch { return 'failed'; }
+    const r = await fetch(path + '?prettyPrint=false', { method: 'POST', credentials: 'include', headers, body: JSON.stringify({ context: ctx, ...body }) });
+    if (!r.ok) return { why: `refused ${r.status}` };
+    return { json: await r.json(), why: '' };
+  } catch { return { why: 'failed' }; }
+}
+async function signedCall(path: string, body: Record<string, unknown>): Promise<string> {
+  const r = await signedJson(path, body);
+  if (r.why) return r.why;
+  const st = (r.json as { status?: string } | null)?.status;
+  return st === undefined || st === 'STATUS_SUCCEEDED' ? '' : 'refused';
 }

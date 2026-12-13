@@ -55,8 +55,10 @@ const stage = $('stage'), actions = $('actions'), bar = $('bar'), fill = $('fill
 const sheet = $('sheet'), sheetScrim = $('sheetScrim'), list = $('list');
 $('sheetClose').innerHTML = svg(I.x, 22);
 
+const HEART_O = '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>';
 actions.innerHTML = [
-  ['like', I.up, 'Like'], ['dislike', I.down, 'Dislike'], ['comments', I.chat, 'Comments'], ['share', I.share, 'Share'], ['mute', I.vol, 'Sound'],
+  // (round 23, owner) a heart and no dislike, like the long videos
+  ['like', HEART_O, 'Like'], ['comments', I.chat, 'Comments'], ['share', I.share, 'Share'], ['mute', I.vol, 'Sound'],
 ].map(([a, icon, label]) => `<button class="tv-act" type="button" data-act="${a}" aria-label="${label}"><span class="btn tv-disc">${svg(icon!)}</span><span class="tv-count" data-count="${a}"></span></button>`).join('');
 
 let st: State = { on: false, id: '', title: '', channel: '', channelId: '', avatar: '', views: '', likes: '', liked: false, disliked: false, comments: '', canLike: false, t: 0, d: 0, paused: true, muted: false, waiting: false };
@@ -72,12 +74,11 @@ function render(): void {
   img.hidden = !pic;
   const btn = (a: string) => actions.querySelector<HTMLButtonElement>(`[data-act="${a}"]`)!;
   btn('like').setAttribute('aria-pressed', String(st.liked));
-  btn('dislike').setAttribute('aria-pressed', String(st.disliked));
-  btn('like').disabled = btn('dislike').disabled = !st.canLike;
+  btn('like').disabled = !st.canLike;
   const mute = btn('mute').querySelector('.tv-disc')!, want = svg(st.muted ? I.mute : I.vol);
   if (mute.getAttribute('data-m') !== String(st.muted)) { mute.innerHTML = want; mute.setAttribute('data-m', String(st.muted)); }
   const count = (a: string, t: string) => { const el = actions.querySelector(`[data-count="${a}"]`)!; if (el.textContent !== t) el.textContent = t; };
-  count('like', compact(st.likes)); count('comments', st.comments); count('dislike', ''); count('share', ''); count('mute', '');
+  count('like', compact(st.likes)); count('comments', st.comments); count('share', ''); count('mute', '');
   if (!scrubbing) drawPos(st.d ? st.t / st.d : 0);
   badge.classList.toggle('tv-hold', st.paused && !scrubbing && st.on);
   if (st.paused && badge.getAttribute('data-i') !== 'play') { badge.innerHTML = svg(I.play, 34); badge.setAttribute('data-i', 'play'); }
@@ -253,3 +254,6 @@ if (isDesk()) {
     cmd({ a: e.deltaY > 0 ? 'next' : 'prev' });
   }, { passive: false });
 }
+
+// round 23: with the see-through Liquid Glass dock the Short runs under it; the title, buttons and bar sit above it (the app sends its height)
+(window as unknown as { __tvDockPad?: (px: number) => void }).__tvDockPad = (px) => document.documentElement.style.setProperty('--tv-dock-pad', `${Math.max(0, Math.min(200, px | 0))}px`);

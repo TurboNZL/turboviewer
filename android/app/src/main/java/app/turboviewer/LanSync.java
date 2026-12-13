@@ -32,6 +32,14 @@ final class LanSync {
     private volatile String outgoing = "";
     private volatile String incoming = null;
     private volatile long until;
+    /** (round 23) a computer asking to pair: its name and address, and the person's answer on the phone ("" waiting, "yes", "no") */
+    private volatile String askName = null, askFrom = null, askAnswer = "", code = "";
+
+    /** The code the sealed backups use; it goes to the computer only after the person accepts it on the phone. */
+    synchronized void setCode(String c) { code = c == null ? "" : c; askName = null; askFrom = null; askAnswer = ""; }
+    /** The computer waiting for an answer, or null. */
+    String asking() { return askName != null && askAnswer.isEmpty() ? askName : null; }
+    synchronized void answer(boolean yes) { if (askName != null) askAnswer = yes ? "yes" : "no"; }
 
     synchronized String start(String sealedJson) {
         stop();
@@ -142,10 +150,25 @@ final class LanSync {
         String[] parts = request.split(" ");
         String method = parts.length > 0 ? parts[0] : "", path = parts.length > 1 ? parts[1] : "";
         OutputStream out = c.getOutputStream();
-        if (!path.equals("/turboviewer-sync")) {
-            reply(out, 404, "not found");
+        String from = c.getInetAddress().getHostAddress();
+        if (path.equals("/turboviewer-sync/hello")) {
+            reply(out, 200, "{\"tv\":1,\"name\":" + org.json.JSONObject.quote(name) + "}");
+        } else if (path.equals("/turboviewer-sync/ask") && method.equals("POST") && length > 0 && length <= 2000) {
+            // a computer asks to pair: the phone shows its name and the person accepts or declines; only then does that computer get the code
+            byte[] body = new byte[length];
+            for (int off = 0, n; off < length && (n = in.read(body, off, length - off)) > 0; ) off += n;
+            String name = "A computer";
+            try { name = new org.json.JSONObject(new String(body, StandardCharsets.UTF_8)).optString("device", name).replaceAll("[^\\w .()-]", "").trim(); } catch (Exception ignored) { /* keep the default */ }
+            if (name.isEmpty()) name = "A computer";
+            synchronized (this) { askName = name.length() > 40 ? name.substring(0, 40) : name; askFrom = from; askAnswer = ""; }
+            reply(out, 200, "{\"state\":\"waiting\"}");
+        } else if (path.equals("/turboviewer-sync/ask") && method.equals("GET")) {
+            String st = !from.equals(askFrom) ? "none" : askAnswer.isEmpty() ? "waiting" : askAnswer;
+            reply(out, 200, st.equals("yes") ? "{\"state\":\"yes\",\"code\":" + org.json.JSONObject.quote(code) + "}" : "{\"state\":\"" + st + "\"}");
         } else if (method.equals("OPTIONS")) {
             reply(out, 204, "");
+        } else if (!path.equals("/turboviewer-sync")) {
+            reply(out, 404, "not found");
         } else if (method.equals("GET")) {
             reply(out, 200, outgoing);
         } else if (method.equals("POST") && length > 0 && length <= MAX_BODY) {

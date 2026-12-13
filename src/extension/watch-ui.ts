@@ -148,7 +148,8 @@ const compact = (n: string): string => {
 let info: Info = { id: '', title: '', channel: '', channelId: '', avatar: '', views: '', likes: '', date: '', desc: '', liked: false, disliked: false, canLike: false };
 let flags = { thumbs: true, pics: true };
 const acts = $('acts');
-acts.innerHTML = [['like', I2.up, 'Like'], ['dislike', I2.down, 'Dislike'], ['comments', I2.chat, 'Comments'], ['share', I2.share, 'Share']]
+// (round 23, owner) a heart and no dislike, as on Shorts
+acts.innerHTML = [['like', '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>', 'Like'], ['comments', I2.chat, 'Comments'], ['share', I2.share, 'Share']]
   .map(([a, icon, label]) => `<button class="btn tw-act" type="button" data-act="${a}" aria-label="${label}">${svg(icon!, 20)}<span data-count="${a}">${a === 'comments' ? label : ''}</span></button>`).join('');
 const setText = (id: string, t: string) => { const e = $(id); if (e.textContent !== t) e.textContent = t; };
 function renderInfo(): void {
@@ -159,9 +160,9 @@ function renderInfo(): void {
   if (pic && img.getAttribute('src') !== pic) img.src = pic;
   img.hidden = !pic; $('channel').hidden = !info.channel;
   const b = (a: string) => acts.querySelector<HTMLButtonElement>(`[data-act="${a}"]`)!;
-  b('like').setAttribute('aria-pressed', String(info.liked)); b('dislike').setAttribute('aria-pressed', String(info.disliked));
-  b('like').classList.toggle('btn-accent', info.liked); b('dislike').classList.toggle('btn-accent', info.disliked);
-  b('like').disabled = b('dislike').disabled = !info.canLike;
+  b('like').setAttribute('aria-pressed', String(info.liked));
+  b('like').classList.toggle('btn-accent', info.liked);
+  b('like').disabled = !info.canLike;
   const lc = acts.querySelector('[data-count="like"]')!; const t = compact(info.likes) || 'Like'; if (lc.textContent !== t) lc.textContent = t;
 }
 w2().__tvWatchInfo = (json) => { let n: Info; try { n = JSON.parse(json) as Info; } catch { return; } if (n.id !== info.id) { if (!sheet.hidden) closeSheet(); if (!dsheet.hidden) closeD(); shownFor = ''; $('scroll').scrollTop = 0; } info = n; renderInfo(); renderRelated(); };
@@ -259,7 +260,7 @@ if (isDesk()) {
     if (e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement | null)?.closest?.('input[type=text], textarea')) return;
     const k = e.key; let o: Record<string, unknown> | null = null;
     if (k === ' ' || k === 'k') o = { a: 'toggle' }; else if (k === 'ArrowLeft') o = { a: 'by', d: -5 }; else if (k === 'ArrowRight') o = { a: 'by', d: 5 };
-    else if (k === 'j') o = { a: 'by', d: -10 }; else if (k === 'l') o = { a: 'by', d: 10 }; else if (k === 'm') o = { a: 'mute' }; else if (k === 'f') o = { a: 'full' }; else if (k === 'c') o = { a: 'cc' };
+    else if (k === 'j') o = { a: 'by', d: -10 }; else if (k === 'l') o = { a: 'by', d: 10 }; else if (k === 'm') o = { a: 'mute' }; else if (k === 'f') o = { a: 'full' }; else if (k === 'c') o = { a: 'cc' }; else if (k === 'i' && mode === 'full') o = { a: 'mini' };
     if (o) { e.preventDefault(); cmd(o); wake(); }
   });
   // a clicked button keeps no focus: Space then means play/pause only (it used to also press the focused button, so a pause played again)

@@ -7,7 +7,7 @@
  * against real YouTube from where it was written.
  */
 export interface PreviewProbe { tries: number; ready: number; playing: number; errors: Record<string, number>; at: number }
-const DELAY = 650;
+const DELAY = 1000; // round 23 (owner): about a second, time enough to copy a thumbnail first
 
 export function wirePreviews(root: HTMLElement, opts: { enabled: () => boolean; save: (p: PreviewProbe) => void; load: () => Promise<PreviewProbe | null> }): void {
   let timer = 0, current: { card: HTMLElement; frame: HTMLIFrameElement } | null = null, probe: PreviewProbe | null = null;
@@ -39,8 +39,10 @@ export function wirePreviews(root: HTMLElement, opts: { enabled: () => boolean; 
     if (m.event === 'onReady') {
       note((p) => { p.ready++; });
       // round 20: the players got ready but never started on their own (8 ready, 0 playing): ask them, muted, as YouTube's own previews are
-      const f = current.frame, cmd = (func: string) => { try { f.contentWindow?.postMessage(JSON.stringify({ event: 'command', func, args: [] }), 'https://www.youtube.com'); } catch { /* gone */ } };
+      const f = current.frame, cmd = (func: string) => { try { f.contentWindow?.postMessage(JSON.stringify({ event: 'command', func, args: [], id: 1, channel: 'widget' }), 'https://www.youtube.com'); } catch { /* gone */ } };
       cmd('mute'); cmd('playVideo');
+      // round 23: the player may play without telling us (8 ready, 0 playing in the report while the frame stayed see-through): ask again, then show it
+      setTimeout(() => { if (current?.frame === f) { cmd('playVideo'); setTimeout(() => { if (current?.frame === f && !current.card.classList.contains('feed-playing')) { current.card.classList.add('feed-playing'); note((p) => { p.errors.shown = (p.errors.shown ?? 0) + 1; }); } }, 600); } }, 900);
     }
     else if (m.event === 'onError') { const code = String(m.info).replace(/\D/g, '').slice(0, 4) || '?'; note((p) => { p.errors[code] = (p.errors[code] ?? 0) + 1; }); stop(); }
     else if (m.event === 'onStateChange' && m.info === 1 && !current.card.classList.contains('feed-playing')) { current.card.classList.add('feed-playing'); note((p) => { p.playing++; }); }

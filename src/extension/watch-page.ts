@@ -7,7 +7,7 @@
 import type { Look } from '../core/look.ts';
 import { pickQuality } from '../core/look.ts';
 import { activeVideo } from './active-video.ts';
-import { playerCall, playerInfo } from './player-api.ts';
+import { playerCall, playerInfo, ytCfg } from './player-api.ts';
 import { findCommentsToken, parseComments, safePicture } from '../core/comments.ts';
 
 type Api = HTMLElement & { getAvailableQualityLevels?: () => string[]; getPlaybackQuality?: () => string; setPlaybackQualityRange?: (a: string, b?: string) => void; setPlaybackQuality?: (q: string) => void; toggleSubtitles?: () => void; isSubtitlesOn?: () => boolean };
@@ -55,7 +55,7 @@ export function watchInfo(doc: Document): Record<string, unknown> {
 
 /** Comments from YouTube's own data endpoint, as the Shorts screen does (same call the page makes). */
 function commentsFor(w: W, doc: Document) {
-  const cfg = (k: string): unknown => { try { return w.ytcfg?.get ? w.ytcfg.get(k) : w.ytcfg?.data_?.[k]; } catch { return undefined; } };
+  const cfg = (k: string): unknown => ytCfg(w, doc, k);
   const innertube = async (body: Record<string, unknown>): Promise<unknown> => {
     const keyParam = typeof cfg('INNERTUBE_API_KEY') === 'string' ? '&key=' + encodeURIComponent(cfg('INNERTUBE_API_KEY') as string) : '';
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };

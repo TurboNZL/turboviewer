@@ -771,7 +771,7 @@ public class MainActivity extends Activity {
             if (mini) {
                 watchWeb.setOutlineProvider(ytHost.getOutlineProvider());
                 watchWeb.setClipToOutline(true);
-                watchWeb.setElevation(dp(11));
+                watchWeb.setElevation(0f); // order comes from bringToFront; an elevated see-through view showed its own shadow over the video
             } else {
                 watchWeb.setClipToOutline(false);
                 watchWeb.setElevation(0f);
@@ -972,7 +972,7 @@ public class MainActivity extends Activity {
             }
         });
         ytHost.setClipToOutline(true);
-        ytHost.setElevation(dp(10));
+        ytHost.setElevation(0f); // no shadow (owner, rounds 22-23): a shadow behind a see-through view shows through it
         yt.setVisibility(View.VISIBLE);
         ytHost.bringToFront();
     }
@@ -1290,10 +1290,13 @@ public class MainActivity extends Activity {
         /** A feed page's cards as our own list (feed-collect.ts): kept in memory for our Home, never stored or sent anywhere. */
         @JavascriptInterface
         public void feed(String page, String json) {
-            if (page == null || json == null || json.length() > 1_000_000 || !page.matches("home|subscriptions|search|channel|watch")) return;
+            if (page == null || json == null || json.length() > 1_000_000 || !page.matches("home|subscriptions|search|channel|watch|playlist")) return;
             feeds.put(page, json);
             if (page.equals("watch")) ui.post(() -> {
                 if (watchReady) watchWeb.evaluateJavascript("window.__tvWatchRelated&&__tvWatchRelated(" + JSONObject.quote(json) + ")", null);
+            });
+            if (page.equals("playlist")) runOnUiThread(() -> {
+                if (showingStats) stats.evaluateJavascript("window.__tvList&&window.__tvList()", null);
             });
             if (page.equals("home")) runOnUiThread(() -> {
                 endWarmHome();
@@ -1458,6 +1461,16 @@ public class MainActivity extends Activity {
             return LanClient.request(host, port, method, "/turboviewer-sync", body, false);
         }
 
+        /** (round 23) pairing without codes: the code the sealed backups use (never shown), the computer asking to pair, and the person's answer */
+        @JavascriptInterface
+        public void syncCode(String code) { lanSync.setCode(code); }
+
+        @JavascriptInterface
+        public String syncAsking() { String a = lanSync.asking(); return a == null ? "" : a; }
+
+        @JavascriptInterface
+        public void syncAnswer(boolean yes) { lanSync.answer(yes); }
+
         @JavascriptInterface
         public String syncTake() {
             return lanSync.take();
@@ -1525,6 +1538,17 @@ public class MainActivity extends Activity {
                 feeds.remove("home");
                 yt.loadUrl(HOME);
             });
+        }
+
+        /** Watch later, Liked videos or another list as our own screen (round 23): YouTube's page loads it out of sight and the feed collector hands
+         *  over its cards ("playlist"). Not while a video plays in that view (it would end it): then the stats page opens YouTube's page instead. */
+        @JavascriptInterface
+        public boolean loadList(String id) {
+            if (id == null || !id.matches("[A-Za-z0-9_-]{2,64}")) return false;
+            if (mini || currentPath.startsWith("/watch") || yt != ytMain) return false;
+            feeds.remove("playlist");
+            runOnUiThread(() -> yt.loadUrl("https://m.youtube.com/playlist?list=" + id));
+            return true;
         }
 
         /** Opens a YouTube path (the You screen's links, our Home's cards) in the YouTube view. */
@@ -1958,6 +1982,7 @@ public class MainActivity extends Activity {
             ui.post(() -> {
                 if (shortsFailed) return;
                 shortsReady = true;
+                shortsWeb.evaluateJavascript("window.__tvDockPad&&__tvDockPad(" + dockPadCss + ")", null);
                 evalBoth("window.__tvOwnShorts&&__tvOwnShorts(" + ownShortsOn() + ")");
                 updateShortsUi();
                 mark("shortsUi");
@@ -2053,6 +2078,7 @@ public class MainActivity extends Activity {
         String js = "window.__tvDockPad&&__tvDockPad(" + dockPadCss + ")";
         stats.evaluateJavascript(js, null);
         if (watchWeb != null) watchWeb.evaluateJavascript(js, null);
+        if (shortsWeb != null) shortsWeb.evaluateJavascript(js, null);
     }
 
     /** The settings switch: the engine's dock or the native buttons. */

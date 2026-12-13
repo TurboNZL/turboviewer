@@ -25,6 +25,9 @@ html.tw-mini-doc, html.tw-mini-doc body { background: transparent !important; }
 .tw-badge.tw-show { opacity: 1; transform: scale(1); }
 .tw-mini { position: absolute; inset: 0; display: flex; align-items: flex-start; justify-content: space-between; padding: 6px; pointer-events: none; }
 .tw-mini[hidden] { display: none; }
+/* (round 23) the corner player draws nothing of the style's own over the picture: no glass, shadow, rim or blur (owner: an L-shaped light box over the video) */
+.tw-stage.tw-mini-mode .tw-shade, .tw-stage.tw-mini-mode .tw-badge, .tw-stage.tw-mini-mode .tw-ctl { display: none !important; }
+.tw-mini .tw-b { box-shadow: none !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; border: 0 !important; background-image: none !important; outline: none; }
 .tw-mini .tw-b { pointer-events: auto; min-width: 34px; width: 34px; height: 34px; padding: 0; border-radius: 50%; background: rgba(0,0,0,.55); color: #fff; }
 .tw-mini .tw-b svg { width: 18px; height: 18px; }
 
@@ -116,3 +119,5 @@ html.tw-desk .tw-scroll { left: var(--vl); right: auto; width: var(--vw); }
 html.tw-desk, html.tw-desk body { color-scheme: normal !important; }
 html.tw-desk .tw-top { display: flex; align-items: center; padding: 0 16px; }
 html.tw-desk .tw-home { appearance: none; border: 0; padding: 8px 14px; border-radius: 999px; background: hsl(var(--fg) / .08); color: hsl(var(--fg)); font-weight: 600; cursor: pointer; }
+/* round 23: the like is a heart, filled when liked */
+.tw-act[data-act="like"][aria-pressed="true"] svg path { fill: currentColor; }
