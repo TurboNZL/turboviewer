@@ -314,6 +314,60 @@ function youView(now: number): string {
  * One card of TurboViewer's own Home, built from the engine's tile hooks so every UI style draws it its own way (Expressive's shape morph and pop, Liquid Glass's
  * lift, Spotify's and YouTube Music's flat tiles): `.card.bt-tile` is the tile, `.bt-cover` the picture, `.bt-cap` / `.bt-cap-t` the caption. A Short gets a portrait cover.
  */
+// ---------- a card's menu (round 20, owner: "videos don't have their ellipse button context menus to save to watch later, add to queue, etc.") ----------
+const MORE_ICON = '<circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="19" r="1.6"/>';
+let cardMenu: HTMLElement | null = null, actSeq = 0;
+const actWaiting = new Map<number, string>();
+function closeCardMenu(): void { cardMenu?.remove(); cardMenu = null; }
+function toast(text: string): void {
+  let t = document.getElementById('tvToast');
+  if (!t) { t = document.createElement('div'); t.id = 'tvToast'; t.className = 'card tv-toast'; t.setAttribute('role', 'status'); document.body.appendChild(t); }
+  t.textContent = text; t.classList.remove('tv-toast-in'); void t.offsetWidth; t.classList.add('tv-toast-in');
+  clearTimeout(Number(t.dataset.timer)); t.dataset.timer = String(window.setTimeout(() => t!.classList.remove('tv-toast-in'), 3200));
+}
+function openCardMenu(btn: HTMLElement): void {
+  const id = btn.dataset.more ?? '', kind = btn.dataset.mk ?? 'video';
+  if (cardMenu?.dataset.for === id) { closeCardMenu(); return; }
+  closeCardMenu();
+  const items: [string, string][] = [['wl', 'Save to Watch later'], ...(kind !== 'short' ? [['queue', 'Add to queue'] as [string, string]] : []), ['copy', 'Copy link'], ['tab', 'Open in a new tab']];
+  const m = document.createElement('div');
+  m.className = 'card bt-popover feed-menu'; m.setAttribute('role', 'menu'); m.dataset.for = id;
+  m.innerHTML = items.map(([a, t]) => `<button type="button" class="btn btn-ghost" role="menuitem" data-mi="${a}" data-id="${esc(id)}" data-mk="${esc(kind)}">${esc(t)}</button>`).join('');
+  document.body.appendChild(m);
+  const r = btn.getBoundingClientRect(), mw = m.offsetWidth, mh = m.offsetHeight;
+  m.style.left = Math.max(8, Math.min(innerWidth - mw - 8, r.right - mw)) + 'px';
+  m.style.top = (r.bottom + mh + 8 > innerHeight ? Math.max(8, r.top - mh - 4) : r.bottom + 4) + 'px';
+  cardMenu = m;
+  m.querySelector<HTMLElement>('button')?.focus();
+}
+function cardAction(a: string, id: string, kind: string): void {
+  closeCardMenu();
+  if (!/^[\w-]{6,20}$/.test(id)) return;
+  const path = kind === 'short' ? `/shorts/${id}` : `/watch?v=${id}`, url = `https://www.youtube.com${path}`;
+  if (a === 'wl') {
+    if (!framed) { toast('Saving to Watch later works when TurboViewer is open on youtube.com.'); return; }
+    const n = ++actSeq; actWaiting.set(n, id);
+    window.parent.postMessage({ tvAct: { a: 'wl', id, n } }, 'https://www.youtube.com');
+    toast('Saving to Watch later…');
+    setTimeout(() => { if (actWaiting.delete(n)) toast('Watch later did not answer. Try again in a moment.'); }, 12_000);
+  } else if (a === 'queue') {
+    if (!framed) { toast('The queue works when TurboViewer is open on youtube.com.'); return; }
+    window.parent.postMessage({ tvQueue: path }, 'https://www.youtube.com');
+  } else if (a === 'copy') {
+    void navigator.clipboard.writeText(url).then(() => toast('Link copied'), () => toast('The browser did not allow copying here.'));
+  } else if (a === 'tab') window.open(url, '_blank', 'noopener');
+}
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && cardMenu) closeCardMenu(); else if ((e.key === 'Enter' || e.key === ' ') && (e.target as HTMLElement)?.matches?.('[data-more]')) { e.preventDefault(); e.stopPropagation(); openCardMenu(e.target as HTMLElement); } }, true);
+addEventListener('scroll', () => closeCardMenu(), true);
+window.addEventListener('message', (e) => {
+  if (e.origin !== 'https://www.youtube.com' || e.source !== window.parent) return;
+  const d = e.data as { tvActDone?: { n?: number; ok?: boolean; why?: string }; tvQueued?: number } | null;
+  if (d?.tvActDone && actWaiting.delete(Number(d.tvActDone.n))) {
+    const why = String(d.tvActDone.why ?? '');
+    toast(d.tvActDone.ok ? 'Saved to Watch later' : why === 'not signed in' ? 'Sign in to YouTube to use Watch later.' : `YouTube did not save it (${why || 'no reason given'}).`);
+  } else if (typeof d?.tvQueued === 'number') toast(`Added to queue (${d.tvQueued} waiting). It plays when the current video ends.`);
+});
+
 function feedCardHtml(c: FeedCard, cls = ''): string {
   // a Short with no picture in the data: YouTube's own vertical frame of it (same image host as every other thumbnail)
   const src = c.thumb || (c.kind === 'video' || c.kind === 'live' ? thumbUrl(c.id) : c.kind === 'short' ? `https://i.ytimg.com/vi/${encodeURIComponent(c.id)}/oardefault.jpg` : '');
@@ -321,7 +375,7 @@ function feedCardHtml(c: FeedCard, cls = ''): string {
   const badge = c.kind === 'live' ? '<span class="chip feed-len">live</span>' : c.kind === 'playlist' ? '<span class="chip feed-len">playlist</span>' : c.length ? `<span class="chip feed-len">${esc(c.length)}</span>` : '';
   const views = c.views ? `\u25B6\uFE0E\u00A0${shortViews(c.views)}` : ''; // play symbol and the short number (owner, round 14)
   const sub = (c.kind === 'short' ? [views] : [c.channel, views, c.age]).filter(Boolean).map(esc).join(' · ');
-  return `<button class="card bt-tile feed-card${c.kind === 'short' ? ' feed-short' : ''}${cls}" data-yt="${esc(cardPath(c))}" data-key="${esc(c.id)}"><span class="bt-cover feed-cover">${pic}${badge}</span><span class="bt-cap feed-cap">${c.kind !== 'short' && state.channelPics && c.avatar ? `<img class="feed-av" loading="lazy" referrerpolicy="no-referrer" src="${esc(c.avatar)}" alt="">` : ''}<span class="feed-text"><span class="bt-cap-t feed-t">${esc(c.title || (c.kind === 'short' ? 'Short' : 'Untitled'))}</span>${sub ? `<span class="feed-s muted">${sub}</span>` : ''}</span></span></button>`;
+  return `<button class="card bt-tile feed-card${c.kind === 'short' ? ' feed-short' : ''}${cls}" data-yt="${esc(cardPath(c))}" data-key="${esc(c.id)}"><span class="bt-cover feed-cover">${pic}${badge}</span><span class="bt-cap feed-cap">${c.kind !== 'short' && state.channelPics && c.avatar ? `<img class="feed-av" loading="lazy" referrerpolicy="no-referrer" src="${esc(c.avatar)}" alt="">` : ''}<span class="feed-text"><span class="bt-cap-t feed-t">${esc(c.title || (c.kind === 'short' ? 'Short' : 'Untitled'))}</span>${sub ? `<span class="feed-s muted">${sub}</span>` : ''}</span>${!nativeApp() && (c.kind === 'video' || c.kind === 'short' || c.kind === 'live') ? `<span class="feed-more" role="button" tabindex="0" aria-label="More actions" title="More actions" data-more="${esc(c.id)}" data-mk="${esc(c.kind)}">${icon(MORE_ICON)}</span>` : ''}</span></button>`;
 }
 /** How many cards fit in one row of the Home grid (the grid's own rule: columns of at least 260 px with 14 px gaps). */
 function feedColumns(): number {
@@ -1175,6 +1229,12 @@ function wire(): void {
     if (cs) { const c = state.look.captions; await setCaption('size', String(Math.min(CAPTION_SIZES.max, Math.max(CAPTION_SIZES.min, c.size + Number(cs.dataset.capstep) * CAPTION_SIZES.step)))); render(); return; }
     const ch = (e.target as HTMLElement).closest<HTMLElement>('[data-choice]');
     if (ch) { await setCaption(ch.dataset.choice!, ch.dataset.v!); return; }
+    // a card's ⋮ menu: it sits inside the card, so it is looked at before the card's own click opens the video
+    const more = (e.target as HTMLElement).closest<HTMLElement>('[data-more]');
+    if (more) { e.preventDefault(); e.stopPropagation(); openCardMenu(more); return; }
+    const mi = (e.target as HTMLElement).closest<HTMLElement>('[data-mi]');
+    if (mi) { cardAction(mi.dataset.mi!, mi.dataset.id!, mi.dataset.mk!); return; }
+    if (cardMenu && !cardMenu.contains(e.target as Node)) closeCardMenu();
     const yl = (e.target as HTMLElement).closest<HTMLElement>('[data-yt]');
     if (yl) {
       e.preventDefault();

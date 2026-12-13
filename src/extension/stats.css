@@ -167,3 +167,14 @@ body[data-tab='home'] main { max-width: 1800px; }
 /* hover previews on Home (preview.ts): YouTube's player over the picture, fading in once it plays, never taking the mouse */
 .feed-cover > .feed-preview { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; pointer-events: none; opacity: 0; transition: opacity .25s; z-index: 1; transform: scale(1.02); }
 .feed-card.feed-playing .feed-cover > .feed-preview { opacity: 1; }
+/* a card's menu (round 20): the ⋮ button beside the title, the menu, and a short note after an action */
+.feed-more { margin-left: auto; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; margin-top: -4px; margin-right: -6px; border-radius: 999px; color: var(--muted, inherit); opacity: 0; transition: opacity .15s, background .15s; }
+.feed-more .icon { width: 20px; height: 20px; }
+.feed-card:hover .feed-more, .feed-card:focus-within .feed-more, .feed-more:focus-visible { opacity: 1; }
+.feed-more:hover { background: color-mix(in srgb, currentColor 14%, transparent); }
+@media (hover: none) { .feed-more { opacity: 1; } }
+.feed-menu { position: fixed; z-index: 60; display: flex; flex-direction: column; min-width: 210px; padding: 6px; gap: 2px; box-shadow: 0 10px 30px rgba(0,0,0,.35); animation: tv-menu-in .14s ease-out; }
+.feed-menu > .btn { justify-content: flex-start; text-align: left; width: 100%; }
+@keyframes tv-menu-in { from { opacity: 0; transform: translateY(-4px) scale(.98); } }
+.tv-toast { position: fixed; left: 50%; bottom: 24px; z-index: 70; transform: translate(-50%, 20px); opacity: 0; pointer-events: none; padding: 10px 16px; max-width: min(90vw, 460px); transition: opacity .2s, transform .2s; box-shadow: 0 8px 24px rgba(0,0,0,.3); }
+.tv-toast.tv-toast-in { opacity: 1; transform: translate(-50%, 0); }

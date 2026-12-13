@@ -45,7 +45,15 @@ function wire(): void {
     shorts: (j: string) => post('__tvShortsState', j), shortsComments: (j: string) => post('__tvShortsComments', j),
     event: report, feed: () => undefined, nav: () => undefined, mini: () => undefined, post: () => undefined,
   };
-  // tapping an up-next card
+  // the queue TurboViewer's Home fills ("Add to queue", takeover.ts): when a video ends on our screen, the next one in it plays
+  document.addEventListener('ended', (e) => {
+    const q = w.__tvQueue as string[] | undefined, v = e.target as HTMLVideoElement | null;
+    if (mounted !== 'watch' || !q?.length || !v || v.tagName !== 'VIDEO' || v !== activeVideo(document)) return;
+    const next = q.shift()!;
+    (w.__tvDeskLoading as ((p: string) => void) | undefined)?.(next);
+    goTo(next);
+    report(JSON.stringify({ e: 'queue-next', left: q.length }));
+  }, true);
   // tapping an up-next card: YouTube's own page moves in the background (no new document when it can), our screen stays
   w.__tvGo = (p: string) => { if (/^\/(watch\?v=[\w-]{6,20}|shorts\/[\w-]{6,20})$/.test(p)) goTo(p); };
   window.addEventListener('message', (e) => {
@@ -86,26 +94,37 @@ function showBackdrop(on: boolean): void {
     e.preventDefault(); if (Math.abs(e.deltaY) < 30 || Date.now() - wheelAt < 700) return; wheelAt = Date.now();
     (w.__tvShortsCmd as ((j: string) => void) | undefined)?.(JSON.stringify({ a: e.deltaY > 0 ? 'next' : 'prev' }));
   }, { passive: false });
-  (document.body ?? document.documentElement).appendChild(b);
+  // a child of <html>, not of YouTube's <body>: the body is hidden while our screens are up, and anything inside it with it
+  document.documentElement.appendChild(b);
   backdrop = b;
+}
+/** The backdrop has a hole exactly where the Short plays, so YouTube's picture shows through it and nothing else of YouTube's page does. */
+function holeAt(r: DOMRect | null): void {
+  if (!backdrop) return;
+  if (!r) { backdrop.style.clipPath = ''; return; }
+  const l = Math.round(r.left), t = Math.round(r.top), rt2 = Math.round(r.right), b = Math.round(r.bottom);
+  backdrop.style.clipPath = `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${l}px ${t}px, ${rt2}px ${t}px, ${rt2}px ${b}px, ${l}px ${b}px, ${l}px ${t}px)`;
 }
 function placeShorts(): void {
   if (!frame || mounted !== 'shorts') return;
   const v = activeVideo(document);
   const r = v?.getBoundingClientRect();
   if (!r || r.width < 80 || r.height < 120) return;
+  holeAt(r);
   const s = frame.style;
   s.left = Math.round(r.left) + 'px'; s.top = Math.round(r.top) + 'px'; s.width = Math.round(r.width) + 'px'; s.height = Math.round(r.height) + 'px';
 }
 
 // A screen not in use stays loaded and drawn (an iframe that is not drawn runs no animation frames and would only finish loading once shown), but invisible
 // and out of the way, so opening a video or a Short shows its screen at once.
-const HIDDEN = 'position:fixed;inset:0;width:100%;height:100%;border:0;z-index:-1;background:transparent;color-scheme:normal;opacity:0;pointer-events:none';
+const HIDDEN = 'position:fixed;inset:0;width:100%;height:100%;border:0;z-index:-1;background:transparent;color-scheme:normal;opacity:0;pointer-events:none;visibility:visible';
 // While TurboViewer's video screen is up, YouTube's page is out of sight and cannot scroll; only its player shows, laid where our screen puts the video
 // (owner, round 19: "I can scroll a fully functioning youtube.com with the only broken thing being the video player").
 const LAYOUT_CSS = 'html.tv-desk-watch,html.tv-desk-watch body,html.tv-desk-shorts,html.tv-desk-shorts body{overflow:hidden!important}'
   + 'html.tv-desk-watch body{visibility:hidden!important}'
   + 'html.tv-desk-watch #movie_player{visibility:visible!important}'
+  // a transformed or contained parent would turn the player's fixed place into one relative to that parent (and push it off screen)
+  + 'html.tv-desk-watch :has(#movie_player){transform:none!important;filter:none!important;contain:none!important;perspective:none!important;will-change:auto!important}'
   + 'html.tv-desk-watch #movie_player:not(:fullscreen){position:fixed!important;left:var(--tvp-l,0)!important;top:var(--tvp-t,56px)!important;'
   + 'width:var(--tvp-w,100vw)!important;height:var(--tvp-h,56.25vw)!important;max-width:none!important;max-height:none!important;margin:0!important;transform:none!important;z-index:2147482990!important}';
 function ensureLayoutCss(): void {
@@ -142,7 +161,8 @@ function make(kind: 'watch' | 'shorts'): HTMLIFrameElement {
   f.id = 'tv-desk-' + kind; f.setAttribute('allow', 'clipboard-write; fullscreen');
   f.style.cssText = HIDDEN;
   f.src = rt().getURL(`${kind === 'watch' ? 'watch-ui' : 'shorts-ui'}.html?desk=1`);
-  (document.body ?? document.documentElement).appendChild(f);
+  // a child of <html>: YouTube's <body> is hidden under TurboViewer (takeover.ts, the layout below), and a frame inside it would be hidden too (round 20)
+  document.documentElement.appendChild(f);
   frames[kind] = f; ready[kind] = false;
   return f;
 }
@@ -160,8 +180,8 @@ function mount(kind: Exclude<Kind, null>): void {
   const f = make(kind);
   // color-scheme: the same as the page inside asks for (watch-ui-page.css), or the browser paints the frame opaque over the video
   f.style.cssText = kind === 'watch'
-    ? 'position:fixed;inset:0;width:100%;height:100%;border:0;z-index:2147483000;background:transparent;color-scheme:normal;display:block'
-    : 'position:fixed;left:0;top:0;width:0;height:0;border:0;z-index:2147483000;background:transparent;color-scheme:normal;display:block';
+    ? 'position:fixed;inset:0;width:100%;height:100%;border:0;z-index:2147483000;background:transparent;color-scheme:normal;display:block;visibility:visible'
+    : 'position:fixed;left:0;top:0;width:0;height:0;border:0;z-index:2147483000;background:transparent;color-scheme:normal;display:block;visibility:visible';
   frame = f; mounted = kind; w.__tvDeskReady = !!ready[kind]; w.__tvDeskShownAt = Date.now();
   document.documentElement.classList.add(kind === 'watch' ? 'tv-desk-watch' : 'tv-desk-shorts');
   // the screen comes in the way the app's screens do (owner: "page pop in animations like how mobile has it")

@@ -15,11 +15,16 @@ import { goTo, navLog } from './yt-nav.ts';
 
 type Rt = { runtime: { getURL: (p: string) => string; sendMessage?: (m: unknown) => unknown } };
 const api = ((globalThis as unknown as { browser?: Rt }).browser ?? (globalThis as unknown as { chrome: Rt }).chrome);
-const w = window as unknown as { __tvDeskWanted?: boolean; __tvDeskReady?: boolean; __tvTakeover?: boolean };
+const w = window as unknown as { __tvDeskWanted?: boolean; __tvDeskReady?: boolean; __tvTakeover?: boolean; __tvContent?: number; __tvQueue?: string[] };
 
 const CSS = 'html.tv-cover{background:#0f0f0f!important;overflow:hidden!important}html.tv-cover>body{visibility:hidden!important}'
   + 'html>iframe#tv-app{position:fixed;inset:0;width:100%;height:100%;border:0;z-index:2147483600;display:none;background:transparent}'
-  + 'html.tv-cover.tv-app>iframe#tv-app{display:block}';
+  + 'html.tv-cover.tv-app>iframe#tv-app{display:block}'
+  // while a video or a Short opens: TurboViewer's own loading screen, never YouTube's page (owner, round 20: "crashes and redirects to youtube.com")
+  + 'html>#tv-wait{position:fixed;inset:0;z-index:2147483500;display:none;align-items:center;justify-content:center;flex-direction:column;gap:14px;background:#0f0f0f;color:#eee;font:15px system-ui,sans-serif;visibility:visible}'
+  + 'html.tv-cover.tv-wait>#tv-wait{display:flex}#tv-wait i{width:34px;height:34px;border-radius:50%;border:3px solid rgba(255,255,255,.18);border-top-color:#fff;animation:tvspin .8s linear infinite}'
+  + '#tv-wait p{margin:0;max-width:420px;text-align:center;line-height:1.4}#tv-wait p[hidden],#tv-wait span[hidden]{display:none}#tv-wait button{all:unset;cursor:pointer;padding:9px 16px;margin:0 6px;border-radius:999px;background:rgba(255,255,255,.12)}'
+  + '@keyframes tvspin{to{transform:rotate(1turn)}}';
 
 function start(): void {
   if (w.__tvTakeover) return;
@@ -37,11 +42,31 @@ function start(): void {
     if (frame) return frame;
     frame = d.createElement('iframe');
     frame.id = 'tv-app';
-    frame.allow = 'clipboard-write; fullscreen';
+    frame.allow = 'autoplay; clipboard-write; fullscreen'; // autoplay: the muted previews on Home's cards (an embed inside this frame) need it passed down
     frame.src = api.runtime.getURL(`stats.html?tab=${encodeURIComponent(tab)}&framed=1`);
     frameTab = tab;
     root.appendChild(frame);
     return frame;
+  };
+
+  // TurboViewer's loading screen for a video or a Short; after a while it offers a reload or YouTube's own page, by the person's choice only
+  let waitEl: HTMLElement | null = null, waitNoteTimer = 0;
+  const waitScreen = (show: boolean): void => {
+    if (!waitEl) {
+      waitEl = d.createElement('div'); waitEl.id = 'tv-wait';
+      const spin = d.createElement('i'), msg = d.createElement('p'), row = d.createElement('span');
+      msg.textContent = 'TurboViewer’s player is taking longer than it should.'; msg.hidden = true; row.hidden = true;
+      const again = d.createElement('button'); again.type = 'button'; again.textContent = 'Reload';
+      again.addEventListener('click', () => location.reload());
+      const yt = d.createElement('button'); yt.type = 'button'; yt.textContent = 'Show YouTube’s page';
+      yt.addEventListener('click', () => { stages.push('yt chosen'); setMode('off'); });
+      row.append(again, yt); waitEl.append(spin, msg, row);
+      root.appendChild(waitEl);
+    }
+    clearTimeout(waitNoteTimer);
+    const [, msg, row] = [...waitEl.children] as HTMLElement[];
+    msg.hidden = true; row.hidden = true;
+    if (show) waitNoteTimer = window.setTimeout(() => { msg.hidden = false; row.hidden = false; stages.push('slow'); report('slow'); }, 12_000);
   };
 
   const setMode = (m: typeof mode): void => {
@@ -49,6 +74,8 @@ function start(): void {
     const was = mode; mode = m;
     root.classList.toggle('tv-cover', m !== 'off');
     root.classList.toggle('tv-app', m === 'app');
+    root.classList.toggle('tv-wait', m === 'wait');
+    waitScreen(m === 'wait');
     if (m === 'app') {
       // TurboViewer's Home or You over a video that was playing: it stops (owner: leaving a video stops it)
       if (was === 'off') for (const v of d.querySelectorAll('video')) { try { if (!v.paused) v.pause(); } catch { /* ignore */ } }
@@ -67,9 +94,9 @@ function start(): void {
       if (path !== lastPath && tab !== frameTab && stage !== 'not started') { frameTab = tab; frame!.contentWindow?.postMessage({ tvTab: tab }, '*'); }
       setMode('app');
     } else if (/^\/(watch|shorts\/)/.test(path) && w.__tvDeskWanted !== false && !w.__tvDeskReady && (mode !== 'off' || path !== lastPath)) {
-      // a video or a Short with TurboViewer's player: YouTube's page stays covered until our player screen is ready (at most 6 s)
-      if (mode !== 'wait') setMode('wait');
-      if (Date.now() - waitSince > 6000) setMode('off');
+      // a video or a Short with TurboViewer's player: YouTube's page stays covered until our player screen is ready. It is never shown on its own any more
+      // (round 20): after a while the loading screen offers a reload or YouTube's page, and the person picks.
+      if (mode !== 'wait' && !(mode === 'off' && path === lastPath)) setMode('wait');
     } else setMode('off');
     if (/^\/shorts\/[\w-]{6,20}$/.test(path)) lastShort = path;
     lastPath = path;
@@ -92,18 +119,36 @@ function start(): void {
       goTo(p);
       return;
     }
+    // a card's menu (Home): "Save to Watch later" is YouTube's own call, made in YouTube's page world (main-desk.ts); the answer goes back to the frame
+    const act = (m as { tvAct?: { a?: unknown; id?: unknown; n?: unknown } }).tvAct;
+    if (act && act.a === 'wl' && typeof act.id === 'string' && /^[\w-]{6,20}$/.test(act.id)) {
+      d.dispatchEvent(new CustomEvent('tv-act', { detail: JSON.stringify({ a: 'wl', id: act.id, n: Number(act.n) || 0 }) }));
+      return;
+    }
+    // "Add to queue": TurboViewer's own queue for this tab; desktop-own.ts plays the next one when a video ends
+    const qp = (m as { tvQueue?: unknown }).tvQueue;
+    if (typeof qp === 'string' && /^\/watch\?v=[\w-]{6,20}$/.test(qp)) {
+      const q = w.__tvQueue ??= [];
+      if (!q.includes(qp)) q.push(qp); if (q.length > 50) q.shift();
+      frame.contentWindow?.postMessage({ tvQueued: q.length }, '*');
+      return;
+    }
     if (Array.isArray(m.tvProbe)) { frameProbe = m.tvProbe.filter((x) => x && typeof x === 'object').slice(0, 24) as Record<string, unknown>[]; return; }
     if (typeof m.tv === 'string') { stage = m.tv.slice(0, 200); stages.push(word(stage).slice(0, 20)); }
   });
 
+  d.addEventListener('tv-act-done', (e) => {
+    try { const r = JSON.parse(String((e as CustomEvent).detail || '{}')) as { n?: number; ok?: boolean; why?: string }; frame?.contentWindow?.postMessage({ tvActDone: { n: Number(r.n) || 0, ok: !!r.ok, why: String(r.why ?? '').slice(0, 40) } }, '*'); } catch { /* ignore */ }
+  });
+
   // what this page and the frame saw, kept by the background for the next diagnostics report
-  const report = (when: string) => {
+  function report(when: string): void {
     try {
       const r = frame?.getBoundingClientRect(), cs = frame ? getComputedStyle(frame) : null;
-      const own = { e: 'takeover', when, ms: Date.now() - t0, mode, stage: word(stage), stages: word(stages.join(' > ')), navs: word(navLog.slice(-8).join(', ')), w: Math.round(r?.width ?? 0), h: Math.round(r?.height ?? 0), display: cs?.display ?? 'none', iw: innerWidth, ih: innerHeight, desk: String(w.__tvDeskWanted), path: location.pathname === '/' ? 'home' : location.pathname.split('/')[1]?.slice(0, 12) || 'other' };
+      const own = { e: 'takeover', when, ms: Date.now() - t0, mode, stage: word(stage), stages: word(stages.join(' > ')), navs: word(navLog.slice(-8).join(', ')), w: Math.round(r?.width ?? 0), h: Math.round(r?.height ?? 0), display: cs?.display ?? 'none', iw: innerWidth, ih: innerHeight, desk: String(w.__tvDeskWanted), ready: String(w.__tvDeskReady), content: w.__tvContent ? Math.round(w.__tvContent) : -1, path: location.pathname === '/' ? 'home' : location.pathname.split('/')[1]?.slice(0, 12) || 'other' };
       Promise.resolve(api.runtime.sendMessage?.({ type: 'frame-probe', probe: [own, ...frameProbe].slice(0, 30) })).catch(() => { /* background asleep: the next one */ });
     } catch { /* never break the page for a measurement */ }
-  };
+  }
   setTimeout(() => report('6s'), 6_000); setTimeout(() => report('20s'), 20_000);
 
   // the page inside never started (seen once in Brave: a frame laid out but never drawn): open it in this tab on its own

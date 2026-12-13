@@ -36,7 +36,12 @@ export function wirePreviews(root: HTMLElement, opts: { enabled: () => boolean; 
     let m: { event?: string; info?: unknown } | null = null;
     try { m = typeof e.data === 'string' ? JSON.parse(e.data) : e.data; } catch { return; }
     if (!m || typeof m !== 'object') return;
-    if (m.event === 'onReady') note((p) => { p.ready++; });
+    if (m.event === 'onReady') {
+      note((p) => { p.ready++; });
+      // round 20: the players got ready but never started on their own (8 ready, 0 playing): ask them, muted, as YouTube's own previews are
+      const f = current.frame, cmd = (func: string) => { try { f.contentWindow?.postMessage(JSON.stringify({ event: 'command', func, args: [] }), 'https://www.youtube.com'); } catch { /* gone */ } };
+      cmd('mute'); cmd('playVideo');
+    }
     else if (m.event === 'onError') { const code = String(m.info).replace(/\D/g, '').slice(0, 4) || '?'; note((p) => { p.errors[code] = (p.errors[code] ?? 0) + 1; }); stop(); }
     else if (m.event === 'onStateChange' && m.info === 1 && !current.card.classList.contains('feed-playing')) { current.card.classList.add('feed-playing'); note((p) => { p.playing++; }); }
     else if (m.event === 'infoDelivery' && (m.info as { playerState?: number } | null)?.playerState === 1 && !current.card.classList.contains('feed-playing')) { current.card.classList.add('feed-playing'); note((p) => { p.playing++; }); }
