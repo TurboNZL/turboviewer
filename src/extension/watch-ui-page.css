@@ -32,7 +32,7 @@ html.tw-mini-doc, html.tw-mini-doc body { background: transparent !important; }
 .tw-mini .tw-b svg { width: 18px; height: 18px; }
 
 .tw-info { padding: 12px 14px 0; }
-.tw-title { margin: 0; font-size: 17px; font-weight: 700; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.tw-title { margin: 0; font-size: 17px !important; font-weight: 700 !important; letter-spacing: normal !important; text-transform: none !important; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .tw-meta { margin: 4px 0 0; font-size: 12.5px; color: hsl(var(--muted, var(--fg) / .65)); }
 .tw-chan { padding: 6px 14px 0; }
 .tw-channel { appearance: none; background: none; border: 0; padding: 6px 0; display: flex; align-items: center; gap: 10px; font-weight: 600; max-width: 100%; color: inherit; }
@@ -49,7 +49,7 @@ html.tw-mini-doc, html.tw-mini-doc body { background: transparent !important; }
 .tw-desc-t { margin: 0; font-size: 13.5px; white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .tw-desc.tw-open .tw-desc-t { display: block; -webkit-line-clamp: unset; }
 .tw-link { padding: 4px 8px; margin-top: 4px; color: hsl(var(--accent)); font-weight: 600; font-size: 13px; }
-.tw-h { margin: 14px 14px 6px; font-size: 15px; }
+.tw-h { margin: 14px 14px 6px; font-size: 15px !important; font-weight: 700 !important; letter-spacing: normal !important; text-transform: none !important; }
 .tw-norel .tw-h, .tw-norel + .tw-h { display: none; }
 .tw-rel { display: flex; flex-direction: column; gap: 12px; padding: 0 14px; }
 .tw-card { appearance: none; border: 0; background: none; padding: 0; display: flex; gap: 10px; text-align: left; color: inherit; width: 100%; }
@@ -66,7 +66,7 @@ html.tw-mini-doc, html.tw-mini-doc body { background: transparent !important; }
 .tw-sheet { position: fixed; left: 0; right: 0; bottom: 0; height: 72%; display: flex; flex-direction: column; background: hsl(var(--surface)); color: hsl(var(--fg)); border-radius: var(--radius-lg, 22px) var(--radius-lg, 22px) 0 0; transition: transform .22s ease; touch-action: pan-y; user-select: text; }
 .tw-sheet.tw-closing { transform: translateY(100%); }
 .tw-sheet-head { position: relative; display: flex; align-items: center; padding: 18px 12px 10px 18px; touch-action: none; }
-.tw-sheet-head h2 { flex: 1; margin: 0; font-size: 17px; }
+.tw-sheet-title { flex: 1; margin: 0; font-size: 17px !important; font-weight: 700 !important; letter-spacing: normal !important; text-transform: none !important; }
 .tw-grip { position: absolute; left: 50%; top: 7px; width: 36px; height: 4px; margin-left: -18px; border-radius: 4px; background: hsl(var(--fg) / .25); }
 .tw-icon-btn { appearance: none; border: 0; background: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; color: inherit; }
 .tw-list { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 0 16px 24px; touch-action: pan-y; }

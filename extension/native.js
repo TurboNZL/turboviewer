@@ -53,7 +53,7 @@
   window.__tvMini = function (on) {
     ensurePipCss();
     var root = document.documentElement;
-    if (on) root.style.setProperty('--tv-pip-ar', '0.5625');
+    if (on) { root.style.setProperty('--tv-pip-ar', '0.5625'); try { window.scrollTo(0, 0); } catch (e) { /* ignore */ } } // the corner window shows the top strip, never a scrolled page
     root.classList.toggle('tv-mini', !!on);
     try { window.dispatchEvent(new Event('resize')); } catch (e) { /* ignore */ }
   };

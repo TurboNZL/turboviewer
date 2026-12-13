@@ -767,6 +767,8 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) yt.getLayoutParams();
         if (lp.width != pw || lp.height != ph) yt.setLayoutParams(new FrameLayout.LayoutParams(pw, ph));
         yt.setPivotX(0f); yt.setPivotY(0f); yt.setScaleX(k); yt.setScaleY(k);
+        // the corner window is not a scrolling page: touches are swallowed (our own screen over it handles taps), so dragging on it never scrolls the video page (owner: the miniplayer scrolled)
+        yt.setOnTouchListener(watchReady ? (v, ev) -> true : null);
         final float r = dp(14);
         ytHost.setOutlineProvider(new android.view.ViewOutlineProvider() {
             @Override
@@ -783,6 +785,7 @@ public class MainActivity extends Activity {
     private void exitMini() {
         if (!mini) return;
         mini = false;
+        yt.setOnTouchListener(null);
         yt.evaluateJavascript("window.__tvMini&&__tvMini(false)", null);
         ytHost.setOutlineProvider(null);
         ytHost.setClipToOutline(false);
