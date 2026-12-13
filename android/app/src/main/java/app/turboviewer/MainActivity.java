@@ -277,6 +277,8 @@ public class MainActivity extends Activity {
         // YouTube must load VISIBLE once: a WebView hidden from the start counts as a hidden page, and YouTube then holds back the Home data our list
         // is built from (2026.12.22 opened with nothing loading). It stays visible under the stats page until the Home cards arrive.
         if (!deep && ownHome()) { statsStartTab = "home"; showHome(false); }
+        String entry = entryOf(getIntent()); // (round 23) TurboViewer's own entry opens Settings, the Twitch entry its screen
+        if (!deep && (entry.equals("settings") || entry.equals("twitch"))) { statsStartTab = entry.equals("settings") ? "app" : "tw"; openEntry(entry); }
         // The stats page is only needed when it is opened (or a little after the first page is up), so it does not compete with YouTube at start.
         yt.postDelayed(this::loadStatsOnce, 6000);
         // the Shorts tab loads with the app (owner: no wait when Shorts is tapped a moment after start)
@@ -417,6 +419,8 @@ public class MainActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         if (intent != null && handlePairing(intent.getData())) return;
+        String entry = entryOf(intent);
+        if (intent != null && intent.getData() == null && !entry.isEmpty()) { openEntry(entry); return; }
         Uri u = intent == null ? null : intent.getData();
         if (u != null && Policy.allowedHost(u.getHost())) {
             yt.loadUrl(u.toString());
@@ -1424,6 +1428,23 @@ public class MainActivity extends Activity {
 
     /** What the stats page may call. It is only ever given our own files (the page cannot navigate anywhere else with this object). */
     private final class StatsBridge {
+        /** (round 23) Which home-screen entries are on: {"youtube":bool,"twitch":bool}. */
+        @JavascriptInterface
+        public String entries() {
+            return "{\"youtube\":" + entryOn("YouTubeEntry") + ",\"twitch\":" + entryOn("TwitchEntry") + "}";
+        }
+
+        /** (round 23) Turns a home-screen entry on or off (the launcher may take a moment to show the change). */
+        @JavascriptInterface
+        public void setEntry(String name, boolean on) {
+            String alias = "youtube".equals(name) ? "YouTubeEntry" : "twitch".equals(name) ? "TwitchEntry" : null;
+            if (alias == null) return;
+            getPackageManager().setComponentEnabledSetting(
+                    new android.content.ComponentName(MainActivity.this, MainActivity.class.getPackage().getName() + "." + alias),
+                    on ? android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED : android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                    android.content.pm.PackageManager.DONT_KILL_APP);
+        }
+
         /** CSS px of the page's bottom that the floating dock covers (Liquid Glass), 0 when the dock sits below the page. */
         @JavascriptInterface
         public int dockPad() {
@@ -1868,6 +1889,26 @@ public class MainActivity extends Activity {
             if (v != null && v.contains("function")) stats.evaluateJavascript("window.__tvTab(" + JSONObject.quote(tab) + ")", r -> stats.postDelayed(() -> stats.setAlpha(1f), 32));
             else if (tries > 0) stats.postDelayed(() -> statsTab(tab, tries - 1), 1000);
         });
+    }
+
+    /** (round 23) Which home-screen entry started the app: the YouTube and Twitch aliases, or TurboViewer's own (Settings). */
+    private String entryOf(Intent i) {
+        if (i == null || i.getComponent() == null || !Intent.ACTION_MAIN.equals(i.getAction())) return "";
+        String c = i.getComponent().getClassName();
+        if (c.endsWith(".YouTubeEntry")) return "youtube";
+        if (c.endsWith(".TwitchEntry")) return "twitch";
+        return "settings";
+    }
+
+    private void openEntry(String e) {
+        if (e.equals("settings")) showSettings();
+        else if (e.equals("twitch")) showScreen("home", "tw"); // only a placeholder screen for now, with the dock
+        else if (showingStats) showHome(false); // YouTube: back to Home from Settings or Twitch; a video or Shorts on screen stays
+    }
+
+    private boolean entryOn(String alias) {
+        int st = getPackageManager().getComponentEnabledSetting(new android.content.ComponentName(this, MainActivity.class.getPackage().getName() + "." + alias));
+        return st != android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED;
     }
 
     /** The dock's Settings: the web client's This App tab (round 15: no native settings screen any more). */

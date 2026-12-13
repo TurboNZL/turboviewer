@@ -89,7 +89,21 @@ async function openStats(): Promise<void> {
   }
   api.tabs.create({ url });
 }
-api.action?.onClicked.addListener(() => { void openStats(); });
+/** What the toolbar button opens (Settings → General → Toolbar button); the others are in its right-click menu (round 23: one extension has one button). */
+async function openWhat(what: string): Promise<void> {
+  if (what === 'twitch') { api.tabs.create({ url: 'https://www.twitch.tv/' }); return; }
+  if (what === 'settings') { api.tabs.create({ url: 'https://www.youtube.com/feed/you?tvtab=app' }); return; }
+  await openStats();
+}
+api.action?.onClicked.addListener(() => { void (async () => openWhat(String(await getMeta('opens', 'youtube'))))(); });
+type Menus = { removeAll: (f?: () => void) => void; create: (o: { id: string; title: string; contexts: string[] }) => void; onClicked: { addListener: (f: (i: { menuItemId: string | number }) => void) => void } };
+const menus = (globalThis as unknown as { chrome?: { contextMenus?: Menus } }).chrome?.contextMenus;
+if (menus) {
+  menus.removeAll(() => {
+    for (const [id, title] of [['settings', 'TurboViewer settings'], ['youtube', 'YouTube'], ['twitch', 'Twitch']]) { try { menus.create({ id: 'tv-open-' + id, title: title!, contexts: ['action'] }); } catch { /* already there */ } }
+  });
+  menus.onClicked.addListener((i) => { const id = String(i.menuItemId); if (id.startsWith('tv-open-')) void openWhat(id.slice(8)); });
+}
 // Updates: a check every 12 hours (when switched on in Data > Updates) puts an arrow on the toolbar button when a newer release exists.
 api.alarms?.create('update-check', { periodInMinutes: 720, delayInMinutes: 5 });
 // Installing is always your choice: the Update now button in "This extension" (no automatic installs).

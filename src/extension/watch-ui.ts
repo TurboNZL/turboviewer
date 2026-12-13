@@ -34,7 +34,7 @@ const stage = $('stage'), vid = $('vid'), ctl = $('ctl'), seek = $<HTMLInputElem
 $('back').innerHTML = svg(I.back); $('fwd').innerHTML = svg(I.fwd); $('cc').innerHTML = svg(I.cc); $('full').innerHTML = svg(I.full); $('mx').innerHTML = svg(I.x); $('sheetClose').innerHTML = svg(I.x, 22);
 
 let st: WatchState = { on: false, id: '', t: 0, d: 0, paused: true, muted: false, rate: 1, q: 'auto', qs: [], cc: false, live: false, ended: false };
-let modeSet = false, mode: 'full' | 'mini' | 'fs' = 'full', scrubbing = false, hideAt = 0, hidden = false;
+let hovering = false, modeSet = false, mode: 'full' | 'mini' | 'fs' = 'full', scrubbing = false, hideAt = 0, hidden = false;
 
 function drawPos(p: number): void {
   const x = Math.max(0, Math.min(1, p)) * 100;
@@ -60,6 +60,9 @@ function render(): void {
   $('rate').textContent = `${st.rate}×`; $('qual').textContent = QUALITY_NAMES[st.q] ?? 'HD';
   $('cc').classList.toggle('tw-on', st.cc);
   if (!scrubbing) drawPos(st.d && !st.live ? st.t / st.d : 0);
+  if (isDesk()) { // (round 23, owner) on a computer the controls show whenever the mouse is over the video, paused or playing, and a click never changes that
+    const h = !hovering && !st.paused && !scrubbing && mode !== 'mini'; if (h !== hidden) setHidden(h); return;
+  }
   if (!st.paused && !hidden && Date.now() > hideAt && !scrubbing) setHidden(true);
   if (st.paused) hideAt = Date.now() + 3200;
 }
@@ -116,12 +119,16 @@ vid.addEventListener('pointerup', (e) => {
   if (dy > 60 && Math.abs(dx) < dy * 0.7 && ms < 900) { cmd({ a: mode === 'fs' ? 'full' : 'mini' }); return; }
   if (dy < -60 && Math.abs(dx) < -dy * 0.7 && ms < 900) { if (mode !== 'fs') cmd({ a: 'full' }); return; } // swipe up: full screen
   if (Math.abs(dx) > 18 || Math.abs(dy) > 18) return;
+  // on a computer a click pauses or plays, like youtube.com, and leaves the controls as they are (round 23, owner)
+  if (isDesk() && e.pointerType === 'mouse') { cmd({ a: 'toggle' }); flash(st.paused ? I.play : I.pause); return; }
   const now = performance.now(), side = e.clientX < innerWidth / 2 ? -1 : 1;
   if (now - lastTap < 280 && side === lastSide) { lastTap = 0; cmd({ a: 'by', d: side * 10 }); flash(side < 0 ? I.back : I.fwd); return; }
   lastTap = now; lastSide = side;
   hidden ? wake() : setHidden(true);
 });
 vid.addEventListener('pointercancel', () => { down = null; });
+vid.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') { hovering = true; render(); } });
+vid.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') { hovering = false; render(); } });
 
 // ---- buttons ----
 const press = (id: string, f: () => void) => $(id).addEventListener('click', () => { wake(); f(); });

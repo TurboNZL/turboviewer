@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The YouTube entry (round 23): a play button with TurboViewer's eye in the corner. Generic shapes, private build (docs/twitch-plan.md: check trademark rules before any store listing). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#ffffff" android:pathData="M33,40.5c0,-4.7 3.8,-8.5 8.5,-8.5h25c4.7,0 8.5,3.8 8.5,8.5v23c0,4.7 -3.8,8.5 -8.5,8.5h-25c-4.7,0 -8.5,-3.8 -8.5,-8.5Z" />
+    <path android:fillColor="#ff0033" android:pathData="M48,43.5L48,60.5L62,52Z" />
+    <path android:fillColor="#101015" android:pathData="M64,72a8,8 0 1,0 16,0a8,8 0 1,0 -16,0Z" />
+    <path android:fillColor="#e10600" android:fillType="evenOdd" android:pathData="M64,72a8,8 0 1,0 16,0a8,8 0 1,0 -16,0ZM66,72a6,6 0 1,0 12,0a6,6 0 1,0 -12,0Z" />
+    <path android:fillColor="#e10600" android:pathData="M69.5,72a2.5,2.5 0 1,0 5,0a2.5,2.5 0 1,0 -5,0Z" />
+</vector>

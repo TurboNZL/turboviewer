@@ -87,7 +87,8 @@
     "declarativeNetRequest",
     "alarms",
     "unlimitedStorage",
-    "nativeMessaging"
+    "nativeMessaging",
+    "contextMenus"
   ],
   "host_permissions": [
     "https://www.youtube.com/*",

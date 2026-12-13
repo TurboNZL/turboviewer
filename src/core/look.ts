@@ -4,7 +4,11 @@
  */
 
 export type Edge = 'none' | 'shadow' | 'outline';
-export interface Captions { size: number; color: string; bg: string; bgOpacity: number; edge: Edge; font: string; /** the video decides colour, edge, font and size (creators colour captions by speaker): nothing is overridden */ auto: boolean }
+/** The caption settings TurboViewer can override; each has its own switch (round 23, owner: "each option could be toggled for override individually"). */
+export type CaptionKey = 'size' | 'font' | 'edge' | 'color' | 'bg' | 'bgOpacity';
+export const CAPTION_KEYS: CaptionKey[] = ['size', 'font', 'edge', 'color', 'bg', 'bgOpacity'];
+export interface Captions { size: number; color: string; bg: string; bgOpacity: number; edge: Edge; font: string; /** which settings TurboViewer applies; an off one is left to the video (creators colour captions by speaker or size them for emphasis) */ own: Record<CaptionKey, boolean> }
+const allOwn = (on: boolean): Record<CaptionKey, boolean> => ({ size: on, font: on, edge: on, color: on, bg: on, bgOpacity: on });
 /** The engine theme's colours as #rrggbb, plus the corner radius of controls and cards in px. */
 export interface ThemeTokens { bg: string; surface: string; raised: string; fg: string; muted: string; accent: string; accentFg: string; line: string; ctlR: number; cardR: number; chipR: number; dark: boolean }
 /** `page: 'app'` recolours YouTube with the app's theme; `'off'` leaves YouTube's own colours. */
@@ -21,7 +25,7 @@ export function pickQuality(want: string, offered: string[]): string | null {
 }
 
 export const CAPTION_SIZES = { min: 50, max: 300, step: 10 } as const;
-export const DEFAULT_CAPTIONS: Captions = { size: 100, color: '#ffffff', bg: '#000000', bgOpacity: 0, edge: 'shadow', font: 'default', auto: false };
+export const DEFAULT_CAPTIONS: Captions = { size: 100, color: '#ffffff', bg: '#000000', bgOpacity: 0, edge: 'shadow', font: 'default', own: allOwn(true) };
 export const DEFAULT_LOOK: Look = { captions: { ...DEFAULT_CAPTIONS }, page: 'app', theme: null, quality: 'auto', ownPlayer: true };
 /** Caption colours offered as swatches (no colour wheel: a native colour input is the OS's control, not the theme's). */
 export const CAPTION_TEXT_COLOURS = ['#ffffff', '#ffff00', '#00ffff', '#00ff00', '#ff79c6', '#000000'];
@@ -47,7 +51,8 @@ export function normalizeLook(raw: unknown): Look {
     bgOpacity: Number.isFinite(Number(c.bgOpacity)) ? clamp(Number(c.bgOpacity), 0, 100) : DEFAULT_CAPTIONS.bgOpacity,
     edge: c.edge === 'shadow' || c.edge === 'outline' || c.edge === 'none' ? c.edge : DEFAULT_CAPTIONS.edge,
     font: CAPTION_FONTS.some(([v]) => v === c.font) ? c.font! : 'default',
-    auto: c.auto === true,
+    // older looks had one switch for all ("let each video choose", auto): on meant nothing overridden
+    own: (() => { const o = (c as { own?: unknown }).own, base = allOwn((c as { auto?: unknown }).auto !== true); if (o && typeof o === 'object') for (const k of CAPTION_KEYS) { const v = (o as Record<string, unknown>)[k]; if (typeof v === 'boolean') base[k] = v; } return base; })(),
   };
   return { captions, page: r.page === 'off' ? 'off' : 'app', theme: normalizeTokens(r.theme), quality: QUALITIES.some(([v]) => v === r.quality) ? (r.quality as string) : 'auto', ownPlayer: chosen && typeof r.ownPlayer === 'boolean' ? r.ownPlayer : lookDefaults.ownPlayer, ...(chosen ? { playerChosen: true } : {}) };
 }
@@ -84,17 +89,23 @@ export const rgba = (hex: string, a: number) => { const n = parseInt(hexOr(hex, 
 const EDGES: Record<Edge, string> = { none: 'none', shadow: '0 1px 3px #000,0 0 6px #000', outline: '-1px -1px 0 #000,1px -1px 0 #000,-1px 1px 0 #000,1px 1px 0 #000' };
 const FAMILIES: Record<string, string> = { default: 'inherit', sans: 'Roboto,"Helvetica Neue",Arial,"Liberation Sans","DejaVu Sans",sans-serif', serif: 'Georgia,"Times New Roman","Liberation Serif","DejaVu Serif",serif', mono: '"DejaVu Sans Mono","Liberation Mono","Courier New",monospace', monoserif: '"Courier New","Liberation Mono","Nimbus Mono PS",monospace', casual: '"Comic Sans MS","Comic Neue",Chalkboard,Handlee,fantasy', cursive: '"Monotype Corsiva","URW Chancery L","Apple Chancery","Z003",cursive', smallcaps: 'Roboto,Arial,"Liberation Sans",sans-serif' };
 export const captionVariant = (f: string) => (f === 'smallcaps' ? 'small-caps' : 'normal');
-export const captionScale = (c: Captions) => (c.auto ? 100 : c.size);
+export const captionScale = (c: Captions) => (c.own.size ? c.size : 100);
 export const captionShadow = (e: Edge) => EDGES[e];
 export const captionFamily = (f: string) => FAMILIES[f] ?? 'inherit';
 
 /** Caption CSS. The size is not here: YouTube writes each caption's size inline in px, so the page script scales that number (see page-look.ts). */
 export function captionCss(c: Captions): string {
   // YouTube's own caption look (white on 75% black, no edge): nothing to override
-  if (c.auto) return '';
-  const base = c.color === '#ffffff' && c.bg === '#000000' && c.bgOpacity === 75 && c.edge === 'none' && c.font === 'default';
-  if (base) return '';
-  return `.ytp-caption-segment,.caption-visual-line .ytp-caption-segment,.captions-text .ytp-caption-segment{color:${c.color}!important;background-color:${rgba(c.bg, c.bgOpacity / 100)}!important;text-shadow:${EDGES[c.edge]}!important;font-family:${captionFamily(c.font)}!important;font-variant:${captionVariant(c.font)}!important}`;
+  // only the settings switched on are written; the rest stay the video's own
+  const o = c.own, d: string[] = [];
+  const same = (!o.color || c.color === '#ffffff') && (!o.bg || c.bg === '#000000') && (!o.bgOpacity || c.bgOpacity === 75) && (!o.edge || c.edge === 'none') && (!o.font || c.font === 'default');
+  if (same) return '';
+  if (o.color) d.push(`color:${c.color}!important`);
+  if (o.bg || o.bgOpacity) d.push(`background-color:${rgba(o.bg ? c.bg : '#000000', (o.bgOpacity ? c.bgOpacity : 75) / 100)}!important`);
+  if (o.edge) d.push(`text-shadow:${EDGES[c.edge]}!important`);
+  if (o.font) d.push(`font-family:${captionFamily(c.font)}!important`, `font-variant:${captionVariant(c.font)}!important`);
+  if (!d.length) return '';
+  return `.ytp-caption-segment,.caption-visual-line .ytp-caption-segment,.captions-text .ytp-caption-segment{${d.join(';')}}`;
 }
 
 /**

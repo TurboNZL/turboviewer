@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="entry_youtube_bg">#ff0033</color>
+    <color name="entry_twitch_bg">#9146ff</color>
+</resources>

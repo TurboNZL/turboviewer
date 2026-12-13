@@ -43,6 +43,35 @@
             </intent-filter>
         </activity>
 
+        <!-- (round 23) Two more home-screen entries for the same app, each switchable in Settings -> General: YouTube opens TurboViewer on YouTube,
+             Twitch opens its (not yet built) screen. TurboViewer's own entry above opens Settings. -->
+        <activity-alias
+            android:name=".YouTubeEntry"
+            android:targetActivity=".MainActivity"
+            android:exported="true"
+            android:enabled="true"
+            android:label="YouTube"
+            android:icon="@mipmap/ic_entry_youtube"
+            android:roundIcon="@mipmap/ic_entry_youtube">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".TwitchEntry"
+            android:targetActivity=".MainActivity"
+            android:exported="true"
+            android:enabled="true"
+            android:label="Twitch"
+            android:icon="@mipmap/ic_entry_twitch"
+            android:roundIcon="@mipmap/ic_entry_twitch">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

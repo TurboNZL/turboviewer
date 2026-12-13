@@ -178,3 +178,4 @@ body[data-tab='home'] main { max-width: 1800px; }
 @keyframes tv-menu-in { from { opacity: 0; transform: translateY(-4px) scale(.98); } }
 .tv-toast { position: fixed; left: 50%; bottom: 24px; z-index: 70; transform: translate(-50%, 20px); opacity: 0; pointer-events: none; padding: 10px 16px; max-width: min(90vw, 460px); transition: opacity .2s, transform .2s; box-shadow: 0 8px 24px rgba(0,0,0,.3); }
 .tv-toast.tv-toast-in { opacity: 1; transform: translate(-50%, 0); }
+.cap-row { padding: 6px 0; } .cap-row.cap-off > .form { opacity: .55; }

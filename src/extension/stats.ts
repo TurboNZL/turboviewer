@@ -1,5 +1,5 @@
 import { themeSelects, themes, watchThemeTokens } from './appearance.ts';
-import { QUALITIES, CAPTION_BG_COLOURS, CAPTION_FONTS, CAPTION_SIZES, CAPTION_TEXT_COLOURS, DEFAULT_CAPTIONS, captionFamily, captionShadow, captionVariant, lookDefaults, normalizeLook, rgba, type Look, type ThemeTokens } from '../core/look.ts';
+import { QUALITIES, CAPTION_BG_COLOURS, CAPTION_FONTS, CAPTION_SIZES, CAPTION_TEXT_COLOURS, DEFAULT_CAPTIONS, CAPTION_KEYS, captionFamily, captionShadow, captionVariant, lookDefaults, normalizeLook, rgba, type CaptionKey, type Look, type ThemeTokens } from '../core/look.ts';
 import { DAY, channelUrl, completion, formatDuration, thumbUrl, watchUrl, type Watch } from '../core/model.ts';
 import { isTwitchId } from '../core/twitch.ts';
 import { RANGES, computeStats, timeSeries, type Stats, type TopRow } from '../core/stats.ts';
@@ -24,12 +24,14 @@ import { navItems, placeIndicator, setActive, type Screen } from './shell.ts';
 import { wirePreviews, type PreviewProbe } from './preview.ts';
 import { calendar, clockChart, esc, hourChart, series, split, weekdayChart } from './charts.ts';
 
-type Tab = 'overview' | 'top' | 'activity' | 'insights' | 'history' | 'data' | 'app' | 'you' | 'home';
-const TABS: [Tab, string][] = [['overview', 'Overview'], ['top', 'Top'], ['activity', 'Activity'], ['insights', 'Insights'], ['history', 'History'], ['data', 'Data'], ['app', 'This App']];
+type Tab = 'overview' | 'top' | 'activity' | 'insights' | 'history' | 'data' | 'app' | 'yt' | 'twitch' | 'you' | 'home' | 'tw';
+const TABS: [Tab, string][] = [['overview', 'Overview'], ['top', 'Top'], ['activity', 'Activity'], ['insights', 'Insights'], ['history', 'History'], ['data', 'Data'], ['app', 'General'], ['yt', 'YouTube'], ['twitch', 'Twitch'], ['tw', 'Twitch']];
 
 /** Where each tab lives: the app's screens (the dock's or the side bar's entries) and the in-page tabs each one has. */
-const screenOf = (t: Tab): Screen => (t === 'home' ? 'home' : t === 'you' ? 'you' : t === 'data' || t === 'app' ? 'settings' : 'stats');
-const SUBTABS: Partial<Record<Screen, Tab[]>> = { stats: ['overview', 'top', 'activity', 'insights', 'history'], settings: ['app', 'data'] };
+const screenOf = (t: Tab): Screen => (t === 'home' || t === 'tw' ? 'home' : t === 'you' ? 'you' : t === 'data' || t === 'app' || t === 'yt' || t === 'twitch' ? 'settings' : 'stats');
+/** Settings tabs: General (shared: appearance, updates, what opens, pairing), one per service, and the history's Data (round 23). */
+const SETTINGS_TABS = (t: Tab) => t === 'app' || t === 'yt' || t === 'twitch' || t === 'data';
+const SUBTABS: Partial<Record<Screen, Tab[]>> = { stats: ['overview', 'top', 'activity', 'insights', 'history'], settings: ['app', 'yt', 'twitch', 'data'] };
 const lastTab: Partial<Record<Screen, Tab>> = { stats: 'overview', settings: 'app' };
 /** The extension's page shows the engine's app shell (side bar or tab bar); the Android app has its own dock. */
 const inExtension = () => !(globalThis as unknown as { TVNative?: unknown }).TVNative;
@@ -57,7 +59,7 @@ const urlTab = new URLSearchParams(location.search).get('tab');
 const state = {
   feed: null as null | { cards: FeedCard[]; more: boolean; at: number },
   feedState: '' as '' | 'loading' | 'empty' | 'failed' | 'permission', feedMsg: '',
-  tab: (TABS.some(([id]) => id === urlTab) || urlTab === 'home' || urlTab === 'you' ? urlTab : 'overview') as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], update: null as UpdateState | null, autoUpdate: true, helper: undefined as HelperInfo | null | undefined, safety: undefined as SafetyCopy | null | undefined, safetyOn: true, persisted: undefined as boolean | undefined, copied: false, updateProblem: '', folder: '', updateMsg: '', updateBusy: false, thumbs: true, channelPics: true, appFlags: { ownHome: true, ownShorts: true, webDock: true, ytFallback: false } as Record<string, boolean>, frameProbe: null as { at: number; version: string; probe: Record<string, unknown>[] } | null, previewProbe: null as PreviewProbe | null, deskEvents: [] as Record<string, unknown>[], diag: DEFAULT_DIAG as DiagSettings, diagShow: false, diagMsg: '', look: normalizeLook(null) as Look, sync: { address: '', code: '', asking: '', busy: false, msg: '', addrIn: '', codeIn: '', phones: [] as Phone[], finding: false, searched: false, qr: null as null | { link: string; stop: () => void }, pending: null as null | { body: string; code: string; device: string; count: number }, auto: false }, device: 'This browser', account: '', importAccount: '',
+  tab: (TABS.some(([id]) => id === urlTab) || urlTab === 'home' || urlTab === 'you' ? urlTab : 'overview') as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], update: null as UpdateState | null, autoUpdate: true, helper: undefined as HelperInfo | null | undefined, safety: undefined as SafetyCopy | null | undefined, safetyOn: true, persisted: undefined as boolean | undefined, copied: false, updateProblem: '', folder: '', updateMsg: '', updateBusy: false, thumbs: true, channelPics: true, opens: 'youtube' as Opens, appFlags: { ownHome: true, ownShorts: true, webDock: true, ytFallback: false } as Record<string, boolean>, frameProbe: null as { at: number; version: string; probe: Record<string, unknown>[] } | null, previewProbe: null as PreviewProbe | null, deskEvents: [] as Record<string, unknown>[], diag: DEFAULT_DIAG as DiagSettings, diagShow: false, diagMsg: '', look: normalizeLook(null) as Look, sync: { address: '', code: '', asking: '', busy: false, msg: '', addrIn: '', codeIn: '', phones: [] as Phone[], finding: false, searched: false, qr: null as null | { link: string; stop: () => void }, pending: null as null | { body: string; code: string; device: string; count: number }, auto: false }, device: 'This browser', account: '', importAccount: '',
   top: { kind: 'channels' as 'channels' | 'videos', by: 'plays' as 'plays' | 'ms' }, metric: 'auto' as 'auto' | 'plays' | 'ms', historyLimit: 100, notice: null as { kind: 'ok' | 'bad'; text: string } | null,
 };
 
@@ -205,7 +207,7 @@ async function load(): Promise<void> {
     // an untouched default name ("Linux on Google Chrome", or one an older version made from them) gets the distro and the real browser
     const untouched = state.device === defaultDevice() || (!!h?.distro && state.device === defaultDevice(h.distro));
     if (h && (h.distro || h.browser) && untouched) { const nm = defaultDevice(h.distro, h.browser); if (nm !== state.device) { state.device = nm; await setMeta('device', state.device); } }
-    if (state.tab === 'app') render();
+    if (state.tab === 'app' || state.tab === 'yt') render();
   });
   state.safetyOn = await getMeta('safetyCopy', true);
   void refreshSafety();
@@ -215,6 +217,7 @@ async function load(): Promise<void> {
   state.updateProblem = await getMeta('updateProblem', '');
   state.update = await lastState(); state.autoUpdate = await autoCheckOn(); state.folder = await storedFolderName();
   state.thumbs = await getMeta('thumbs', true); // on by default since round 10 (owner)
+  { const o = await getMeta<string>('opens', 'youtube'); state.opens = o === 'settings' || o === 'twitch' ? o : 'youtube'; }
   state.channelPics = await getMeta('channelPics', true);
   for (const k of Object.keys(state.appFlags)) state.appFlags[k] = await getMeta(k, k !== 'ytFallback'); // YouTube's page as a fallback is off unless chosen (owner)
   state.deskEvents = await getMeta<Record<string, unknown>[]>('deskEvents', []);
@@ -824,17 +827,20 @@ const swatches = (name: string, label: string, list: string[], cur: string) => `
 function youtubeLook(): string {
   const lk = state.look, c = lk.captions;
   const sample = `<div class="cap-stage"><span id="capSample" style="color:${c.color};background:${rgba(c.bg, c.bgOpacity / 100)};text-shadow:${captionShadow(c.edge)};font-family:${captionFamily(c.font)};font-variant:${captionVariant(c.font)};font-size:${Math.round(16 * c.size / 100)}px">This is how captions look</span></div>`;
+  // (round 23) one override switch per caption setting: switched off, the video keeps its own (creators colour captions by speaker or size them for emphasis);
+  // changing a setting turns its switch on, switching it off puts that setting back to the default
+  const row = (k: CaptionKey, name: string, control: string) => `<div class="cap-row${c.own[k] ? '' : ' cap-off'}">${sw('capown-' + k, c.own[k], `Override ${name}`)}${control}</div>`;
   return `<h2>YouTube</h2><div class="card">${sw('lk-page', lk.page === 'app', 'Tint YouTube’s own pages in your theme', 'TurboViewer’s own screens (Home, You, videos, Shorts, the dock) always use your theme. This only tints the YouTube pages we haven’t replaced yet, like search results, channels and playlists. Leave it on unless one of those looks wrong.')}
     ${nativeApp() ? '' : sw('lk-player', lk.ownPlayer, 'TurboViewer’s player and Shorts screens', 'On a video or a Short, TurboViewer’s own screen is laid over YouTube’s player in your theme: play, seek, ±10 s, mute, speed, quality, captions, full screen, keyboard shortcuts. YouTube still plays the video itself.')}</div>
   <h2>Default video quality</h2><div class="card">${choices('quality', 'Quality', QUALITIES, lk.quality)}<p class="muted">Asks YouTube’s player for this quality when a video starts (mobile YouTube hides its own quality menu). If a video does not offer it, the next lower one is used. Auto lets YouTube decide.</p></div>
-  <h2>Captions</h2><div class="card">${sw('lk-capauto', c.auto, 'Let each video choose', 'Some creators colour captions by speaker or change their size for emphasis. With this on, TurboViewer changes nothing about captions. Picking any option below turns it off.')}${c.auto ? '' : sample}
-    <div class="cap-opts"${c.auto ? ' hidden' : ''}><div class="form" role="group" aria-label="Caption size"><span class="muted lbl">Size</span><button type="button" class="btn" data-capstep="-1" aria-label="Smaller captions"${c.size <= CAPTION_SIZES.min ? ' disabled' : ''}>−</button><b id="lk-size-v" aria-live="polite">${c.size}%</b><button type="button" class="btn" data-capstep="1" aria-label="Bigger captions"${c.size >= CAPTION_SIZES.max ? ' disabled' : ''}>+</button></div>
-    ${choices('font', 'Font', CAPTION_FONTS, c.font)}
-    ${choices('edge', 'Edge', [['none', 'None'], ['shadow', 'Shadow'], ['outline', 'Outline']], c.edge)}
-    ${swatches('color', 'Text', CAPTION_TEXT_COLOURS, c.color)}
-    ${swatches('bg', 'Background', CAPTION_BG_COLOURS, c.bg)}
-    ${choices('bgOpacity', 'Background opacity', [0, 25, 50, 75, 100].map((v) => [String(v), `${v}%`] as [string, string]), String(c.bgOpacity))}
-    </div><p class="muted">Applies to YouTube’s own captions (turn them on with CC in the player). <button class="btn" id="lk-reset-cap">Reset</button></p></div>`;
+  <h2>Captions</h2><div class="card"><p class="muted">Each switch says whether TurboViewer sets that part of the captions. Switched off, the video keeps its own. Changing a setting turns its switch on.</p>${sample}
+    ${row('size', 'size', `<div class="form" role="group" aria-label="Caption size"><span class="muted lbl">Size</span><button type="button" class="btn" data-capstep="-1" aria-label="Smaller captions"${c.size <= CAPTION_SIZES.min ? ' disabled' : ''}>−</button><b id="lk-size-v" aria-live="polite">${c.size}%</b><button type="button" class="btn" data-capstep="1" aria-label="Bigger captions"${c.size >= CAPTION_SIZES.max ? ' disabled' : ''}>+</button></div>`)}
+    ${row('font', 'font', choices('font', 'Font', CAPTION_FONTS, c.font))}
+    ${row('edge', 'edge', choices('edge', 'Edge', [['none', 'None'], ['shadow', 'Shadow'], ['outline', 'Outline']], c.edge))}
+    ${row('color', 'text colour', swatches('color', 'Text', CAPTION_TEXT_COLOURS, c.color))}
+    ${row('bg', 'background colour', swatches('bg', 'Background', CAPTION_BG_COLOURS, c.bg))}
+    ${row('bgOpacity', 'background opacity', choices('bgOpacity', 'Background opacity', [0, 25, 50, 75, 100].map((v) => [String(v), `${v}%`] as [string, string]), String(c.bgOpacity)))}
+    <p class="muted">Applies to YouTube’s own captions (turn them on with CC in the player). <button class="btn" id="lk-reset-cap">Reset</button></p></div>`;
 }
 
 interface AppNative { feed?: (page: string) => string; feedMore?: () => void; feedReload?: () => void; setRecipe?: (json: string) => boolean; recipeVersion?: () => number; openYoutube?: (path: string) => void; adsBlocked?: () => boolean; setAdsBlocked?: (on: boolean) => void; pipAuto?: () => boolean; setPipAuto?: (on: boolean) => void; setFlag?: (key: string, on: boolean) => void; showKeyboard?: () => void; event?: (json: string) => void; checkShorts?: (idsJson: string) => string; fetchPictures?: (idsJson: string) => string; dockPad?: () => number; loadList?: (id: string) => boolean }
@@ -902,10 +908,38 @@ function diagCard(): string {
 function appTab(): string {
   const settings = `  <h2>Appearance</h2><div class="card"><turbo-themes-picker sections="ui,theme"></turbo-themes-picker><p class="muted">Looks are built in. Nothing is downloaded and nothing is sent.</p></div>
   <h2>Settings</h2><div class="card">
-    <div class="form"><label for="device">This device is called</label><input class="input" type="text" id="device" value="${esc(state.device)}" maxlength="40"></div>
-    ${sw('channelPics', state.channelPics, 'Show channel pictures', 'Loads each channel’s picture from YouTube’s image server, which tells Google which channels you are looking at; off by default. Only channels you have watched with TurboViewer have one (imported history has none of its own).')}
-    ${sw('thumbs', state.thumbs, 'Show video thumbnails', 'Loads each picture from YouTube’s image server, which tells Google which videos you are looking at; off by default.')}</div>`;
-  return `${state.notice ? `<div class="notice ${state.notice.kind}" role="status">${esc(state.notice.text)}</div>` : ''}${settings}${youtubeLook()}${appOnly()}${updatesCard()}${diagCard()}`;
+    <div class="form"><label for="device">This device is called</label><input class="input" type="text" id="device" value="${esc(state.device)}" maxlength="40"></div></div>`;
+  return `${state.notice ? `<div class="notice ${state.notice.kind}" role="status">${esc(state.notice.text)}</div>` : ''}${settings}${opensCard()}${updatesCard()}${syncCard()}${diagCard()}`;
+}
+
+/** The YouTube tab: how YouTube looks and plays here. */
+function ytTab(): string {
+  return `${state.notice ? `<div class="notice ${state.notice.kind}" role="status">${esc(state.notice.text)}</div>` : ''}<h2>Pictures</h2><div class="card">
+    ${sw('channelPics', state.channelPics, 'Show channel pictures', 'Loads each channel’s picture from YouTube’s image server, which tells Google which channels you are looking at.')}
+    ${sw('thumbs', state.thumbs, 'Show video thumbnails', 'Loads each picture from YouTube’s image server, which tells Google which videos you are looking at.')}</div>${youtubeLook()}${appOnly()}`;
+}
+
+/** The Twitch tab: a placeholder until Twitch is built (docs/twitch-plan.md). */
+function twitchTab(): string {
+  return `<h2>Twitch</h2><div class="card"><p>TurboViewer for Twitch is not built yet. Watches on twitch.tv are already recorded by the extension and show in your stats.</p><p class="muted">Its own screens, chat with 7TV emotes and its settings come here later.</p></div>`;
+}
+
+/** What the Twitch entry opens for now: the shell only (owner: "so I can put the app entries on my home screen and see something"). */
+function twitchHome(): string {
+  return `<div class="card tw-soon"><h2>Twitch</h2><p>TurboViewer for Twitch is on its way. This screen will hold your followed channels, live streams and chat.</p><p class="muted">For now your Twitch watches from the computer show in Stats.</p></div>`;
+}
+
+type Opens = 'settings' | 'youtube' | 'twitch';
+/** Extension: what the toolbar button opens (one extension has one button; the others are in its right-click menu). App: which entries are on the home screen. */
+function opensCard(): string {
+  const n = (globalThis as unknown as { TVNative?: { entries?: () => string } }).TVNative;
+  if (nativeApp()) {
+    let e: { youtube?: boolean; twitch?: boolean } = {};
+    try { e = JSON.parse(n?.entries?.() ?? '{}') as typeof e; } catch { /* old app */ }
+    if (!n?.entries) return '';
+    return `<h2>Home screen entries</h2><div class="card">${sw('entry-youtube', e.youtube !== false, 'YouTube', 'An entry that opens TurboViewer on YouTube.')}${sw('entry-twitch', e.twitch !== false, 'Twitch', 'An entry that opens TurboViewer on Twitch (not built yet).')}<p class="muted">TurboViewer’s own entry opens these settings. Your launcher may take a moment to show a change.</p></div>`;
+  }
+  return `<h2>Toolbar button</h2><div class="card">${choices('opens', 'Clicking it opens', [['settings', 'Settings'], ['youtube', 'YouTube'], ['twitch', 'Twitch']], state.opens)}<p class="muted">Right-click the button for the others.</p></div>`;
 }
 
 interface SyncNative { syncCode?: (code: string) => void; syncAsking?: () => string; syncAnswer?: (yes: boolean) => void; syncStart?: (sealed: string) => string; syncTake?: () => string | null; syncRunning?: () => boolean; syncStop?: () => void }
@@ -1105,7 +1139,6 @@ function data(): string {
     <div class="form"><input class="input" type="password" id="pass" placeholder="Passphrase (for an encrypted backup)" autocomplete="new-password"><button class="btn" id="exportEnc">Export encrypted</button></div>
     <h3 class="sub">Restore</h3>
     <div class="form"><label class="btn file-btn">Restore from a backup file<input type="file" id="restore" accept=".json,application/json" hidden></label></div></div>
-  ${syncCard()}
   <h2>Danger zone</h2><div class="card"><button class="btn danger" id="wipe">Delete all stored history</button></div>`;
 }
 
@@ -1201,7 +1234,7 @@ function render(): void {
   const screen = screenOf(state.tab), subs = SUBTABS[screen] ?? [];
   if (lastTab[screen] !== state.tab || lastFbPage !== state.tab) { lastFbPage = state.tab; try { feedback.pageChanged(); } catch { /* toolbar off */ } }
   lastTab[screen] = state.tab;
-  const tabsHtml = subs.map((id) => `<button role="tab" class="tab" data-tab="${id}" aria-selected="${state.tab === id}">${id === 'app' && !nativeApp() ? 'This extension' : TABS.find(([t]) => t === id)?.[1] ?? id}</button>`).join('');
+  const tabsHtml = subs.map((id) => `<button role="tab" class="tab" data-tab="${id}" aria-selected="${state.tab === id}">${TABS.find(([t]) => t === id)?.[1] ?? id}</button>`).join('');
   if (tabsHtml !== lastTabs) { tabsEl.innerHTML = tabsHtml; lastTabs = tabsHtml; }
   tabsEl.scrollLeft = tabsX;
   tabsEl.hidden = !subs.length;
@@ -1209,7 +1242,7 @@ function render(): void {
   syncUrl(state.tab);
   document.body.dataset.shell = screen;
   drawNav(screen);
-  const hasData = state.all.length > 0, special = state.tab === 'data' || state.tab === 'app' || state.tab === 'you' || state.tab === 'home';
+  const hasData = state.all.length > 0, special = SETTINGS_TABS(state.tab) || state.tab === 'you' || state.tab === 'home' || state.tab === 'tw';
   $('filters').hidden = !hasData || special;
   // The filters bar is rebuilt only when its markup changed and no themed dropdown is open: rebuilding it while a menu was open detached the real <select> the menu
   // was about to change, so choosing "Shorts" did nothing (owner: "I can't even switch to Shorts").
@@ -1225,7 +1258,7 @@ function render(): void {
   else if (state.tab === 'home') { drawHome(view); lastView = ''; return; }
   else {
     const s = state.tab === 'overview' || state.tab === 'top' || state.tab === 'activity' ? computeStats(applyKind(), filterRange(f, now), { minMs: f.minMs, now }) : null;
-    html = updateBanner() + (state.tab === 'overview' ? overview(s!, now) : state.tab === 'top' ? top(s!) : state.tab === 'activity' ? activity(s!, now) : state.tab === 'insights' ? insightsTab(now) : state.tab === 'history' ? history(now) : state.tab === 'app' ? appTab() : data());
+    html = updateBanner() + (state.tab === 'overview' ? overview(s!, now) : state.tab === 'top' ? top(s!) : state.tab === 'activity' ? activity(s!, now) : state.tab === 'insights' ? insightsTab(now) : state.tab === 'history' ? history(now) : state.tab === 'app' ? appTab() : state.tab === 'yt' ? ytTab() : state.tab === 'twitch' ? twitchTab() : state.tab === 'tw' ? twitchHome() : data());
   }
   if (loadError) html = `<div class="notice bad" role="status">${esc(loadError)}</div>` + html;
   // nothing changed: leave the page alone (no rebuild, no jump, and the engine's picker keeps its state)
@@ -1235,11 +1268,11 @@ function render(): void {
   // the engine's picker keeps its own open state and selection: it is kept across renders instead of being re-created
   const keepPicker = state.tab === 'app' ? view.querySelector('turbo-themes-picker') : null;
   // Settings tabs: replace only the cards that changed, so a tap on a switch never rebuilds the page under the finger (owner, round 12: "always sends you back to the top")
-  if ((state.tab === 'app' || state.tab === 'data') && view.dataset.morph === state.tab) morph(view, html);
+  if (SETTINGS_TABS(state.tab) && view.dataset.morph === state.tab) morph(view, html);
   else view.innerHTML = html;
   view.dataset.morph = state.tab;
   if (keepPicker) { const p = view.querySelector('turbo-themes-picker'); if (p && p !== keepPicker) p.replaceWith(keepPicker); }
-  if (state.tab === 'app' || state.tab === 'data') themeSelects();
+  if (SETTINGS_TABS(state.tab)) themeSelects();
   window.scrollTo(0, scrollY);
   // (round 22) not after a jump to the top that came after this render: a new screen used to be thrown back to the old screen's place, i.e. the bottom of You
   const seq = jumpSeq;
@@ -1352,13 +1385,14 @@ async function toggled(id: string, on: boolean): Promise<void> {
   if (id === 'autoUpdate') { state.autoUpdate = on; await setMeta('autoUpdate', on); }
   else if (id === 'channelPics') { state.channelPics = on; await setMeta('channelPics', on); render(); }
   else if (id === 'thumbs') { state.thumbs = on; await setMeta('thumbs', on); }
+  else if (id === 'entry-youtube' || id === 'entry-twitch') (globalThis as unknown as { TVNative?: { setEntry?: (n: string, on: boolean) => void } }).TVNative?.setEntry?.(id.slice(6), on);
   else if (id === 'safetyOn') { state.safetyOn = on; await setMeta('safetyCopy', on); }
   else if (id === 'diagToolbar') { state.diag.toolbar = on; await setMeta('diag', state.diag); feedback.refresh(); }
   else if (id === 'diagOn') { state.diag.on = on; await setMeta('diag', state.diag); render(); feedback.refresh(); }
   else if (id.startsWith('flag-')) { const k = id.slice(5); if (k in state.appFlags) { state.appFlags[k] = on; await setMeta(k, on); appNative()?.setFlag?.(k, on); } }
   else if (id === 'pipOn') appNative()?.setPipAuto?.(on);
   else if (id === 'adsOn') appNative()?.setAdsBlocked?.(on);
-  else if (id === 'lk-capauto') { state.look.captions.auto = on; await saveLook(); render(); }
+  else if (id.startsWith('capown-')) { const k = id.slice(7) as CaptionKey, c = state.look.captions; if (CAPTION_KEYS.includes(k)) { c.own[k] = on; if (!on) (c as unknown as Record<string, unknown>)[k] = DEFAULT_CAPTIONS[k]; await saveLook(); render(); } }
   else if (id === 'lk-player') { state.look.ownPlayer = on; state.look.playerChosen = true; await saveLook(); }
   else if (id === 'lk-page') { state.look.page = on ? 'app' : 'off'; await saveLook(); }
 }
@@ -1367,7 +1401,8 @@ async function toggled(id: string, on: boolean): Promise<void> {
 async function setCaption(k: string, v: string): Promise<void> {
   const c = state.look.captions;
   if (k === 'quality') { state.look.quality = v; await saveLook(); render(); return; }
-  c.auto = false; // choosing an option ends "let each video choose"
+  if (k === 'opens') { if (v === 'settings' || v === 'youtube' || v === 'twitch') { state.opens = v; await setMeta('opens', v); render(); } return; }
+  if (CAPTION_KEYS.includes(k as CaptionKey)) c.own[k as CaptionKey] = true; // changing a setting turns its override on
   if (k === 'size' || k === 'bgOpacity') (c as unknown as Record<string, number>)[k] = Number(v);
   else if (k === 'font' || k === 'edge' || k === 'color' || k === 'bg') (c as unknown as Record<string, string>)[k] = v;
   else return;
@@ -1506,7 +1541,7 @@ function wire(): void {
       try { const path = await sendReport(state.diag.repo, state.diag.token, buildReport(diagInput())); state.diagMsg = `Sent: ${path}`; } catch (err) { state.diagMsg = `Not sent: ${(err as Error).message}`; }
       render();
     }
-    else if (t.id === 'lk-reset-cap') { state.look.captions = { ...DEFAULT_CAPTIONS }; await saveLook(); render(); }
+    else if (t.id === 'lk-reset-cap') { state.look.captions = { ...DEFAULT_CAPTIONS, own: { ...DEFAULT_CAPTIONS.own } }; await saveLook(); render(); }
     else if (d.impDel) {
       const g = groupImports(state.all, state.imports).find((x) => x.id === d.impDel);
       if (g && confirm(`Remove ${g.count} watches that came from "${g.name}"? Watches the extension recorded are not touched.`)) {
@@ -1639,7 +1674,7 @@ function wire(): void {
   // live: the background tells every open stats page when it stored something; refresh at most every 3 seconds, and not while a text box has focus
   let pending = false, last = 0;
   const live = async () => {
-    if (pending || document.visibilityState !== 'visible' || state.tab === 'data' || state.tab === 'app') return;
+    if (pending || document.visibilityState !== 'visible' || SETTINGS_TABS(state.tab)) return;
     pending = true;
     const wait = Math.max(0, 3000 - (Date.now() - last));
     await new Promise((r) => setTimeout(r, wait));
