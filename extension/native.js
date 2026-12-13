@@ -32,7 +32,7 @@
   // Picture in picture: the app asks the page to show only the video while its window is small.
   // the PiP window's height/width: the page stays portrait and only the player takes this shape (see MainActivity.fitPip)
   window.__tvPipAr = function (ar) { if (ar > 0.2 && ar < 5) document.documentElement.style.setProperty('--tv-pip-ar', String(ar)); };
-  window.__tvPip = function (on) {
+  function ensurePipCss() {
     var root = document.documentElement;
     if (!document.getElementById('tv-pip-css')) {
       var st = document.createElement('style'); st.id = 'tv-pip-css';
@@ -42,9 +42,24 @@
       // Only on other pages (the player sits at the top of the page) is the video moved, and only the one video marked below.
       // An earlier version moved EVERY <video> to the same full-window box, including the neighbouring Shorts YouTube keeps loaded;
       // its "which Short is in view" logic then paused and played them in turn, every half second.
-      st.textContent = 'html.tv-pip,html.tv-pip body{background:#000!important;overflow:hidden!important}html.tv-pip.tv-pip-fill #movie_player,html.tv-pip.tv-pip-fill .html5-video-player{position:fixed!important;left:0!important;top:0!important;width:100vw!important;height:calc(100vw*var(--tv-pip-ar,1.7778))!important;max-width:none!important;z-index:2147483647!important;background:#000!important;transform:none!important}html.tv-pip.tv-pip-fill video{left:0!important;top:0!important;width:100vw!important;height:calc(100vw*var(--tv-pip-ar,1.7778))!important;object-fit:contain!important;transform:none!important}html.tv-pip.tv-pip-fill .ytp-chrome-bottom,html.tv-pip.tv-pip-fill .ytp-chrome-top,html.tv-pip.tv-pip-fill .ytp-gradient-bottom,html.tv-pip.tv-pip-fill .ytp-gradient-top,html.tv-pip.tv-pip-fill .ytp-large-play-button,html.tv-pip.tv-pip-fill .player-controls-content,html.tv-pip.tv-pip-fill ytm-mobile-top-bar-renderer,html.tv-pip.tv-pip-fill header,html.tv-pip.tv-pip-fill #header-bar,html.tv-pip.tv-pip-fill tv-player-skin{opacity:0!important;pointer-events:none!important}';
+      var css = 'html.tv-pip,html.tv-pip body{background:#000!important;overflow:hidden!important}html.tv-pip.tv-pip-fill #movie_player,html.tv-pip.tv-pip-fill .html5-video-player{position:fixed!important;left:0!important;top:0!important;width:100vw!important;height:calc(100vw*var(--tv-pip-ar,1.7778))!important;max-width:none!important;z-index:2147482000!important;background:#000!important;transform:none!important}html.tv-pip.tv-pip-fill video{left:0!important;top:0!important;width:100vw!important;height:calc(100vw*var(--tv-pip-ar,1.7778))!important;object-fit:contain!important;transform:none!important}html.tv-pip.tv-pip-fill .ytp-chrome-bottom,html.tv-pip.tv-pip-fill .ytp-chrome-top,html.tv-pip.tv-pip-fill .ytp-gradient-bottom,html.tv-pip.tv-pip-fill .ytp-gradient-top,html.tv-pip.tv-pip-fill .ytp-large-play-button,html.tv-pip.tv-pip-fill .player-controls-content,html.tv-pip.tv-pip-fill ytm-mobile-top-bar-renderer,html.tv-pip.tv-pip-fill header,html.tv-pip.tv-pip-fill #header-bar,html.tv-pip.tv-pip-fill tv-player-skin{opacity:0!important;pointer-events:none!important}';
+      // the themed corner player (round 15, __tvMini) uses the same player layout as PiP, but keeps TurboViewer's own bar
+      css = css.replace(/html\.tv-pip\.tv-pip-fill ([^,{]+)/g, function (all, sel) { return sel === 'tv-player-skin' ? all : all + ',html.tv-mini ' + sel; }) + 'html.tv-mini,html.tv-mini body{overflow:hidden!important;background:#000!important}';
+      st.textContent = css;
       (document.head || root).appendChild(st);
     }
+  }
+  // The corner player: the app shrinks this page into a small themed window (MainActivity.enterMini); the page shows only the video strip, with its own mini controls.
+  window.__tvMini = function (on) {
+    ensurePipCss();
+    var root = document.documentElement;
+    if (on) root.style.setProperty('--tv-pip-ar', '0.5625');
+    root.classList.toggle('tv-mini', !!on);
+    try { window.dispatchEvent(new Event('resize')); } catch (e) { /* ignore */ }
+  };
+  window.__tvPip = function (on) {
+    var root = document.documentElement;
+    ensurePipCss();
     var prev = document.querySelectorAll('video[data-tv-pip]');
     for (var i = 0; i < prev.length; i++) prev[i].removeAttribute('data-tv-pip');
     if (on) {

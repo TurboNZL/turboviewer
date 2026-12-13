@@ -25,8 +25,13 @@ export const OWN_PLAYER_CSS = 'html.tv-own-player .ytp-chrome-bottom,html.tv-own
 
 type Api = HTMLElement & { getAvailableQualityLevels?: () => string[]; getPlaybackQuality?: () => string; setPlaybackQualityRange?: (a: string, b?: string) => void; setPlaybackQuality?: (q: string) => void; toggleSubtitles?: () => void; isSubtitlesOn?: () => boolean };
 
-const CSS = `:host{all:initial;position:absolute;inset:0;z-index:2147483000;font:13px/1.2 system-ui,sans-serif;color:var(--fg);-webkit-tap-highlight-color:transparent;touch-action:manipulation}
-.hit{position:absolute;inset:0}
+const CSS = `:host{all:initial;position:fixed;left:0;top:0;width:100vw;height:56vw;z-index:2147483647;font:13px/1.2 system-ui,sans-serif;color:var(--fg);-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.hit{position:absolute;inset:0;touch-action:none}
+.mini{display:none}
+:host(.mini) .bar{display:none}
+:host(.mini) .mini{display:flex}
+.mini{position:absolute;inset:0;align-items:center;justify-content:space-between;padding:0 6px;background:linear-gradient(to right,rgba(0,0,0,.55),transparent 45%,transparent 70%,rgba(0,0,0,.55));pointer-events:none}
+.mini button{pointer-events:auto;min-width:48px;height:48px}
 .bar{position:absolute;left:0;right:0;bottom:0;padding:28px 10px 8px;background:linear-gradient(to top,rgba(0,0,0,.72),transparent);display:flex;flex-direction:column;gap:2px;transition:opacity .18s;opacity:1}
 :host(.idle) .bar{opacity:0;pointer-events:none}
 .row{display:flex;align-items:center;gap:4px}.row.grow{flex:1}
@@ -43,7 +48,7 @@ const ICON = {
   play: '<svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z" fill="currentColor"/></svg>', pause: '<svg viewBox="0 0 24 24"><path d="M7 4v16M17 4v16" stroke-width="3"/></svg>',
   back: '<svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7M3 4v5h5"/></svg>', fwd: '<svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7M21 4v5h-5"/></svg>',
   vol: '<svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9zM16.5 8.5a5 5 0 0 1 0 7"/></svg>', mute: '<svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9zM17 9l5 6M22 9l-5 6"/></svg>',
-  cc: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 10.5a2 2 0 1 0 0 3M17 10.5a2 2 0 1 0 0 3"/></svg>', full: '<svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>',
+  cc: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 10.5a2 2 0 1 0 0 3M17 10.5a2 2 0 1 0 0 3"/></svg>', close: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>', full: '<svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>',
 };
 
 interface Skin { host: HTMLElement; root: ShadowRoot; box: HTMLElement; video: HTMLVideoElement; tick: () => void; stop: () => void }
@@ -57,7 +62,7 @@ function build(doc: Document, video: HTMLVideoElement, box: HTMLElement, look: L
   const host = doc.createElement('tv-player-skin'), root = host.attachShadow({ mode: 'open' });
   const t = look.theme;
   host.style.cssText = `--fg:${t?.fg ?? '#fff'};--accent:${t?.accent ?? '#ff4fb8'};--r:${t ? Math.min(t.ctlR, 20) : 8}px`;
-  root.innerHTML = `<style>${CSS}</style><div class="hit"></div><div class="bar"><div class="row"><span class="time" id="cur">0:00</span><input type="range" id="seek" min="0" max="1000" value="0" aria-label="Seek"><span class="time" id="dur">0:00</span></div><div class="row"><button id="pp" aria-label="Play or pause"></button><button id="b10" aria-label="Back 10 seconds">${ICON.back}</button><button id="f10" aria-label="Forward 10 seconds">${ICON.fwd}</button><button id="mute" aria-label="Mute"></button><span class="row grow"></span><button id="spd" aria-label="Speed"></button><button id="q" aria-label="Quality"></button><button id="cc" aria-label="Captions">${ICON.cc}</button><button id="fs" aria-label="Full screen">${ICON.full}</button></div></div>`;
+  root.innerHTML = `<style>${CSS}</style><div class="hit"></div><div class="mini"><button id="mpp" aria-label="Play or pause"></button><button id="mx" aria-label="Close">${ICON.close}</button></div><div class="bar"><div class="row"><span class="time" id="cur">0:00</span><input type="range" id="seek" min="0" max="1000" value="0" aria-label="Seek"><span class="time" id="dur">0:00</span></div><div class="row"><button id="pp" aria-label="Play or pause"></button><button id="b10" aria-label="Back 10 seconds">${ICON.back}</button><button id="f10" aria-label="Forward 10 seconds">${ICON.fwd}</button><button id="mute" aria-label="Mute"></button><span class="row grow"></span><button id="spd" aria-label="Speed"></button><button id="q" aria-label="Quality"></button><button id="cc" aria-label="Captions">${ICON.cc}</button><button id="fs" aria-label="Full screen">${ICON.full}</button></div></div>`;
   const $ = <T extends HTMLElement>(id: string) => root.getElementById(id) as unknown as T;
   const api = () => (doc.querySelector('#movie_player, .html5-video-player') as Api | null);
   let hideAt = 0, dragging = false;
@@ -72,6 +77,22 @@ function build(doc: Document, video: HTMLVideoElement, box: HTMLElement, look: L
     if (coarse) { host.classList.contains('idle') ? wake() : host.classList.add('idle'); return; } // a tap shows or hides the bar; the mouse plays and pauses
     video.paused ? void video.play() : video.pause();
   });
+  // swipe down on the video: the app shrinks it into the themed corner player (the app's `mini` call); in the corner, a tap brings it back
+  const bridge = (doc.defaultView as (Window & { TVBridge?: { mini?: (c: string) => void } }) | null)?.TVBridge;
+  const inMini = () => doc.documentElement.classList.contains('tv-mini');
+  let sx = 0, sy = 0, st = 0, swiped = false;
+  const hit = root.querySelector('.hit')!;
+  let began = false;
+  hit.addEventListener('pointerdown', (e) => { const pe = e as PointerEvent; sx = pe.clientX; sy = pe.clientY; st = Date.now(); swiped = false; began = true; });
+  const finish = (e: Event) => { // the finger usually ends over the bar, not over the video layer: listen on the whole skin
+    if (!began) return; began = false;
+    const pe = e as PointerEvent, dx = pe.clientX - sx, dy = pe.clientY - sy;
+    if (!inMini() && dy > 70 && Math.abs(dx) < dy * 0.7 && Date.now() - st < 900) { swiped = true; bridge?.mini?.('down'); }
+  };
+  root.addEventListener('pointerup', finish); root.addEventListener('pointercancel', () => { began = false; });
+  hit.addEventListener('click', (e) => { if (swiped) { e.stopImmediatePropagation(); swiped = false; } else if (inMini()) { e.stopImmediatePropagation(); bridge?.mini?.('expand'); } }, true);
+  $('mpp').addEventListener('click', () => { video.paused ? void video.play() : video.pause(); });
+  $('mx').addEventListener('click', () => { bridge?.mini?.('close'); });
   $('pp').addEventListener('click', () => { wake(); video.paused ? void video.play() : video.pause(); });
   $('b10').addEventListener('click', () => { wake(); video.currentTime = Math.max(0, video.currentTime - 10); });
   $('f10').addEventListener('click', () => { wake(); video.currentTime = Math.min(Number.isFinite(video.duration) ? video.duration : Infinity, video.currentTime + 10); });
@@ -88,6 +109,13 @@ function build(doc: Document, video: HTMLVideoElement, box: HTMLElement, look: L
   const label = (id: string) => QUALITIES.find(([v]) => v === id)?.[1] ?? 'Auto';
   const tick = () => {
     if (!video.isConnected) return;
+    // the bar lives on the page root, laid over the video's own rectangle (inside YouTube's player it can be clipped or covered by the mobile page)
+    const parent = (doc.fullscreenElement as HTMLElement | null) ?? doc.documentElement;
+    if (host.parentElement !== parent) parent.appendChild(host);
+    const r = video.getBoundingClientRect();
+    host.style.left = `${r.left}px`; host.style.top = `${r.top}px`; host.style.width = `${r.width}px`; host.style.height = `${r.height}px`;
+    host.classList.toggle('mini', inMini());
+    $('mpp').innerHTML = video.paused ? ICON.play : ICON.pause;
     $('pp').innerHTML = video.paused ? ICON.play : ICON.pause;
     $('mute').innerHTML = video.muted || video.volume === 0 ? ICON.mute : ICON.vol;
     const d = video.duration, live = !Number.isFinite(d);
@@ -99,7 +127,7 @@ function build(doc: Document, video: HTMLVideoElement, box: HTMLElement, look: L
     if (!video.paused && Date.now() > hideAt && !host.classList.contains('idle')) host.classList.add('idle');
     if (video.paused) hideAt = Date.now() + 3200;
   };
-  box.appendChild(host); wake();
+  doc.documentElement.appendChild(host); wake();
   return { host, root, box, video, tick, stop: () => host.remove() };
 }
 
@@ -114,6 +142,7 @@ function pass(doc: Document): void {
   const box = (v.closest('#movie_player, .html5-video-player') as HTMLElement | null) ?? v.parentElement; if (!box) return;
   if (skin && skin.video === v && skin.host.isConnected && skin.box === box) { skin.tick(); return; }
   skin?.stop(); skin = build(doc, v, box, look); skin.tick();
+  try { const r = v.getBoundingClientRect(), h = skin.host.getBoundingClientRect(); (doc.defaultView as (Window & { TVBridge?: { event?: (j: string) => void } }) | null)?.TVBridge?.event?.(JSON.stringify({ e: 'skin-mounted', vw: Math.round(r.width), vh: Math.round(r.height), hw: Math.round(h.width), hh: Math.round(h.height), parent: skin.host.parentElement?.tagName ?? '', box: box.id || box.className.split(' ')[0] || box.tagName })); } catch { /* diagnostics only */ }
 }
 
 /** Apply the look's player setting; call again whenever the look changes (cheap and idempotent). */

@@ -70,6 +70,10 @@ public class MainActivity extends Activity {
     private NativeStore store;
     private final LanSync lanSync = new LanSync();
     private WebView yt, stats;
+    /** Holds the YouTube view; in the corner player it is the small clipped, rounded window that shows the video strip. */
+    private FrameLayout ytHost;
+    /** True while the video plays in the themed corner player above our own screens (swipe down on the player, or Home tapped during a video). */
+    private boolean mini;
     private FrameLayout content, fullscreen;
     private LinearLayout bar;
     /** The dock drawn by the engine (dock.html in a small WebView); `bar` (native buttons) is the fallback when it is switched off or does not load. */
@@ -135,7 +139,9 @@ public class MainActivity extends Activity {
         yt = new WebView(this);
         stats = new WebView(this);
         content = new FrameLayout(this);
-        content.addView(yt, new FrameLayout.LayoutParams(-1, -1));
+        ytHost = new FrameLayout(this);
+        ytHost.addView(yt, new FrameLayout.LayoutParams(-1, -1));
+        content.addView(ytHost, new FrameLayout.LayoutParams(-1, -1));
         // In PiP the window is tiny; if YouTube's page shrank with it, YouTube stopped playing (owner, round 13). The page keeps the phone's width:
         // it is laid out at that width with the PiP window's shape and drawn scaled down, so YouTube never sees a tiny viewport.
         content.addOnLayoutChangeListener((lv, l1, t1, r1, b1, l0, t0, r0, b0) -> { if (r1 - l1 != r0 - l0 || b1 - t1 != b0 - t0) ui.post(this::fitPip); });
@@ -148,9 +154,11 @@ public class MainActivity extends Activity {
         bar.setOrientation(LinearLayout.HORIZONTAL);
         tabHome = tab("Home", v -> {
             if (!ownHome()) goYoutube("/");
+            // a video is playing: Home shrinks it into the corner player and shows Home above/around it (owner, round 15)
+            else if (!showingStats && !mini && currentPath.startsWith("/watch")) enterMini();
             // tapping Home on our own Home loads YouTube's suggestions again (there is no Refresh button: TurboMusic-style pages have no header)
             else if (showingStats && appScreen.equals("home")) stats.evaluateJavascript("window.__tvFeedReload&&window.__tvFeedReload()", null);
-            else showHome(true);
+            else showHome(!mini);
         });
         tabShorts = tab("Shorts", v -> {
             shortsTapAt = android.os.SystemClock.elapsedRealtime();
@@ -231,7 +239,7 @@ public class MainActivity extends Activity {
     private void showHome(boolean navigate) {
         fromOwnHome = false;
         showScreen("home", "home");
-        yt.setVisibility(View.INVISIBLE);
+        if (!mini) yt.setVisibility(View.INVISIBLE);
         String cur = Uri.parse(currentUrl).getPath();
         // coming back from Shorts or a video keeps the list we have: YouTube's Home is loaded again only when there is none (or for Load more)
         if (navigate && !feeds.containsKey("home") && (cur == null || !cur.equals("/"))) yt.evaluateJavascript("window.__tvGo?__tvGo('/'):location.assign('/')", null);
@@ -487,6 +495,70 @@ public class MainActivity extends Activity {
         }
     }
 
+    // ---------------------------------------------------------------- The themed corner player (not Android's picture in picture)
+
+    /** Shrinks the playing video into a small window in the corner and shows our own Home around it. The YouTube page keeps its whole portrait layout (it is only scaled and
+     *  clipped to the video strip, like fitPip does for the PiP window), so YouTube never sees a small or landscape window and keeps playing. */
+    private void enterMini() {
+        if (mini || showingStats || !currentPath.startsWith("/watch")) return;
+        mini = true;
+        yt.evaluateJavascript("window.__tvMini&&__tvMini(true)", null);
+        showHome(false);
+        layoutMini();
+        addEvent("{\"e\":\"mini-enter\"}");
+    }
+
+    private void layoutMini() {
+        int pw = content.getWidth(), ph = content.getHeight();
+        if (pw <= 0 || ph <= 0) { content.post(this::layoutMini); return; }
+        int strip = Math.round(pw * 9f / 16f), mw = Math.round(pw * 0.58f), m = dp(12);
+        float k = mw / (float) pw;
+        FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(mw, Math.round(strip * k), Gravity.BOTTOM | Gravity.END);
+        hp.setMargins(0, 0, m, m);
+        if (ytHost.getLayoutParams().width != mw || ytHost.getLayoutParams().height != hp.height) ytHost.setLayoutParams(hp);
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) yt.getLayoutParams();
+        if (lp.width != pw || lp.height != ph) yt.setLayoutParams(new FrameLayout.LayoutParams(pw, ph));
+        yt.setPivotX(0f); yt.setPivotY(0f); yt.setScaleX(k); yt.setScaleY(k);
+        final float r = dp(14);
+        ytHost.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override
+            public void getOutline(View v, android.graphics.Outline o) {
+                o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), r);
+            }
+        });
+        ytHost.setClipToOutline(true);
+        ytHost.setElevation(dp(10));
+        yt.setVisibility(View.VISIBLE);
+        ytHost.bringToFront();
+    }
+
+    private void exitMini() {
+        if (!mini) return;
+        mini = false;
+        yt.evaluateJavascript("window.__tvMini&&__tvMini(false)", null);
+        ytHost.setOutlineProvider(null);
+        ytHost.setClipToOutline(false);
+        ytHost.setElevation(0f);
+        ytHost.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
+        yt.setScaleX(1f);
+        yt.setScaleY(1f);
+        yt.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
+        shortsWeb.bringToFront(); // the YouTube view goes back under our own screens
+        stats.bringToFront();
+        addEvent("{\"e\":\"mini-exit\"}");
+    }
+
+    /** The corner player's own buttons (called by the page): swipe down, tap to expand, close. */
+    private void miniCommand(String cmd) {
+        if ("down".equals(cmd)) enterMini();
+        else if ("expand".equals(cmd)) { if (mini) show(false); }
+        else if ("close".equals(cmd) && mini) {
+            yt.evaluateJavascript("document.querySelectorAll('video').forEach(function(v){v.pause()});window.__tvGo?__tvGo('/'):location.assign('/')", null);
+            exitMini();
+            yt.setVisibility(View.INVISIBLE);
+        }
+    }
+
     @Override
     protected void onUserLeaveHint() {
         super.onUserLeaveHint();
@@ -499,6 +571,7 @@ public class MainActivity extends Activity {
     private int pagePxW = 0;
 
     private void fitPip() {
+        if (mini && !inPip) { layoutMini(); return; }
         int pw = content.getWidth(), ph = content.getHeight();
         if (!inPip || pw <= 0 || ph <= 0) {
             if (yt.getScaleX() != 1f || yt.getLayoutParams().width != -1) {
@@ -628,6 +701,13 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void event(String json) {
             if (json != null && json.length() < 600) addEvent(json);
+        }
+
+        /** The page's player asked for the corner player ("down" = swiped down, "expand", "close"). */
+        @JavascriptInterface
+        public void mini(String cmd) {
+            if (cmd == null || cmd.length() > 12) return;
+            runOnUiThread(() -> miniCommand(cmd));
         }
 
         @JavascriptInterface
@@ -1079,11 +1159,12 @@ public class MainActivity extends Activity {
 
     private void show(boolean showStats) {
         warmHome = false;
+        if (!showStats && mini) exitMini();
         showingStats = showStats;
         if (!showStats) appScreen = "";
         if (showStats) loadStatsOnce();
         stats.setVisibility(showStats ? View.VISIBLE : View.GONE);
-        yt.setVisibility(showStats ? View.GONE : View.VISIBLE);
+        yt.setVisibility(showStats && !mini ? View.GONE : View.VISIBLE);
         highlight(showStats ? null : Uri.parse(currentUrl).getPath());
         if (showStats) tellStats();
         refreshPip();
