@@ -34,13 +34,13 @@
     var root = document.documentElement;
     if (!document.getElementById('tv-pip-css')) {
       var st = document.createElement('style'); st.id = 'tv-pip-css';
-      // Everything but the video goes invisible with ONE rule on <body> (visibility is inherited; the video overrides it).
+      // Round 15: long videos no longer hide <body> (a page that is not visible, with the video pulled out of its player, is the likeliest reason YouTube paused them in PiP while Shorts, whose layout is untouched, kept playing). YouTube's own player is stretched over the window instead and the page stays laid out underneath.
       // On a Short nothing else changes: YouTube already lays the Short out to fill the window, and the window is the small PiP one; its own controls
       // are hidden the way the app's Shorts screen hides them (html.tv-own-shorts, shorts-page.ts), never by hiding <body> (round 12: the Short then sat paused).
       // Only on other pages (the player sits at the top of the page) is the video moved, and only the one video marked below.
       // An earlier version moved EVERY <video> to the same full-window box, including the neighbouring Shorts YouTube keeps loaded;
       // its "which Short is in view" logic then paused and played them in turn, every half second.
-      st.textContent = 'html.tv-pip,html.tv-pip body{background:#000!important;overflow:hidden!important}html.tv-pip.tv-pip-fill body{visibility:hidden!important}html.tv-pip video[data-tv-pip]{visibility:visible!important}html.tv-pip.tv-pip-fill video[data-tv-pip]{position:fixed!important;left:0!important;top:0!important;width:100vw!important;height:100vh!important;z-index:2147483647!important;object-fit:contain!important;background:#000!important;transform:none!important}';
+      st.textContent = 'html.tv-pip,html.tv-pip body{background:#000!important;overflow:hidden!important}html.tv-pip.tv-pip-fill #movie_player,html.tv-pip.tv-pip-fill .html5-video-player{position:fixed!important;left:0!important;top:0!important;width:100vw!important;height:100vh!important;max-width:none!important;z-index:2147483647!important;background:#000!important;transform:none!important}html.tv-pip.tv-pip-fill video{left:0!important;top:0!important;width:100vw!important;height:100vh!important;object-fit:contain!important;transform:none!important}html.tv-pip.tv-pip-fill .ytp-chrome-bottom,html.tv-pip.tv-pip-fill .ytp-chrome-top,html.tv-pip.tv-pip-fill .ytp-gradient-bottom,html.tv-pip.tv-pip-fill .ytp-gradient-top,html.tv-pip.tv-pip-fill .ytp-large-play-button,html.tv-pip.tv-pip-fill .player-controls-content,html.tv-pip.tv-pip-fill tv-player-skin{opacity:0!important;pointer-events:none!important}';
       (document.head || root).appendChild(st);
     }
     var prev = document.querySelectorAll('video[data-tv-pip]');
@@ -50,6 +50,7 @@
       if (v) v.setAttribute('data-tv-pip', '');
       root.classList.toggle('tv-pip-fill', location.pathname.indexOf('/shorts') !== 0);
     }
+    if (!on) root.classList.remove('tv-pip-fill');
     root.classList.toggle('tv-pip', !!on);
     if (location.pathname.indexOf('/shorts') === 0) root.classList.toggle('tv-own-shorts', !!on || !!window.__tvOwnShortsOn);
     pipWatch(!!on);
