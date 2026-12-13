@@ -242,5 +242,14 @@ if (isDesk()) {
     if (k === 'ArrowDown') o = { a: 'next' }; else if (k === 'ArrowUp') o = { a: 'prev' }; else if (k === ' ' || k === 'k') o = { a: 'toggle' }; else if (k === 'm') o = { a: 'mute' }; else if (k === 'l') o = { a: 'like' };
     if (o) { e.preventDefault(); cmd(o); }
   });
-  window.addEventListener('click', () => window.focus());
+  // a clicked button keeps no focus: Space then means play/pause only (it used to also press the focused button, so a pause played again)
+  window.addEventListener('click', (e) => { const b = (e.target as HTMLElement | null)?.closest?.('button'); if (b) b.blur(); window.focus(); });
+  // the mouse wheel moves between Shorts, as on YouTube's own Shorts page
+  let wheelAt = 0;
+  window.addEventListener('wheel', (e) => {
+    if ((e.target as HTMLElement | null)?.closest?.('.tv-sheet') || Math.abs(e.deltaY) < 30) return;
+    e.preventDefault();
+    const now = Date.now(); if (now - wheelAt < 700) return; wheelAt = now;
+    cmd({ a: e.deltaY > 0 ? 'next' : 'prev' });
+  }, { passive: false });
 }

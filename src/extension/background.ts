@@ -47,6 +47,17 @@ api.runtime.onMessage.addListener((m, _sender, send) => {
     void setMeta('frameProbe', { at: Date.now(), version: (api.runtime as unknown as { getManifest: () => { version: string } }).getManifest().version, probe });
     send({ ok: true }); return false;
   }
+  // what TurboViewer's player and Shorts screens on youtube.com saw (desktop-own.ts), kept for the next diagnostics report: the same flat, safe values as above
+  if ((m as { type?: string })?.type === 'desk-event') {
+    const sender = _sender as { url?: string };
+    if (!sender?.url?.startsWith('https://www.youtube.com/')) { send({ ok: false }); return false; }
+    const raw = (m as { e?: unknown }).e;
+    if (!raw || typeof raw !== 'object') { send({ ok: false }); return false; }
+    const e = Object.fromEntries(Object.entries(raw as Record<string, unknown>).slice(0, 16)
+      .filter(([k, v]) => /^[a-z][a-z0-9-]{0,30}$/i.test(k) && (typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && /^[\w .>@:/,-]{0,80}$/.test(v)))));
+    void getMeta<Record<string, unknown>[]>('deskEvents', []).then((list) => setMeta('deskEvents', [...(Array.isArray(list) ? list : []), { ...e, at: Date.now() }].slice(-60)));
+    send({ ok: true }); return false;
+  }
   if (msg?.type === 'mirror-soon') { soon(); return false; }
   if (msg?.type === 'look') { getMeta('look', null).then((l) => send(l)); return true; }
   // the default quality chosen in YouTube's own player menu (quality-menu.ts): only a known level, from a youtube.com page

@@ -13,7 +13,8 @@ import { findCommentsToken, parseComments, safePicture } from '../core/comments.
 type Api = HTMLElement & { getAvailableQualityLevels?: () => string[]; getPlaybackQuality?: () => string; setPlaybackQualityRange?: (a: string, b?: string) => void; setPlaybackQuality?: (q: string) => void; toggleSubtitles?: () => void; isSubtitlesOn?: () => boolean };
 type W = Window & { TVBridge?: { watch?: (j: string) => void; watchInfo?: (j: string) => void; watchComments?: (j: string) => void; event?: (j: string) => void }; __tvWatchCmd?: (j: string) => void; ytcfg?: { get?: (k: string) => unknown; data_?: Record<string, unknown> } };
 
-let infoLast = '', userMutedId = '', unmuteId = '', unmuteTries = 0;
+let infoLast = '', userMutedId = '', unmuteId = '', unmuteTries = 0, holdId = '', holdUntil = 0, holdReports = 0;
+const lastBy = (doc: Document, k: string): string => { try { return String((JSON.parse(doc.documentElement.getAttribute(k) || '{}') as { by?: string }).by ?? ''); } catch { return ''; } };
 let timer = 0, last = '', curLook: Look | null = null, wasOn = false;
 const onWatch = (doc: Document) => /^\/watch/.test(doc.defaultView?.location.pathname ?? '');
 const playerOf = (doc: Document) => doc.querySelector('#movie_player, .html5-video-player') as Api | null;
@@ -94,7 +95,15 @@ export function runWatchCommand(doc: Document, c: { a?: string; t?: number; d?: 
   const v = activeVideo(doc); if (!v) return;
   const num = (x: unknown, lo: number, hi: number) => (typeof x === 'number' && Number.isFinite(x) ? Math.max(lo, Math.min(hi, x)) : NaN);
   switch (c.a) {
-    case 'toggle': v.paused ? void v.play() : v.pause(); break;
+    case 'toggle': {
+      // through YouTube's own player first, so its idea of playing or paused matches the video's (a computer's player started a video again that was
+      // paused only at the element: owner, round 19); the element itself when the player did not follow
+      const wasPaused = v.paused;
+      if (wasPaused) holdId = ''; else { holdId = idOf(doc); holdUntil = Date.now() + 5000; }
+      playerCall(doc, wasPaused ? 'playVideo' : 'pauseVideo');
+      setTimeout(() => { if (v.paused === wasPaused) { if (wasPaused) void v.play()?.catch(() => undefined); else v.pause(); } }, 150);
+      break;
+    }
     case 'seek': { const t = num(c.t, 0, Number.isFinite(v.duration) ? v.duration : 1e9); if (!Number.isNaN(t)) v.currentTime = t; break; }
     case 'by': { const d = num(c.d, -600, 600); if (!Number.isNaN(d)) v.currentTime = Math.max(0, Math.min(Number.isFinite(v.duration) ? v.duration : 1e9, v.currentTime + d)); break; }
     case 'mute': v.muted = !v.muted; if (v.muted) userMutedId = idOf(doc); break;
@@ -133,6 +142,11 @@ function pass(doc: Document): void {
     playerCall(doc, 'unMute'); playerCall(doc, 'setVolume', 100);
     vid.muted = false; if (vid.volume === 0) vid.volume = 1;
     if (unmuteTries === 1) { try { w.TVBridge?.event?.(JSON.stringify({ e: 'watch-unmuted', api: playerInfo(doc).api })); } catch { /* ignore */ } }
+  }
+  // a video the person just paused that starts again by itself within a few seconds is paused again, and what started it goes in the report
+  if (vid && holdId && holdId === id && Date.now() < holdUntil && !vid.paused) {
+    vid.pause(); playerCall(doc, 'pauseVideo');
+    if (holdReports++ < 4) { try { w.TVBridge?.event?.(JSON.stringify({ e: 'watch-autoplay', by: lastBy(doc, 'data-tv-lastplay'), left: Math.round((holdUntil - Date.now()) / 100) / 10 })); } catch { /* ignore */ } }
   }
   const j = JSON.stringify(watchState(doc));
   if (j !== last) { last = j; wasOn = true; try { w.TVBridge?.watch?.(j); } catch { /* the app is gone */ } }

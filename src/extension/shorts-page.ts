@@ -9,6 +9,7 @@
  * Nothing here is reported anywhere but to the app on this phone; the events it reports for diagnostics carry names and numbers only.
  */
 import { activeVideo } from './active-video.ts';
+import { spaNavigate } from './player-api.ts';
 import { findCommentsToken, parseComments, safePicture } from '../core/comments.ts';
 
 type Ev = Record<string, string | number | boolean>;
@@ -68,15 +69,29 @@ export function startShortsPage(w: W, report: (e: Ev) => void): void {
   // ---- the order of Shorts (for next/previous) ----
   const queue: string[] = [];
   const visited: string[] = [];
-  w.__tvAnySeen = (o) => {
-    for (const id of sequenceIds(o)) if (!queue.includes(id)) { queue.push(id); if (queue.length > 200) queue.shift(); }
-  };
+  const addIds = (ids: string[]) => { for (const id of ids) if (/^[\w-]{6,20}$/.test(id) && !queue.includes(id)) { queue.push(id); if (queue.length > 200) queue.shift(); } };
+  w.__tvAnySeen = (o) => addIds(sequenceIds(o));
+  // on a computer the page's data is seen in the page's own world (main-desk.ts), which passes the ids across
+  doc.addEventListener('tv-seq', (e) => { try { const ids = JSON.parse(String((e as CustomEvent).detail || '[]')) as unknown; if (Array.isArray(ids)) addIds(ids.filter((x): x is string => typeof x === 'string')); } catch { /* ignore */ } });
 
   // ---- what is on screen ----
   const meta = (id: string): Meta => {
     try { return (JSON.parse(doc.documentElement.getAttribute('data-tv-videos') || '{}') as Record<string, Meta>)[id] ?? {}; } catch { return {}; }
   };
-  const q = <T extends Element>(s: string) => doc.querySelector<T>(s);
+  // The Short on screen: a computer's Shorts page keeps many Shorts drawn at once (their channel bars, pictures and like buttons too), so every lookup starts
+  // at the active one (owner, round 19: "Shorts use the wrong profile pictures sometimes"); the whole page only when no container around it is found.
+  const REEL = 'ytd-reel-video-renderer, ytm-reel-item-renderer, ytm-shorts-video-renderer, shorts-video, [class*="reel-video-in-sequence"]';
+  const reelRoot = (): ParentNode => {
+    const active = doc.querySelector('ytd-reel-video-renderer[is-active]');
+    if (active) return active;
+    const v = activeVideo(doc);
+    const r = v?.closest(REEL);
+    if (r) return r;
+    let el: Element | null | undefined = v?.parentElement;
+    for (let i = 0; el && i < 14; i++, el = el.parentElement) if (el.querySelector('reel-action-bar-view-model, yt-reel-channel-bar-view-model')) return el;
+    return doc;
+  };
+  const q = <T extends Element>(s: string) => reelRoot().querySelector<T>(s);
   const likeButton = () => q<HTMLElement>('like-button-view-model button, like-button-view-model [aria-pressed]');
   const dislikeButton = () => q<HTMLElement>('dislike-button-view-model button, dislike-button-view-model [aria-pressed]');
   const commentButton = (): HTMLElement | null => {
@@ -89,7 +104,11 @@ export function startShortsPage(w: W, report: (e: Ev) => void): void {
     const t = (el?.closest('button-view-model, like-button-view-model, dislike-button-view-model, toggle-button-view-model')?.textContent || el?.textContent || '').trim();
     return t.length <= 12 && /\d/.test(t) ? t : '';
   };
-  const avatar = (): string => {
+  const pics = (): Record<string, string> => { try { return JSON.parse(doc.documentElement.getAttribute('data-tv-avatars') || '{}') as Record<string, string>; } catch { return {}; } };
+  const avatar = (channelId = ''): string => {
+    // YouTube's data for this channel first (meta.js), then the picture drawn in this Short's own channel bar
+    const known = channelId ? safePicture(pics()[channelId] || '') : '';
+    if (known) return known;
     const img = q<HTMLImageElement>('yt-reel-channel-bar-view-model img, yt-decorated-avatar-view-model img, yt-reel-metapanel-view-model img');
     return safePicture(img?.currentSrc || img?.src || '');
   };
@@ -107,7 +126,7 @@ export function startShortsPage(w: W, report: (e: Ev) => void): void {
     const lb = likeButton(), db = dislikeButton();
     const st = {
       on: true, own, id,
-      title: m.title || domTitle(), channel: m.channel || domChannel(), channelId: m.channelId || '', avatar: avatar(),
+      title: m.title || domTitle(), channel: m.channel || domChannel(), channelId: m.channelId || '', avatar: avatar(m.channelId || ''),
       views: m.views || '', likes: countText(lb) || m.likes || '', liked: lb?.getAttribute('aria-pressed') === 'true',
       disliked: db?.getAttribute('aria-pressed') === 'true', comments: countText(commentButton()),
       canLike: !!lb, canComment: true,
@@ -120,6 +139,23 @@ export function startShortsPage(w: W, report: (e: Ev) => void): void {
   };
   const send = (st: unknown) => { try { w.TVBridge?.shorts?.(JSON.stringify(st)); } catch { /* the bridge comes later */ } };
   w.setInterval(publish, 250);
+  // On a computer (desktop-own.ts sets __tvDeskShorts): a Short that stops by itself while it starts, or as TurboViewer's screen appears over it, is started
+  // again, at most twice per Short, and what paused it goes in the report (owner, round 19: "when it does load the shorts stop playing").
+  let startedAt = 0, startedId = '', resumes = 0;
+  doc.addEventListener('pause', (e) => {
+    const dw = w as W & { __tvDeskShorts?: boolean; __tvDeskShownAt?: number };
+    const v = e.target as HTMLVideoElement | null;
+    if (!dw.__tvDeskShorts || !onShorts() || !v || v.tagName !== 'VIDEO' || v !== activeVideo(doc) || v.ended) return;
+    const id = shortIdOf(w.location.pathname);
+    if (id !== startedId) { startedId = id; startedAt = Date.now(); resumes = 0; }
+    const now = Date.now(), byUs = now - (w.__tvPlayPauseAt || 0) < 1500;
+    if (byUs || doc.visibilityState !== 'visible') return;
+    const fresh = now - startedAt < 5000 || now - (dw.__tvDeskShownAt || 0) < 5000;
+    let by = ''; try { by = String((JSON.parse(doc.documentElement.getAttribute('data-tv-lastpause') || '{}') as { by?: string }).by ?? ''); } catch { /* none */ }
+    report({ e: 'shorts-pause', by, fresh, resumes });
+    if (fresh && resumes < 2) { resumes++; w.setTimeout(() => { if (v.paused && !v.ended) void v.play()?.catch(() => undefined); }, 120); }
+  }, true);
+  doc.addEventListener('playing', () => { const id = shortIdOf(w.location.pathname); if (id && id !== startedId) { startedId = id; startedAt = Date.now(); resumes = 0; } }, true);
   for (const t of ['play', 'pause', 'seeked', 'volumechange', 'loadedmetadata']) doc.addEventListener(t, () => w.setTimeout(publish, 0), true);
 
   // ---- next / previous: YouTube's own keyboard and swipe first, the lined-up id as the last resort ----
@@ -130,7 +166,7 @@ export function startShortsPage(w: W, report: (e: Ev) => void): void {
     } catch { /* no Touch constructor */ }
   };
   const swipe = (dir: number) => {
-    const target = q('ytm-shorts-gesture-overlay-controls') || q('shorts-carousel') || q('shorts-video') || doc.body;
+    const target = doc.querySelector('ytm-shorts-gesture-overlay-controls') || doc.querySelector('shorts-carousel') || doc.querySelector('shorts-video') || doc.body;
     if (!target) return;
     const x = w.innerWidth / 2, from = dir > 0 ? w.innerHeight * 0.75 : w.innerHeight * 0.25, to = dir > 0 ? w.innerHeight * 0.2 : w.innerHeight * 0.8;
     fire(target, 'touchstart', x, from);
@@ -155,16 +191,18 @@ export function startShortsPage(w: W, report: (e: Ev) => void): void {
     const from = shortIdOf(w.location.pathname);
     const moved = () => shortIdOf(w.location.pathname) !== from;
     const done = (how: string) => { stepping = false; report({ e: 'shorts-step', dir: dir > 0 ? 'next' : 'prev', how, queue: queue.length }); publish(); };
-    key(dir);
+    // a computer's Shorts page has its own up/down buttons beside the Short; the phone's has none (keys, then a swipe)
+    const nav = doc.querySelector<HTMLElement>(dir > 0 ? '#navigation-button-down button, #navigation-button-down' : '#navigation-button-up button, #navigation-button-up');
+    if (nav) nav.click(); else key(dir);
     w.setTimeout(() => {
-      if (moved()) return done('key');
-      swipe(dir);
+      if (moved()) return done(nav ? 'button' : 'key');
+      if (nav) key(dir); else swipe(dir);
       w.setTimeout(() => {
-        if (moved()) return done('swipe');
+        if (moved()) return done(nav ? 'key' : 'swipe');
         const id = target(dir, from);
         if (!id) return done('none');
         if (dir < 0) visited.splice(visited.lastIndexOf(from), 1);
-        w.location.assign('/shorts/' + id);
+        if (!spaNavigate(doc, '/shorts/' + id)) w.location.assign('/shorts/' + id); // YouTube's own move first (no new page)
         done('address');
       }, 700);
     }, 450);

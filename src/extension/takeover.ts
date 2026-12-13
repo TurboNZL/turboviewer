@@ -28,6 +28,7 @@ function start(): void {
   const style = d.createElement('style'); style.id = 'tv-takeover-css'; style.textContent = CSS;
   root.appendChild(style); // at document start there is no <head> yet; a child of <html> is kept when the parser makes head and body
 
+  let lastShort = '';
   let frame: HTMLIFrameElement | null = null, stage = 'not started', frameTab = '', mode: 'app' | 'wait' | 'off' = 'off', waitSince = 0, lastPath = '';
   const t0 = Date.now(), stages: string[] = []; let frameProbe: Record<string, unknown>[] = [];
   const word = (v: string) => v.replace(/[^\w .>-]/g, ' ').slice(0, 60);
@@ -52,6 +53,8 @@ function start(): void {
       // TurboViewer's Home or You over a video that was playing: it stops (owner: leaving a video stops it)
       if (was === 'off') for (const v of d.querySelectorAll('video')) { try { if (!v.paused) v.pause(); } catch { /* ignore */ } }
       try { frame?.focus(); } catch { /* ignore */ }
+      // back from a video or a Short: TurboViewer's page comes in the way the app's screens do (owner, round 19: no pop-in on desktop)
+      if (was !== 'app' && frame) { try { frame.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: 'ease-out' }); frame.contentWindow?.postMessage({ tvShown: 1 }, '*'); } catch { /* ignore */ } }
     }
     if (m === 'wait') waitSince = Date.now();
   };
@@ -68,6 +71,7 @@ function start(): void {
       if (mode !== 'wait') setMode('wait');
       if (Date.now() - waitSince > 6000) setMode('off');
     } else setMode('off');
+    if (/^\/shorts\/[\w-]{6,20}$/.test(path)) lastShort = path;
     lastPath = path;
   };
 
@@ -81,8 +85,10 @@ function start(): void {
       return;
     }
     if (goPath(m.tvGo)) { // a card, a link or the Shorts tab: YouTube's page moves underneath, ours stays
-      const p = m.tvGo || '/';
+      // the Shorts tab: back to the Short last shown in this tab, if any (YouTube's own move needs a Short's id; a bare /shorts loads a new page)
+      const p = m.tvGo === '/shorts' && lastShort ? lastShort : m.tvGo || '/';
       if (/^\/(watch|shorts)/.test(p) && w.__tvDeskWanted !== false) { w.__tvDeskReady = false; setMode('wait'); } else if (!tabFor(p.split('?')[0], '')) setMode('off');
+      (w as { __tvDeskLoading?: (p: string) => void }).__tvDeskLoading?.(p);
       goTo(p);
       return;
     }

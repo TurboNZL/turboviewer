@@ -261,7 +261,8 @@ if (isDesk()) {
     else if (k === 'j') o = { a: 'by', d: -10 }; else if (k === 'l') o = { a: 'by', d: 10 }; else if (k === 'm') o = { a: 'mute' }; else if (k === 'f') o = { a: 'full' }; else if (k === 'c') o = { a: 'cc' };
     if (o) { e.preventDefault(); cmd(o); wake(); }
   });
-  window.addEventListener('click', () => window.focus());
+  // a clicked button keeps no focus: Space then means play/pause only (it used to also press the focused button, so a pause played again)
+  window.addEventListener('click', (e) => { const b = (e.target as HTMLElement | null)?.closest?.('button'); if (b) b.blur(); window.focus(); });
 }
 
 // On a computer (youtube.com): a way back to TurboViewer in the bar above the video (YouTube's own top bar is under this page)

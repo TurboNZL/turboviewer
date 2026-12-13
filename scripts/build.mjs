@@ -55,6 +55,7 @@ for (const [target, out] of [['chrome', 'dist/extension'], ['firefox', 'dist/fir
   await build({ ...common, entryPoints: { background: 'src/extension/background.ts', stats: 'src/extension/stats.ts' }, outdir: out, format: 'iife' });
   await build({ ...common, entryPoints: { content: 'src/extension/content.ts' }, outdir: out, format: 'iife' });
   await build({ ...common, entryPoints: { takeover: 'src/extension/takeover.ts' }, outdir: out, format: 'iife' });
+  await build({ ...common, entryPoints: { 'main-desk': 'src/extension/main-desk.ts' }, outdir: out, format: 'iife' }); // youtube.com's own world (manifest: world MAIN)
   // the own player and Shorts screens, laid over youtube.com's player in an iframe (desktop-own.ts)
   await build({ ...common, entryPoints: { 'watch-ui': 'src/extension/watch-ui.ts', 'shorts-ui': 'src/extension/shorts-ui.ts' }, outdir: out, format: 'iife' });
   for (const n of ['watch-ui', 'shorts-ui']) {

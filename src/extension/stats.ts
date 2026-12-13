@@ -56,7 +56,7 @@ const urlTab = new URLSearchParams(location.search).get('tab');
 const state = {
   feed: null as null | { cards: FeedCard[]; more: boolean; at: number },
   feedState: '' as '' | 'loading' | 'empty' | 'failed' | 'permission', feedMsg: '',
-  tab: (TABS.some(([id]) => id === urlTab) || urlTab === 'home' || urlTab === 'you' ? urlTab : 'overview') as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], update: null as UpdateState | null, autoUpdate: true, helper: undefined as HelperInfo | null | undefined, safety: undefined as SafetyCopy | null | undefined, safetyOn: true, persisted: undefined as boolean | undefined, copied: false, updateProblem: '', folder: '', updateMsg: '', updateBusy: false, thumbs: true, channelPics: true, appFlags: { ownHome: true, ownShorts: true, webDock: true, ytFallback: false } as Record<string, boolean>, frameProbe: null as { at: number; version: string; probe: Record<string, unknown>[] } | null, previewProbe: null as PreviewProbe | null, diag: DEFAULT_DIAG as DiagSettings, diagShow: false, diagMsg: '', look: normalizeLook(null) as Look, sync: { address: '', code: '', busy: false, msg: '', addrIn: '', codeIn: '', phones: [] as Phone[], finding: false, searched: false, qr: null as null | { link: string; stop: () => void }, pending: null as null | { body: string; code: string; device: string; count: number }, auto: false }, device: 'This browser', account: '', importAccount: '',
+  tab: (TABS.some(([id]) => id === urlTab) || urlTab === 'home' || urlTab === 'you' ? urlTab : 'overview') as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], update: null as UpdateState | null, autoUpdate: true, helper: undefined as HelperInfo | null | undefined, safety: undefined as SafetyCopy | null | undefined, safetyOn: true, persisted: undefined as boolean | undefined, copied: false, updateProblem: '', folder: '', updateMsg: '', updateBusy: false, thumbs: true, channelPics: true, appFlags: { ownHome: true, ownShorts: true, webDock: true, ytFallback: false } as Record<string, boolean>, frameProbe: null as { at: number; version: string; probe: Record<string, unknown>[] } | null, previewProbe: null as PreviewProbe | null, deskEvents: [] as Record<string, unknown>[], diag: DEFAULT_DIAG as DiagSettings, diagShow: false, diagMsg: '', look: normalizeLook(null) as Look, sync: { address: '', code: '', busy: false, msg: '', addrIn: '', codeIn: '', phones: [] as Phone[], finding: false, searched: false, qr: null as null | { link: string; stop: () => void }, pending: null as null | { body: string; code: string; device: string; count: number }, auto: false }, device: 'This browser', account: '', importAccount: '',
   top: { kind: 'channels' as 'channels' | 'videos', by: 'plays' as 'plays' | 'ms' }, metric: 'auto' as 'auto' | 'plays' | 'ms', historyLimit: 100, notice: null as { kind: 'ok' | 'bad'; text: string } | null,
 };
 
@@ -199,6 +199,7 @@ async function load(): Promise<void> {
   state.thumbs = await getMeta('thumbs', true); // on by default since round 10 (owner)
   state.channelPics = await getMeta('channelPics', true);
   for (const k of Object.keys(state.appFlags)) state.appFlags[k] = await getMeta(k, k !== 'ytFallback'); // YouTube's page as a fallback is off unless chosen (owner)
+  state.deskEvents = await getMeta<Record<string, unknown>[]>('deskEvents', []);
   state.frameProbe = await getMeta<{ at: number; version: string; probe: Record<string, unknown>[] } | null>('frameProbe', null);
   state.previewProbe = await getMeta<PreviewProbe | null>('previewProbe', null);
   { const d = await getMeta('device', ''); state.device = d && d !== 'This browser' ? d : defaultDevice(); }
@@ -490,13 +491,21 @@ function feedStateHtml(): string {
 }
 /** A screen from the app shell (extension): its last in-page tab, Home's list, or YouTube's Shorts in a new tab. */
 function goScreen(s: Screen): void {
-  if (s === 'shorts') { openYoutube('/shorts'); return; } // inside youtube.com: TurboViewer's Shorts screen in this tab (a new tab only when this page is on its own)
+  if (s === 'shorts') {
+    // a Short from Home's list, so YouTube can move there in the background (a bare /shorts address loads a whole new page); youtube.com's page
+    // returns to the Short last shown instead when there was one (takeover.ts)
+    const sh = state.feed?.cards.find((c) => c.kind === 'short' && /^[\w-]{6,20}$/.test(c.id));
+    openYoutube(framed && sh ? '/shorts/' + sh.id : '/shorts'); return;
+  } // inside youtube.com: TurboViewer's Shorts screen in this tab (a new tab only when this page is on its own)
   const t: Tab = s === 'home' ? 'home' : s === 'you' ? 'you' : lastTab[s] ?? (s === 'settings' ? 'app' : 'overview');
   if (t === state.tab && t === 'home') { state.feed = null; void fetchHomeExt(); jumpTop(true); return; } // Home again: fresh suggestions
   state.tab = t; state.notice = null;
   if (t === 'home') void loadFeed();
   render(); jumpTop(); $('view').focus({ preventScroll: true });
+  popIn();
 }
+/** Every screen comes in the way the Shorts controls do (owner); on a computer too (round 19). */
+function popIn(): void { const vw = document.getElementById('view'); if (vw) { vw.classList.remove('tv-enter'); void vw.offsetWidth; vw.classList.add('tv-enter'); } }
 
 const dayKeyOf = (ts: number) => { const d = new Date(ts); return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`; };
 
@@ -650,6 +659,7 @@ function diagInput() {
   const w = state.all, l = state.look;
   // the layout of the page inside youtube.com, measured there last time it opened (see the framed probe at start)
   if (state.previewProbe) facts = { ...facts, events: [...(facts.events ?? []), { e: 'preview', tries: state.previewProbe.tries, ready: state.previewProbe.ready, playing: state.previewProbe.playing, errors: Object.entries(state.previewProbe.errors).map(([k, v]) => `${k}:${v}`).join(' ').slice(0, 80), ageMin: Math.round((Date.now() - state.previewProbe.at) / 60_000) }] };
+  if (state.deskEvents.length) facts = { ...facts, events: [...(facts.events ?? []), ...state.deskEvents.map(({ at, ...e }) => ({ ...e, ageMin: Math.round((Date.now() - Number(at || 0)) / 60_000) }) as unknown as Record<string, string | number | boolean>)] };
   if (state.frameProbe?.probe) facts = { ...facts, events: [...(facts.events ?? []), { e: 'frame-probe-age-min', min: Math.round((Date.now() - state.frameProbe.at) / 60_000), version: state.frameProbe.version }, ...state.frameProbe.probe] };
   return {
     facts, watches: w.length, exact: w.filter((x) => x.exact).length,
@@ -1389,11 +1399,12 @@ function wire(): void {
     if (t === 'home') void loadFeed().then(render);
     state.notice = null; render(); jumpTop();
     // every screen pops in like the Shorts controls do (owner)
-    const vw = document.getElementById('view'); if (vw) { vw.classList.remove('tv-enter'); void vw.offsetWidth; vw.classList.add('tv-enter'); }
+    popIn();
   };
   // inside youtube.com: YouTube's own Back or logo came to one of our addresses (takeover.ts says which tab)
   if (framed) window.addEventListener('message', (e) => {
     if (e.source !== window.parent) return;
+    if ((e.data as { tvShown?: unknown } | null)?.tvShown === 1) { popIn(); return; }
     const t = (e.data as { tvTab?: unknown } | null)?.tvTab;
     if (typeof t === 'string' && /^[a-z]{2,12}$/.test(t) && t !== state.tab) (window as unknown as { __tvTab: (t: string) => void }).__tvTab(t);
   });
