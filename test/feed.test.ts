@@ -126,3 +126,12 @@ describe('initialDataFromHtml', () => {
     expect(initialDataFromHtml('<script>var ytInitialData = {broken</script>')).toBeNull();
   });
 });
+
+describe('viewsIn', () => {
+  it('reads the count from an accessible description when the rows have none', async () => {
+    const { viewsIn } = await import('../src/core/feed.ts');
+    expect(viewsIn({ a: { b: 'Song by Someone 1.2 million views 1 day ago 11 minutes, 4 seconds' } })).toBe('1.2M views');
+    expect(viewsIn({ t: '3,401 watching' })).toBe('3,401 watching');
+    expect(viewsIn({ t: 'nothing here' })).toBe('');
+  });
+});

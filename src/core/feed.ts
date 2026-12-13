@@ -117,7 +117,17 @@ function fromVideoRenderer(r: O, from: string): FeedCard | null {
 
 /** A view count written anywhere in the card ("1.2M views", "3,401 watching"), for cards whose rows do not hold it where expected. */
 export function viewsIn(r: unknown): string {
-  return strings(r, [], 10).find((s) => s.length < 40 && /^[\d.,\s]+[KMBkmb]?\s*(views?|watching)\b/i.test(s.trim()))?.trim() ?? '';
+  const all = strings(r, [], 10);
+  const short = all.find((s) => s.length < 40 && /^[\d.,\s]+[KMBkmb]?\s*(views?|watching)\b/i.test(s.trim()))?.trim();
+  if (short) return short;
+  // the accessible description ("Title by Channel 1.2 million views 1 day ago 11 minutes") carries the count when the visible rows do not (desktop cards)
+  const unit: Record<string, string> = { thousand: 'K', million: 'M', billion: 'B', k: 'K', m: 'M', b: 'B' };
+  for (const s of all) {
+    if (s.length < 40 || s.length > 600) continue;
+    const m = /(?:^|\s)(\d[\d,.]*)\s*(thousand|million|billion|[KMBkmb])?\s*(views?|watching)\b/i.exec(s);
+    if (m) return `${m[1]}${m[2] ? (unit[m[2].toLowerCase()] ?? '') : ''} ${m[3]!.toLowerCase()}`.trim();
+  }
+  return '';
 }
 
 /** lockupViewModel (the 2025+ card on both sites): videos and playlists. */
