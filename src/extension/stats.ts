@@ -37,6 +37,7 @@ const feedback = createFeedback({
   page: () => state.tab,
   context: () => ({ tab: state.tab, width: String(innerWidth), app: nativeApp() ? 'android' : 'extension', appearance: JSON.stringify(themes.appearance?.() ?? {}).slice(0, 300), ...(lastJump ? { jump: lastJump } : {}) }),
   storageKey: 'turboviewer.feedbackDraft',
+  onClose: () => { state.diag.toolbar = false; void setMeta('diag', state.diag); feedback.refresh(); render(); },
 });
 /** Shown inside youtube.com (takeover.ts): YouTube's pages then open in the same tab, as on YouTube. */
 const framed = (() => { try { return window.top !== window; } catch { return true; } })();
@@ -843,6 +844,16 @@ function armScrollGuard(): void {
     if (was !== undefined && was > 40 && el.scrollTop < 8) { lastJump = `${tagOf(el)} ${Math.round(was)}->${Math.round(el.scrollTop)} @${Math.round(now)} after click ${lastClick}; last call: ${lastCall || 'none (layout, not a script)'}`.slice(0, 500); console.info('[TurboViewer] jump to top undone:', lastJump); el.scrollTop = was; }
   }, true);
 }
+/** The address follows the tab, so a refresh comes back to it (owner: Home did not update the URL). Inside youtube.com the takeover page changes youtube's own address. */
+let lastUrlTab = '';
+function syncUrl(tab: string): void {
+  if (tab === lastUrlTab || nativeApp()) return;
+  lastUrlTab = tab;
+  try {
+    if (framed) window.parent.postMessage({ tvNav: tab }, '*');
+    else { const u = new URL(location.href); u.searchParams.set("tab", tab); window.history.replaceState(null, '', u); }
+  } catch { /* no address to change */ }
+}
 let pendingRender = false;
 /** A background refresh must not rebuild the page under someone typing: the box lost focus (diagnostics token, search, notes) and the page jumped (owner, desktop).
  *  The refresh is kept for when the field is left. */
@@ -865,6 +876,7 @@ function render(): void {
   tabsEl.scrollLeft = tabsX;
   tabsEl.hidden = !subs.length;
   document.body.dataset.tab = state.tab; // Home and You show no app header (stats.css)
+  syncUrl(state.tab);
   document.body.dataset.shell = screen;
   drawNav(screen);
   const hasData = state.all.length > 0, special = state.tab === 'data' || state.tab === 'app' || state.tab === 'you' || state.tab === 'home';

@@ -50,6 +50,11 @@ function take(tab: string): void {
   };
   window.addEventListener('message', (e) => {
     if (e.source !== frame.contentWindow) return;
+    const nav = (e.data as { tvNav?: unknown } | null)?.tvNav;
+    if (typeof nav === 'string' && /^[a-z]{2,12}$/.test(nav)) { // the page inside moved to another tab: the address follows, so a refresh opens the same tab
+      try { history.replaceState(null, '', nav === 'home' ? '/' : nav === 'you' ? '/feed/you' : `/feed/you?tvtab=${nav}`); } catch { /* keep the address */ }
+      return;
+    }
     const pr = (e.data as { tvProbe?: unknown } | null)?.tvProbe;
     if (Array.isArray(pr)) { frameProbe = pr.filter((x) => x && typeof x === 'object').slice(0, 24) as Record<string, unknown>[]; return; }
     const m = (e.data as { tv?: unknown } | null)?.tv; if (typeof m !== 'string') return;

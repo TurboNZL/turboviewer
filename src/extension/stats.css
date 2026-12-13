@@ -161,3 +161,6 @@ body[data-tab='you'] #view { padding-top: 12px; }
 
 /* the extension's header holds only the in-page tabs: no sticky glass bar (on Liquid Glass in a dark theme it was a broken black strip over the content, owner) */
 body.tv-ext header.top.bt-top { position: static; background: transparent !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; box-shadow: none !important; border: 0 !important; }
+
+/* Home uses the width it is given (zoomed out, a 1100 px column left wide empty gutters): more cards per row instead */
+body[data-tab='home'] main { max-width: 1800px; }
