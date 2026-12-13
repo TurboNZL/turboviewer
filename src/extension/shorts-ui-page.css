@@ -57,3 +57,6 @@ button { font: inherit; color: inherit; }
 /* a new Short: its title and buttons slide in (there was no motion when swiping between Shorts) */
 .tv-stage.tv-swap .tv-info, .tv-stage.tv-swap .tv-actions { animation: tv-in .28s ease-out; }
 @keyframes tv-in { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
+
+/* On a computer the frame is only the size of the Short (desktop-own.ts), so this page is laid out like a phone screen */
+html.tw-desk, html.tw-desk body { background: transparent !important; }

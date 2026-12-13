@@ -5,6 +5,8 @@
  * page shrinks to play/pause and close, and a tap brings the video back.
  */
 import { start } from 'turbothemes';
+import { installDeskBridge, isDesk } from './desk-bridge.ts';
+installDeskBridge('TVWatch');
 
 interface Native { cmd?: (json: string) => void; ready?: () => void; appearance?: () => string; share?: (id: string) => void }
 const native = () => (globalThis as unknown as { TVWatch?: Native }).TVWatch;
@@ -56,11 +58,11 @@ function setMode(m: 'full' | 'mini'): void {
 }
 const w = window as unknown as { __tvWatchLoading?: (id: string) => void; __tvWatchState?: (j: string) => void; __tvWatchMode?: (m: string) => void; __tvTheme?: () => void };
 w.__tvWatchState = (json) => {
-  let n: WatchState & { top?: number; h?: number };
-  try { n = JSON.parse(json) as WatchState & { top?: number; h?: number }; } catch { return; }
+  let n: WatchState & { top?: number; h?: number; left?: number; w?: number };
+  try { n = JSON.parse(json) as WatchState & { top?: number; h?: number; left?: number; w?: number }; } catch { return; }
   if (loadingFor && n.id === loadingFor) endLoading();
   stage.classList.toggle('tw-nostate', !n.on); // no video yet (or a moment without one): cover YouTube's page instead of letting it show
-  st = n; place(n.top, n.h); render();
+  st = n; place(n.top, n.h, n.left, n.w); render();
 };
 // A video is being opened (from Home, or an up-next card): cover YouTube's own page, which shows through until the video's data arrives (owner: "youtube's page shines through").
 let loadingFor = '', loadTimer = 0;
@@ -71,9 +73,14 @@ function startLoading(id: string): void {
 }
 w.__tvWatchLoading = (id) => startLoading(id);
 /** The video region sits exactly where YouTube's page has the video (its position and height in CSS px; the strip under the top bar), our page below it. */
-function place(_top?: number, h?: number): void {
-  const t = 0, hh = h && h > 40 ? Math.round(h) : Math.round(innerWidth * 9 / 16);
-  const root = document.documentElement.style;
+function place(top?: number, h?: number, left?: number, wd?: number): void {
+  const desk = isDesk(); // on a computer the page's own player is wherever YouTube put it: this page's column follows that box
+  const t = desk && top !== undefined ? Math.max(0, Math.round(top)) : 0, hh = h && h > 40 ? Math.round(h) : Math.round((desk && wd ? wd : innerWidth) * 9 / 16);
+  const root = stage.style; // on the stage itself: the stage's own --vt/--vh defaults would hide values set on the root (the app's player height never applied before this)
+  if (desk && wd && wd > 100) {
+    if (root.getPropertyValue('--vl') !== Math.round(left ?? 0) + 'px') root.setProperty('--vl', Math.round(left ?? 0) + 'px');
+    if (root.getPropertyValue('--vw') !== Math.round(wd) + 'px') root.setProperty('--vw', Math.round(wd) + 'px');
+  }
   if (root.getPropertyValue('--vt') !== t + 'px') root.setProperty('--vt', t + 'px');
   if (root.getPropertyValue('--vh') !== hh + 'px') root.setProperty('--vh', hh + 'px');
 }
@@ -234,3 +241,14 @@ w.__tvTheme = () => { const a = stored(); if (a && JSON.stringify(a) !== applied
 w.__tvTheme();
 render(); wake();
 requestAnimationFrame(() => native()?.ready?.());
+// on a computer the keys YouTube people expect (the page around us only sees them when this frame is not the one focused)
+if (isDesk()) {
+  window.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement | null)?.closest?.('input[type=text], textarea')) return;
+    const k = e.key; let o: Record<string, unknown> | null = null;
+    if (k === ' ' || k === 'k') o = { a: 'toggle' }; else if (k === 'ArrowLeft') o = { a: 'by', d: -5 }; else if (k === 'ArrowRight') o = { a: 'by', d: 5 };
+    else if (k === 'j') o = { a: 'by', d: -10 }; else if (k === 'l') o = { a: 'by', d: 10 }; else if (k === 'm') o = { a: 'mute' }; else if (k === 'f') o = { a: 'full' }; else if (k === 'c') o = { a: 'cc' };
+    if (o) { e.preventDefault(); cmd(o); wake(); }
+  });
+  window.addEventListener('click', () => window.focus());
+}

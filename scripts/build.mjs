@@ -55,6 +55,12 @@ for (const [target, out] of [['chrome', 'dist/extension'], ['firefox', 'dist/fir
   await build({ ...common, entryPoints: { background: 'src/extension/background.ts', stats: 'src/extension/stats.ts' }, outdir: out, format: 'iife' });
   await build({ ...common, entryPoints: { content: 'src/extension/content.ts' }, outdir: out, format: 'iife' });
   await build({ ...common, entryPoints: { takeover: 'src/extension/takeover.ts' }, outdir: out, format: 'iife' });
+  // the own player and Shorts screens, laid over youtube.com's player in an iframe (desktop-own.ts)
+  await build({ ...common, entryPoints: { 'watch-ui': 'src/extension/watch-ui.ts', 'shorts-ui': 'src/extension/shorts-ui.ts' }, outdir: out, format: 'iife' });
+  for (const n of ['watch-ui', 'shorts-ui']) {
+    cpSync(`src/extension/${n}.html`, `${out}/${n}.html`);
+    writeFileSync(`${out}/${n}.css`, `${readFileSync('node_modules/turbothemes/dist/base.css', 'utf8')}\n${readFileSync(`src/extension/${n}-page.css`, 'utf8')}`);
+  }
   cpSync('src/extension/stats.html', `${out}/stats.html`);
   // the engine's base.css and its motion classes (modules/motion) go in FRONT of ours so our layout wins ties and the themes' component rules stay weaker
   writeFileSync(`${out}/stats.css`, `${readFileSync('node_modules/turbothemes/dist/base.css', 'utf8')}\n${readFileSync('src/extension/motion.css', 'utf8')}\n${readFileSync('src/extension/stats.css', 'utf8')}`);

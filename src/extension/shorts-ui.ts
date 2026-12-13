@@ -6,6 +6,8 @@
  * (`__tvShortsComments`) from the YouTube side.
  */
 import { start } from 'turbothemes';
+import { installDeskBridge, isDesk } from './desk-bridge.ts';
+installDeskBridge('TVShorts');
 
 interface ShortsNative { cmd?: (json: string) => void; ready?: () => void; share?: (id: string) => void; appearance?: () => string }
 const native = () => (globalThis as unknown as { TVShorts?: ShortsNative }).TVShorts;
@@ -221,3 +223,13 @@ w.__tvTheme = () => { const a = stored(); if (a && JSON.stringify(a) !== applied
 w.__tvTheme();
 render();
 requestAnimationFrame(() => native()?.ready?.());
+// on a computer: the keys YouTube Shorts people expect
+if (isDesk()) {
+  window.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement | null)?.closest?.('input[type=text], textarea')) return;
+    const k = e.key; let o: Record<string, unknown> | null = null;
+    if (k === 'ArrowDown') o = { a: 'next' }; else if (k === 'ArrowUp') o = { a: 'prev' }; else if (k === ' ' || k === 'k') o = { a: 'toggle' }; else if (k === 'm') o = { a: 'mute' }; else if (k === 'l') o = { a: 'like' };
+    if (o) { e.preventDefault(); cmd(o); }
+  });
+  window.addEventListener('click', () => window.focus());
+}

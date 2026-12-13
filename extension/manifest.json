@@ -92,6 +92,12 @@
         "stats.html",
         "stats.js",
         "stats.css",
+        "watch-ui.html",
+        "watch-ui.js",
+        "watch-ui.css",
+        "shorts-ui.html",
+        "shorts-ui.js",
+        "shorts-ui.css",
         "icons/*"
       ],
       "matches": [

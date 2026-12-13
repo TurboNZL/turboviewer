@@ -1,6 +1,8 @@
 import { safeAvatar } from '../core/model.ts';
 import { activeVideo } from './active-video.ts';
 import { applyLook } from './page-look.ts';
+import { desktopOwn, watchDesktopOwn } from './desktop-own.ts';
+import { normalizeLook, type Look } from '../core/look.ts';
 import { PlayTracker, type VideoInfo } from '../core/tracker.ts';
 import type { Watch } from '../core/model.ts';
 
@@ -127,7 +129,10 @@ if (typeof document !== 'undefined' && (globalThis as unknown as { __TV_TEST__?:
   let account = '';
   const send = (w: Watch) => { pending.push(account ? { ...w, account } : w); void flush(); };
   // The app's look on YouTube (theme colours and captions, set in TurboViewer's settings); read again whenever this tab comes back.
-  const look = () => Promise.resolve(api.runtime.sendMessage({ type: 'look' })).then((l) => applyLook(l ?? null)).catch(() => undefined);
+  let lastLook: Look = normalizeLook(null);
+  // the own player and Shorts screens on a computer (desktop-own.ts) are decided first: applyLook then picks the page script that matches
+  const look = () => Promise.resolve(api.runtime.sendMessage({ type: 'look' })).then((l) => { lastLook = normalizeLook(l ?? null); desktopOwn(lastLook); applyLook(l ?? null); }).catch(() => undefined);
+  watchDesktopOwn(() => lastLook);
   void look();
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void look(); });
   addMastheadButton(document, () => { void Promise.resolve(api.runtime.sendMessage({ type: 'open-stats' })).catch(() => undefined); });

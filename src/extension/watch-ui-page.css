@@ -100,3 +100,10 @@ html.tw-mini-doc, html.tw-mini-doc body { background: transparent !important; }
 .tw-stats { gap: 8px; justify-content: stretch; } .tw-stat { flex: 1; padding: 10px 6px; }
 .tw-d-text { padding: 14px; margin-bottom: 24px; }
 .tw-sheet.card { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+
+/* On a computer (desktop-own.ts): this page covers youtube.com's window; the video hole and our column sit where YouTube put its player (--vl, --vw, --vt, --vh) and
+   everything else is the theme's background */
+html.tw-desk .tw-stage { --vl: 0px; --vw: 100vw; }
+html.tw-desk .tw-top { left: 0; right: 0; }
+html.tw-desk .tw-video { left: var(--vl); right: auto; width: var(--vw); box-shadow: 0 0 0 100vmax hsl(var(--bg)); }
+html.tw-desk .tw-scroll { left: var(--vl); right: auto; width: var(--vw); }
