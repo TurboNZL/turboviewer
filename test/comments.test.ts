@@ -25,7 +25,7 @@ describe('comments', () => {
     const p = parseComments(resp);
     expect(p.count).toBe('1,234 Comments');
     expect(p.next).toBe('MORE');
-    expect(p.items).toEqual([{ author: '@someone', text: 'Nice video', likes: '12', when: '2 days ago', avatar: 'https://yt3.ggpht.com/a=s88', replies: '' }]);
+    expect(p.items).toEqual([{ author: '@someone', text: 'Nice video', likes: '12', when: '2 days ago', avatar: 'https://yt3.ggpht.com/a=s88', replies: '', pinned: false, hearted: false, creator: false }]);
   });
 
   it('reads the newer entity shape through the thread keys', () => {
@@ -53,5 +53,32 @@ describe('comments', () => {
     expect(safePicture('javascript:alert(1)')).toBe('');
     expect(textOf({ runs: [{ text: 'a' }, { text: 'b' }] })).toBe('ab');
     expect(textOf(null)).toBe('');
+  });
+});
+
+describe('pinned comments, creator hearts and replies (round 23, made-up shapes)', () => {
+  it('reads them from the older renderer shape', () => {
+    const resp = { onResponseReceivedEndpoints: [{ reloadContinuationItemsCommand: { continuationItems: [
+      { commentThreadRenderer: {
+        comment: { commentRenderer: { authorText: { simpleText: '@maker' }, contentText: { runs: [{ text: 'Pinned hello' }] }, pinnedCommentBadge: {}, authorIsChannelOwner: true,
+          actionButtons: { commentActionButtonsRenderer: { creatorHeart: { creatorHeartRenderer: { isHearted: true } } } } } },
+        replies: { commentRepliesRenderer: { contents: [{ continuationItemRenderer: { continuationEndpoint: { continuationCommand: { token: 'REPLYTOKEN' } } } }] } },
+      } },
+      { commentThreadRenderer: { comment: { commentRenderer: { authorText: { simpleText: '@viewer' }, contentText: { simpleText: 'Plain' } } } } },
+      { continuationItemRenderer: { continuationEndpoint: { continuationCommand: { token: 'NEXTPAGE' } } } },
+    ] } }] };
+    const p = parseComments(resp);
+    expect(p.items[0]).toMatchObject({ author: '@maker', pinned: true, hearted: true, creator: true, rt: 'REPLYTOKEN' });
+    expect(p.items[1]).toMatchObject({ pinned: false, hearted: false, creator: false });
+    expect(p.items[1].rt).toBeUndefined();
+    expect(p.next).toBe('NEXTPAGE');
+  });
+  it('reads them from the entity shape', () => {
+    const resp = {
+      onResponseReceivedEndpoints: [{ reloadContinuationItemsCommand: { continuationItems: [{ commentThreadRenderer: { commentViewModel: { commentViewModel: { commentKey: 'k1', pinnedText: 'Pinned by @maker' } },
+        replies: { commentRepliesRenderer: { subThreads: [{ continuationItemRenderer: { continuationEndpoint: { continuationCommand: { token: 'RT1' } } } }] } } } }] } }],
+      frameworkUpdates: { entityBatchUpdate: { mutations: [{ entityKey: 'k1', payload: { commentEntityPayload: { properties: { content: { content: 'Hi' }, commentKey: 'k1' }, author: { displayName: '@maker', isCreator: true }, toolbar: { heartState: 'TOOLBAR_HEART_STATE_HEARTED', replyCount: '3' } } } }] } },
+    };
+    expect(parseComments(resp).items[0]).toMatchObject({ text: 'Hi', pinned: true, hearted: true, creator: true, rt: 'RT1', replies: '3' });
   });
 });

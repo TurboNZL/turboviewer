@@ -150,10 +150,12 @@ setInterval(render, 500); // the controls hide by themselves
 const I2 = {
   up: '<path d="M7 10v12"/><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z"/>',
   down: '<path d="M17 14V2"/><path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z"/>',
+  pin: '<path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>',
+  heart: '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>',
   chat: '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>', share: '<path d="m15 14 5-5-5-5"/><path d="M4 20v-7a4 4 0 0 1 4-4h12"/>',
 };
 export interface Info { id: string; title: string; channel: string; channelId: string; avatar: string; views: string; likes: string; date: string; desc: string; liked: boolean; disliked: boolean; canLike: boolean }
-export interface CommentsMsg { id: string; items: { author: string; text: string; likes: string; when: string; avatar: string; replies: string }[]; next: string; count: string; more: boolean; state: 'ok' | 'failed' | 'off' }
+export interface CommentsMsg { id: string; items: { author: string; text: string; likes: string; when: string; avatar: string; replies: string; pinned?: boolean; hearted?: boolean; creator?: boolean; rt?: string }[]; next: string; count: string; more: boolean; state: 'ok' | 'failed' | 'off'; rk?: string }
 const esc = (x: string) => x.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 const compact = (n: string): string => {
   if (!/^\d+$/.test(n)) return n;
@@ -238,18 +240,42 @@ let headY = -1;
 $('sheetHead').addEventListener('pointerdown', (e) => { headY = e.clientY; });
 $('sheetHead').addEventListener('pointerup', (e) => { if (headY >= 0 && e.clientY - headY > 60) closeSheet(); headY = -1; });
 list.addEventListener('click', (e) => { if ((e.target as HTMLElement).closest('#retry')) { shownFor = ''; openSheet(); } });
-export function commentHtml(c: CommentsMsg['items'][number]): string {
+// (round 23) replies open under their comment; each reply list keeps its own "more replies" token
+const replyTok = new Map<string, string>(); let rkSeq = 0;
+export function commentHtml(c: CommentsMsg['items'][number], reply = false): string {
   const pic = safePicture(c.avatar);
-  return `<article class="tw-c">${pic ? `<img src="${esc(pic)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<span class="tw-c-ph"></span>'}<div class="tw-c-body"><div class="tw-c-meta"><b>${esc(c.author)}</b>${esc(c.when)}</div><div class="tw-c-text">${esc(c.text)}</div><div class="tw-c-foot">${c.likes ? `<span>${svg(I2.up, 14)}${esc(c.likes)}</span>` : ''}${c.replies ? `<span>${esc(c.replies)} replies</span>` : ''}</div></div></article>`;
+  const rk = !reply && c.rt ? 'r' + (++rkSeq) : '';
+  if (rk) replyTok.set(rk, c.rt!);
+  const pin = c.pinned ? `<div class="tw-c-pin">${svg(I2.pin, 12)}Pinned</div>` : '';
+  const who = `<b${c.creator ? ' class="tw-c-creator"' : ''}>${esc(c.author)}</b>`;
+  const heart = c.hearted ? `<span class="tw-c-heart" title="Hearted by the creator">${svg(I2.heart, 13)}</span>` : '';
+  const more = rk ? `<button class="tw-c-rep" type="button" data-rk="${rk}">${esc(c.replies || 'Replies')}${!c.replies || /repl/i.test(c.replies) ? '' : ' replies'}</button>` : c.replies ? `<span>${esc(c.replies)} replies</span>` : '';
+  return `<article class="tw-c${reply ? ' tw-c-reply' : ''}">${pic ? `<img src="${esc(pic)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<span class="tw-c-ph"></span>'}<div class="tw-c-body">${pin}<div class="tw-c-meta">${who}${esc(c.when)}</div><div class="tw-c-text">${esc(c.text)}</div><div class="tw-c-foot">${c.likes ? `<span>${svg(I2.up, 14)}${esc(c.likes)}</span>` : ''}${heart}${more}</div>${rk ? `<div class="tw-c-replies" data-rk="${rk}" hidden></div>` : ''}</div></article>`;
 }
+list.addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLElement>('.tw-c-rep, .tw-c-rmore'); if (!b) return;
+  const rk = b.dataset.rk || '', box = list.querySelector<HTMLElement>(`.tw-c-replies[data-rk="${rk}"]`), tok = replyTok.get(rk); if (!box || !tok) return;
+  if (b.classList.contains('tw-c-rep') && box.childElementCount && !box.querySelector('.tw-skel')) { box.hidden = !box.hidden; return; } // loaded already: show or hide
+  box.hidden = false; if (b.classList.contains('tw-c-rmore')) b.remove();
+  box.insertAdjacentHTML('beforeend', '<div class="tw-skel"></div>');
+  cmd({ a: 'comments', token: tok, rk });
+});
 w2().__tvWatchComments = (json) => {
   let m: CommentsMsg; try { m = JSON.parse(json) as CommentsMsg; } catch { return; }
   if (m.id !== shownFor) return;
+  if (m.rk) { // a comment's replies
+    const box = list.querySelector<HTMLElement>(`.tw-c-replies[data-rk="${m.rk}"]`); if (!box) return;
+    box.querySelectorAll('.tw-skel').forEach((x) => x.remove());
+    if (m.state === 'failed') { box.insertAdjacentHTML('beforeend', '<div class="tw-note">Couldn\'t load the replies.</div>'); return; }
+    box.insertAdjacentHTML('beforeend', m.items.map((c) => commentHtml(c, true)).join(''));
+    if (m.next) { replyTok.set(m.rk, m.next); box.insertAdjacentHTML('beforeend', `<button class="tw-c-rmore" type="button" data-rk="${m.rk}">More replies</button>`); }
+    return;
+  }
   loading = false; list.querySelectorAll('.tw-skel').forEach((x) => x.remove());
   if (m.count) $('sheetTitle').textContent = 'Comments  ' + m.count.replace(/\s*comments?$/i, '');
   if (m.state === 'failed' && !m.more) { list.innerHTML = '<div class="tw-note">Couldn\'t load the comments.<br><button id="retry" class="btn btn-accent" type="button">Try again</button></div>'; return; }
   if (m.state === 'off' || (!m.items.length && !m.more)) { list.innerHTML = '<div class="tw-note">No comments here.</div>'; return; }
-  list.insertAdjacentHTML('beforeend', m.items.map(commentHtml).join(''));
+  list.insertAdjacentHTML('beforeend', m.items.map((c) => commentHtml(c)).join(''));
   nextTok = m.next; list.querySelector('.tw-sentinel')?.remove();
   if (nextTok) { list.insertAdjacentHTML('beforeend', '<div class="tw-sentinel" style="height:1px"></div>'); const sn = list.querySelector('.tw-sentinel'); if (sn && io) io.observe(sn); }
 };
@@ -275,7 +301,7 @@ if (isDesk()) {
     if (e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement | null)?.closest?.('input[type=text], textarea')) return;
     const k = e.key; let o: Record<string, unknown> | null = null;
     if (k === ' ' || k === 'k') o = { a: 'toggle' }; else if (k === 'ArrowLeft') o = { a: 'by', d: -5 }; else if (k === 'ArrowRight') o = { a: 'by', d: 5 };
-    else if (k === 'j') o = { a: 'by', d: -10 }; else if (k === 'l') o = { a: 'by', d: 10 }; else if (k === 'm') o = { a: 'mute' }; else if (k === 'f') o = { a: 'full' }; else if (k === 'c') o = { a: 'cc' }; else if (k === 'i' && mode === 'full') o = { a: 'mini' };
+    else if (k === 'j') o = { a: 'by', d: -10 }; else if (k === 'l') o = { a: 'by', d: 10 }; else if (k === 'm') o = { a: 'mute' }; else if (k === 'f') o = { a: 'full' }; else if (k === 'c') o = { a: 'cc' }; else if (k === 'i' && mode !== 'fs') o = { a: mode === 'mini' ? 'expand' : 'mini' };
     if (o) { e.preventDefault(); cmd(o); wake(); }
   });
   // a clicked button keeps no focus: Space then means play/pause only (it used to also press the focused button, so a pause played again)

@@ -87,8 +87,9 @@ function start(): void {
     }
   };
 
+  let miniOn = false;
   const setMode = (m: typeof mode): void => {
-    if (m === mode) return;
+    if (m === mode || (miniOn && m !== 'app')) return; // (round 23) the corner player keeps TurboViewer's page up until it is expanded or closed
     const was = mode; mode = m;
     root.classList.toggle('tv-cover', m !== 'off');
     root.classList.toggle('tv-app', m === 'app');
@@ -105,7 +106,6 @@ function start(): void {
   };
 
   // (round 23) the corner player on a computer (desktop-own.ts): the video page stays underneath, TurboViewer's Home comes over it
-  let miniOn = false;
   w.__tvMiniApp = (on: boolean, keep?: boolean): void => {
     miniOn = on;
     if (on) { const f = ensureFrame('home'); if (frameTab !== 'home' && stage !== 'not started') { frameTab = 'home'; f.contentWindow?.postMessage({ tvTab: 'home' }, '*'); } setMode('app'); }
@@ -132,6 +132,7 @@ function start(): void {
     if (!frame || e.source !== frame.contentWindow) return;
     const m = e.data as { tv?: unknown; tvNav?: unknown; tvGo?: unknown; tvProbe?: unknown } | null;
     if (!m || typeof m !== 'object') return;
+    if ((m as { tvKey?: unknown }).tvKey === 'i' && miniOn) { w.__tvDeskMiniExpand?.(); return; }
     if (typeof m.tvNav === 'string' && /^[a-z]{2,12}$/.test(m.tvNav)) { // the page inside moved to another tab: the address follows, so a refresh opens the same tab
       frameTab = m.tvNav;
       if (mode === 'app' && !miniOn) { try { history.replaceState(history.state, '', m.tvNav === 'home' ? '/' : m.tvNav === 'you' ? '/feed/you' : `/feed/you?tvtab=${m.tvNav}`); lastPath = location.pathname; } catch { /* keep the address */ } }

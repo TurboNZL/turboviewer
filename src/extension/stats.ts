@@ -792,13 +792,13 @@ function history(now: number): string {
  */
 function picsCard(): string {
   const f = picsFix, pct = f.total ? Math.round((f.done / f.total) * 100) : 0;
-  return `<h2>Channel pictures for imported history</h2><div class="card"><p class="muted">Google's file names each channel but has no picture. TurboViewer can read each channel's public picture from its YouTube page (one anonymous request per channel, no developer key), then shows it on every watch of that channel. It remembers the answers. Pictures only display while “Show channel pictures” is on.</p>
+  return `<h2>YouTube: channel pictures for imported history</h2><div class="card"><p class="muted">Google's file names each channel but has no picture. TurboViewer can read each channel's public picture from its YouTube page (one anonymous request per channel, no developer key), then shows it on every watch of that channel. It remembers the answers. Pictures only display while “Show channel pictures” is on.</p>
     <p class="form">${f.running ? `<button class="btn" id="picsStop">Stop</button><span class="muted">${f.done} of ${f.total} (${pct}%) · ${f.found} found</span>` : `<button class="btn btn-accent" id="findPics">Find pictures</button>${f.msg ? `<span class="muted">${esc(f.msg)}</span>` : ''}`}</p></div>`;
 }
 
 function shortsCard(): string {
   const f = shortsFix, pct = f.total ? Math.round((f.done / f.total) * 100) : 0;
-  return `<h2>Shorts in imported files</h2><div class="card"><p class="muted">Google's file lists a Short as an ordinary video, so imported Shorts count as videos. TurboViewer can ask YouTube which of the imported ids are Shorts (one anonymous request per distinct video, a few at a time) and mark them. It remembers the answers, so a second import of the same file is marked at once. This can take a while for a long history; stopping and carrying on later is fine.</p>
+  return `<h2>YouTube: Shorts in imported files</h2><div class="card"><p class="muted">Google's file lists a Short as an ordinary video, so imported Shorts count as videos. TurboViewer can ask YouTube which of the imported ids are Shorts (one anonymous request per distinct video, a few at a time) and mark them. It remembers the answers, so a second import of the same file is marked at once. This can take a while for a long history; stopping and carrying on later is fine.</p>
     <p class="form">${f.running ? `<button class="btn" id="shortsStop">Stop</button><span class="muted">${f.done} of ${f.total} (${pct}%) · ${f.found} Shorts found</span>` : `<button class="btn btn-accent" id="findShorts">Find Shorts</button>${f.msg ? `<span class="muted">${esc(f.msg)}</span>` : ''}`}</p></div>`;
 }
 
@@ -1126,7 +1126,7 @@ function data(): string {
   const first = state.all[0]?.ts, last = state.all[state.all.length - 1]?.ts;
   return `${state.notice ? `<div class="notice ${state.notice.kind}" role="status">${esc(state.notice.text)}</div>` : ''}
   <h2>Your data</h2><div class="card"><p><b>${state.all.length}</b> watches stored on this device: ${exact} measured by the extension, ${est} imported.${first ? ` From ${new Date(first).toDateString()} to ${new Date(last!).toDateString()}.` : ''}</p></div>
-  <h2>Import Google Takeout</h2><div class="card"><p class="muted">In <a href="https://takeout.google.com" target="_blank" rel="noreferrer noopener"><u>takeout.google.com</u></a> choose only YouTube → History, with History in <b>JSON</b> format, then pick <code>watch-history.json</code> here (you can pick several). It is read on this device and never uploaded.</p>
+  <h2>Import YouTube history (Google Takeout)</h2><div class="card"><p class="muted">In <a href="https://takeout.google.com" target="_blank" rel="noreferrer noopener"><u>takeout.google.com</u></a> choose only YouTube → History, with History in <b>JSON</b> format, then pick <code>watch-history.json</code> here (you can pick several). It is read on this device and never uploaded.</p>
   <div class="form"><label class="btn btn-accent file-btn">Choose watch-history.json<input type="file" id="takeout" accept=".json,application/json" multiple hidden></label></div></div>
   ${sourcesCard()}
   ${shortsCard()}
@@ -1703,6 +1703,12 @@ function wire(): void {
     if ((e.data as { tvShown?: unknown } | null)?.tvShown === 1) { popIn(); return; }
     const t = (e.data as { tvTab?: unknown } | null)?.tvTab;
     if (typeof t === 'string' && /^[a-z]{2,12}$/.test(t) && t !== state.tab) (window as unknown as { __tvTab: (t: string) => void }).__tvTab(t);
+  });
+  // (round 23) i on TurboViewer's page while the corner player is up brings the video back (takeover.ts decides; it ignores this otherwise)
+  if (framed) window.addEventListener('keydown', (e) => {
+    const t = e.target as HTMLElement | null;
+    if (e.key !== 'i' || e.ctrlKey || e.metaKey || e.altKey || (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))) return;
+    window.parent.postMessage({ tvKey: 'i' }, '*');
   });
   // the app has a new or longer feed list for our Home
   (window as unknown as { __tvFeedReload?: () => void }).__tvFeedReload = () => { if (state.tab !== 'home') return; state.feed = null; render(); jumpTop(true); appNative()?.feedReload?.(); };

@@ -146,7 +146,9 @@ const LAYOUT_CSS = 'html.tv-desk-watch,html.tv-desk-watch body,html.tv-desk-shor
   + 'html.tv-desk-watch #movie_player:not(:fullscreen){position:fixed!important;left:var(--tvp-l,0)!important;top:var(--tvp-t,56px)!important;'
   + 'width:var(--tvp-w,100vw)!important;height:var(--tvp-h,56.25vw)!important;max-width:none!important;max-height:none!important;margin:0!important;transform:none!important;z-index:2147482990!important}'
   // the corner player sits above TurboViewer's own page (takeover.ts' frame is at 2147483600)
-  + 'html.tv-desk-mini #movie_player:not(:fullscreen){z-index:2147483640!important;border-radius:12px;overflow:hidden}';
+  + 'html.tv-desk-mini #movie_player:not(:fullscreen){z-index:2147483640!important;border-radius:12px;overflow:hidden}'
+  // YouTube's own mini player (its i key) is never used: ours is the corner player (round 23, owner: it showed behind and clipped into the Shorts screen)
+  + 'ytd-miniplayer,.ytp-miniplayer-ui{display:none!important}';
 function ensureLayoutCss(): void {
   if (document.getElementById('tv-desk-layout')) return;
   const st = document.createElement('style'); st.id = 'tv-desk-layout'; st.textContent = LAYOUT_CSS;
@@ -194,9 +196,18 @@ function exitMini(expand: boolean): void {
   report(JSON.stringify({ e: 'mini-exit', expand }));
 }
 w.__tvDeskMiniExpand = () => exitMini(true);
+// i on YouTube's own document (when the keyboard is not in one of our frames): our corner player, never YouTube's
+window.addEventListener('keydown', (e) => {
+  if (e.key !== 'i' || e.ctrlKey || e.metaKey || e.altKey || mounted !== 'watch') return;
+  const t = e.target as HTMLElement | null; if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  if (mini) exitMini(true); else enterMini();
+}, true);
 addEventListener('resize', () => { if (mini) { const b = miniBox(); if (frame && frame.style.width !== b.wd + 'px') placeMini(); } });
 
 function hide(): void {
+  // leaving the video screen for anything but the corner player stops the video (as on the phone), so it never plays on behind the Shorts screen
+  if (mounted === 'watch' && !mini) { try { (document.querySelector('#movie_player video') as HTMLVideoElement | null)?.pause(); } catch { /* ignore */ } }
   if (mini) { mini = false; document.documentElement.classList.remove('tv-desk-mini'); (w.__tvMiniApp as ((on: boolean, keep?: boolean) => void) | undefined)?.(false, true); }
   clearInterval(posTimer); posTimer = 0; showBackdrop(false);
   if (frame) frame.style.cssText = HIDDEN;

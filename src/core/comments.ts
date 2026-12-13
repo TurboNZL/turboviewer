@@ -5,7 +5,8 @@
  * is not plainly a comment is skipped. Pure functions, unit tested with made-up shapes (the real ones are unverified until a device runs them).
  */
 
-export interface Comment { author: string; text: string; likes: string; when: string; avatar: string; replies: string }
+/** pinned: the channel pinned it; hearted: the creator gave it a heart; creator: written by the video's channel; rt: the token that loads its replies (round 23). */
+export interface Comment { author: string; text: string; likes: string; when: string; avatar: string; replies: string; pinned?: boolean; hearted?: boolean; creator?: boolean; rt?: string }
 export interface CommentPage { items: Comment[]; next: string; count: string }
 
 type Obj = Record<string, unknown>;
@@ -81,12 +82,15 @@ export function parseComments(resp: unknown): CommentPage {
     const pr = isObj(c.properties) ? c.properties : {}, au = isObj(c.author) ? c.author : {}, tb = isObj(c.toolbar) ? c.toolbar : {};
     const text = textOf(pr.content);
     if (!text) return null;
-    return { author: textOf(au.displayName), text, likes: textOf(tb.likeCountNotliked) || textOf(tb.likeCountLiked), when: textOf(pr.publishedTime), avatar: safePicture(au.avatarThumbnailUrl), replies: textOf(tb.replyCount) };
+    const hearted = tb.heartState === 'TOOLBAR_HEART_STATE_HEARTED' || (isObj(tb.heartState) && tb.heartState.hearted === true);
+    return { author: textOf(au.displayName), text, likes: textOf(tb.likeCountNotliked) || textOf(tb.likeCountLiked), when: textOf(pr.publishedTime), avatar: safePicture(au.avatarThumbnailUrl), replies: textOf(tb.replyCount), pinned: !!textOf(pr.pinnedText), hearted, creator: au.isCreator === true };
   };
   const fromRenderer = (r: Obj): Comment | null => {
     const text = textOf(r.contentText);
     if (!text) return null;
-    return { author: textOf(r.authorText), text, likes: textOf(r.voteCount), when: textOf(r.publishedTimeText), avatar: lastThumb(r.authorThumbnail), replies: textOf(r.replyCount) };
+    let hearted = false;
+    walk(r.actionButtons, (o) => { if (isObj(o.creatorHeartRenderer)) { hearted = o.creatorHeartRenderer.isHearted === true; return true; } });
+    return { author: textOf(r.authorText), text, likes: textOf(r.voteCount), when: textOf(r.publishedTimeText), avatar: lastThumb(r.authorThumbnail), replies: textOf(r.replyCount), pinned: !!r.pinnedCommentBadge, hearted, creator: r.authorIsChannelOwner === true };
   };
   const seen = new Set<string>();
   walk(resp, (o, path) => {
@@ -96,7 +100,12 @@ export function parseComments(resp: unknown): CommentPage {
       const vm = isObj(t.commentViewModel) && isObj(t.commentViewModel.commentViewModel) ? t.commentViewModel.commentViewModel : isObj(t.commentViewModel) ? t.commentViewModel : null;
       if (vm && typeof vm.commentKey === 'string' && entities.has(vm.commentKey)) c = fromEntity(entities.get(vm.commentKey)!);
       if (!c && isObj(t.comment) && isObj(t.comment.commentRenderer)) c = fromRenderer(t.comment.commentRenderer);
-      if (c) { items.push(c); seen.add(c.author + '\n' + c.text); }
+      if (c) {
+        if (vm && textOf(vm.pinnedText)) c.pinned = true;
+        // the token that loads this comment's replies (only inside the thread's own replies part, never the page's next page)
+        walk(t.replies, (inner) => { const cc = isObj(inner.continuationCommand) ? inner.continuationCommand : null; if (cc && typeof cc.token === 'string' && cc.token) { c!.rt = cc.token; return true; } });
+        items.push(c); seen.add(c.author + '\n' + c.text);
+      }
       return true;
     }
     if (isObj(o.commentRenderer) && !path.includes('commentThreadRenderer')) {

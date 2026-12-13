@@ -113,6 +113,8 @@ details.more > summary { cursor: pointer; padding: 6px 0; font-weight: 600; }
 .shorts-nav { position: absolute; top: 38%; z-index: 2; width: 40px; height: 40px; min-height: 0; padding: 0; border-radius: 50%; font-size: 24px; line-height: 1; display: grid; place-items: center; box-shadow: 0 2px 10px rgba(0,0,0,.35); }
 .shorts-nav[hidden] { display: none; }
 .shorts-nav.prev { left: 6px; } .shorts-nav.next { right: 6px; }
+.feed-shorts-wrap > .shorts-nav { position: absolute !important; top: calc(50% - 20px) !important; bottom: auto !important; margin: 0 !important; }
+.feed-shorts-wrap > .shorts-nav.prev { left: 6px !important; right: auto !important; } .feed-shorts-wrap > .shorts-nav.next { right: 6px !important; left: auto !important; }
 .feed-shorts .feed-t { font-size: 13px; }
 .feed-more { text-align: center; }
 .you-link .icon { flex: none; color: hsl(var(--accent)); }

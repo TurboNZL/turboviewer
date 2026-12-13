@@ -127,5 +127,16 @@ html.tw-desk .tw-home { appearance: none; border: 0; padding: 8px 14px; border-r
 .tw-stage.tw-fs-mode .tw-video { top: 0 !important; height: 100% !important; }
 html:has(.tw-fs-mode), html:has(.tw-fs-mode) body { background: transparent !important; }
 html:not(.tw-desk) .tw-sheet { top: var(--vbot, 28%); height: auto; } /* on a phone the sheets start where the video ends */
+html.tw-desk .tw-stage.tw-mini-mode .tw-video { left: 0 !important; width: 100% !important; box-shadow: none !important; }
 html.tw-desk .tw-home { display: inline-flex; align-items: center; gap: 8px; }
 html.tw-desk .tw-home .tw-logo { width: 26px; height: 26px; display: block; }
+/* (round 23) pinned, creator, creator heart, replies under their comment */
+.tw-c-pin { font-size: 12px; color: hsl(var(--muted, var(--fg) / .65)); display: flex; align-items: center; gap: 4px; margin-bottom: 2px; }
+.tw-c-meta b.tw-c-creator { background: hsl(var(--fg) / .12); padding: 1px 8px; border-radius: 999px; }
+.tw-c-heart { color: hsl(var(--accent, 0 85% 55%)); display: inline-flex; }
+.tw-c-heart svg { fill: currentColor; margin: 0 !important; }
+.tw-c-rep, .tw-c-rmore { appearance: none; border: 0; background: none; padding: 4px 0; font: inherit; font-weight: 600; color: hsl(var(--accent, var(--fg))); cursor: pointer; }
+.tw-c-replies { margin-top: 4px; }
+.tw-c-replies[hidden] { display: none; }
+.tw-c.tw-c-reply { padding: 6px 0; }
+.tw-c.tw-c-reply img, .tw-c.tw-c-reply .tw-c-ph { width: 26px; height: 26px; }

@@ -13,6 +13,7 @@ import { findCommentsToken, parseComments, safePicture } from '../core/comments.
 type Api = HTMLElement & { getAvailableQualityLevels?: () => string[]; getPlaybackQuality?: () => string; setPlaybackQualityRange?: (a: string, b?: string) => void; setPlaybackQuality?: (q: string) => void; toggleSubtitles?: () => void; isSubtitlesOn?: () => boolean };
 type W = Window & { TVBridge?: { watch?: (j: string) => void; watchInfo?: (j: string) => void; watchComments?: (j: string) => void; event?: (j: string) => void }; __tvWatchCmd?: (j: string) => void; ytcfg?: { get?: (k: string) => unknown; data_?: Record<string, unknown> } };
 
+let adOn = false, adAt = 0, adCount = 0;
 let infoLast = '', userMutedId = '', unmuteId = '', unmuteTries = 0, holdId = '', holdUntil = 0, holdReports = 0;
 const lastBy = (doc: Document, k: string): string => { try { return String((JSON.parse(doc.documentElement.getAttribute(k) || '{}') as { by?: string }).by ?? ''); } catch { return ''; } };
 let timer = 0, last = '', curLook: Look | null = null, wasOn = false;
@@ -68,28 +69,28 @@ function commentsFor(w: W, doc: Document) {
   };
   const send = (o: unknown) => { try { w.TVBridge?.watchComments?.(JSON.stringify(o)); } catch { /* ignore */ } };
   const ev = (o: Record<string, string | number | boolean>) => { try { w.TVBridge?.event?.(JSON.stringify(o)); } catch { /* ignore */ } };
-  return async (token: string) => {
+  return async (token: string, rk = '') => {
     const id = idOf(doc), started = Date.now();
     try {
       if (!cfg('INNERTUBE_CONTEXT')) throw new Error('no context');
       let t = token;
       if (!t) { t = findCommentsToken(await innertube({ videoId: id })); if (!t) { send({ id, items: [], next: '', count: '', state: 'off' }); ev({ e: 'watch-comments', ok: 'no-token' }); return; } }
       const page = parseComments(await innertube({ continuation: t }));
-      send({ id, ...page, more: !!token, state: 'ok' });
+      send({ id, ...page, more: !!token, state: 'ok', ...(rk ? { rk } : {}) });
       ev({ e: 'watch-comments', ok: 'yes', n: page.items.length, ms: Date.now() - started });
     } catch (err) {
-      send({ id, items: [], next: '', count: '', more: !!token, state: 'failed' });
+      send({ id, items: [], next: '', count: '', more: !!token, state: 'failed', ...(rk ? { rk } : {}) });
       ev({ e: 'watch-comments', ok: 'no', why: String((err as Error)?.message || 'error').slice(0, 40) });
     }
   };
 }
 
-export function runWatchCommand(doc: Document, c: { a?: string; t?: number; d?: number; r?: number; q?: string; token?: string; path?: string; enter?: boolean }, comments?: (token: string) => Promise<void>): void {
+export function runWatchCommand(doc: Document, c: { a?: string; t?: number; d?: number; r?: number; q?: string; token?: string; rk?: string; path?: string; enter?: boolean }, comments?: (token: string, rk?: string) => Promise<void>): void {
   const w = doc.defaultView as W;
   // commands that do not need the video
   if (c.a === 'like') { likeButton(doc)?.click(); setTimeout(() => { infoLast = ''; }, 400); return; }
   if (c.a === 'dislike') { dislikeButton(doc)?.click(); setTimeout(() => { infoLast = ''; }, 400); return; }
-  if (c.a === 'comments') { void comments?.(typeof c.token === 'string' ? c.token : ''); return; }
+  if (c.a === 'comments') { void comments?.(typeof c.token === 'string' ? c.token : '', typeof c.rk === 'string' && /^r\d{1,5}$/.test(c.rk) ? c.rk : ''); return; }
   if (c.a === 'channel') { const m = meta(doc, idOf(doc)); if (m.channelId && /^UC[\w-]{20,24}$/.test(m.channelId)) w.location.assign('/channel/' + m.channelId); return; }
   if (c.a === 'open') { const p = c.path; if (typeof p === 'string' && /^\/(watch\?v=[\w-]{6,20}|shorts\/[\w-]{6,20})$/.test(p)) { const g = (w as unknown as { __tvGo?: (p: string) => void }).__tvGo; g ? g(p) : w.location.assign(p); } return; }
   const v = activeVideo(doc); if (!v) return;
@@ -147,6 +148,13 @@ function pass(doc: Document): void {
   if (vid && holdId && holdId === id && Date.now() < holdUntil && !vid.paused) {
     vid.pause(); playerCall(doc, 'pauseVideo');
     if (holdReports++ < 4) { try { w.TVBridge?.event?.(JSON.stringify({ e: 'watch-autoplay', by: lastBy(doc, 'data-tv-lastplay'), left: Math.round((holdUntil - Date.now()) / 100) / 10 })); } catch { /* ignore */ } }
+  }
+  // (round 23) whether an ad plays in the video's player, for the report: the owner sees ads on Helium with uBlock, and this says whether they reach our player
+  const adNow = !!doc.querySelector('.html5-video-player.ad-showing, #movie_player.ad-showing, .html5-video-player.ad-interrupting');
+  if (adNow !== adOn) {
+    adOn = adNow;
+    if (adNow) { adAt = Date.now(); adCount++; }
+    if (adCount <= 12) { try { w.TVBridge?.event?.(JSON.stringify(adNow ? { e: 'watch-ad', n: adCount, skip: !!doc.querySelector('.ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button'), host: doc.defaultView?.location.hostname === 'm.youtube.com' ? 'm' : 'www' } : { e: 'watch-ad-end', n: adCount, s: Math.round((Date.now() - adAt) / 1000) })); } catch { /* ignore */ } }
   }
   const j = JSON.stringify(watchState(doc));
   if (j !== last) { last = j; wasOn = true; try { w.TVBridge?.watch?.(j); } catch { /* the app is gone */ } }
