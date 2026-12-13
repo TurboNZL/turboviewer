@@ -80,6 +80,28 @@ public class MainActivity extends Activity {
     private FrameLayout ytHost;
     /** True while the video plays in the themed corner player above our own screens (swipe down on the player, or Home tapped during a video). */
     private boolean mini;
+    /** TurboViewer's own full screen on a video (owner: full screen never worked; a page's request for it is refused unless a touch on that page started it). */
+    private boolean ownFull;
+
+    private void setOwnFull(boolean on, boolean lock) {
+        if (on == ownFull) return;
+        ownFull = on;
+        if (on) {
+            if (lock) setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+            dockBox.setVisibility(View.GONE);
+            yt.setTranslationY(0f);
+        } else {
+            setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+            applyDockTheme();
+            if (!inPip) dockBox.setVisibility(View.VISIBLE);
+        }
+        yt.evaluateJavascript("window.__tvFull&&__tvFull(" + on + ")", null);
+        if (watchWeb != null && watchReady) watchWeb.evaluateJavascript("window.__tvWatchMode&&__tvWatchMode('" + (on ? "fs" : "full") + "')", null);
+        addEvent("{\"e\":\"own-full\",\"on\":" + on + ",\"lock\":" + lock + "}");
+    }
     private FrameLayout content, fullscreen;
     private LinearLayout bar;
     /** The dock drawn by the engine (dock.html in a small WebView); `bar` (native buttons) is the fallback when it is switched off or does not load. */
@@ -337,6 +359,7 @@ public class MainActivity extends Activity {
         yt = ytShorts;
         currentUrl = urlShorts;
         currentPath = pathShorts;
+        ui.post(this::updateWatchUi); // (round 23) the long video's screen stayed on top of the Shorts (owner's screenshot: both screens live at once)
     }
 
     private void goYoutube(String path) {
@@ -753,7 +776,7 @@ public class MainActivity extends Activity {
     private void updateWatchUi() {
         if (watchWeb == null || miniAnimating) return;
         boolean loading = !watchLoadingId.isEmpty();
-        boolean show = watchReady && ownPlayerOn() && !inPip && (currentPath.startsWith("/watch") || loading) && (mini || (!showingStats && yt.getVisibility() == View.VISIBLE));
+        boolean show = watchReady && ownPlayerOn() && !inPip && (currentPath.startsWith("/watch") || loading) && (mini || (yt == ytMain && !showingStats && yt.getVisibility() == View.VISIBLE));
         if (show) {
             FrameLayout.LayoutParams lp;
             float d = getResources().getDisplayMetrics().density;
@@ -767,7 +790,7 @@ public class MainActivity extends Activity {
             }
             FrameLayout.LayoutParams cur = (FrameLayout.LayoutParams) watchWeb.getLayoutParams();
             if (cur.width != lp.width || cur.height != lp.height || cur.topMargin != lp.topMargin || cur.rightMargin != lp.rightMargin || cur.bottomMargin != lp.bottomMargin || cur.gravity != lp.gravity) watchWeb.setLayoutParams(lp);
-            watchWeb.evaluateJavascript("window.__tvWatchMode&&__tvWatchMode('" + (mini ? "mini" : "full") + "')", null);
+            watchWeb.evaluateJavascript("window.__tvWatchMode&&__tvWatchMode('" + (mini ? "mini" : ownFull ? "fs" : "full") + "')", null);
             if (mini) {
                 watchWeb.setOutlineProvider(ytHost.getOutlineProvider());
                 watchWeb.setClipToOutline(true);
@@ -782,7 +805,8 @@ public class MainActivity extends Activity {
         if (watchWeb.getVisibility() != want) watchWeb.setVisibility(want);
         coverYoutube();
         // YouTube keeps its own top bar's height above the video; our screen starts the video at the very top, so the page is moved up by that much (owner: a gap where the bar was)
-        float ty = show && !mini && watchOn ? -watchTop * getResources().getDisplayMetrics().density : 0f;
+        if (!show && ownFull) setOwnFull(false, false);
+        float ty = show && !mini && watchOn && !ownFull ? -watchTop * getResources().getDisplayMetrics().density : 0f;
         if (yt.getTranslationY() != ty) yt.setTranslationY(ty);
     }
 
@@ -793,7 +817,16 @@ public class MainActivity extends Activity {
             ui.post(() -> {
                 try {
                     String a = new JSONObject(json).optString("a");
+                    if (a.equals("full")) { setOwnFull(!ownFull, true); return; }
+                    String op = new JSONObject(json).optString("path");
+                    if (a.equals("open") && op.matches("^/shorts/[\\w-]{6,20}$")) { // a Short in Up next opens in the Shorts screen, not in the video's view (owner: it glitched out)
+                        if (ownFull) setOwnFull(false, false);
+                        appScreen = "";
+                        goYoutube(op);
+                        return;
+                    }
                     if (a.equals("mini") || a.equals("expand") || a.equals("close")) {
+                        if (ownFull) setOwnFull(false, false);
                         miniCommand(a.equals("mini") ? "down" : a);
                         return;
                     }
@@ -1014,7 +1047,8 @@ public class MainActivity extends Activity {
         super.onConfigurationChanged(cfg);
         boolean land = cfg.orientation == Configuration.ORIENTATION_LANDSCAPE;
         boolean onVideo = watchWeb != null && watchWeb.getVisibility() == View.VISIBLE && !mini && !inPip && yt == ytMain;
-        if (land && onVideo && customView == null) yt.evaluateJavascript("window.__tvWatchCmd&&__tvWatchCmd('{\"a\":\"full\",\"enter\":true}')", null);
+        if (land && onVideo && customView == null && !ownFull) setOwnFull(true, false);
+        else if (!land && ownFull) setOwnFull(false, false);
         else if (!land && customView != null) yt.evaluateJavascript("document.exitFullscreen&&document.exitFullscreen()", null);
         addEvent("{\"e\":\"rotate\",\"land\":" + land + ",\"video\":" + onVideo + "}");
     }
@@ -1062,7 +1096,7 @@ public class MainActivity extends Activity {
         if (isInPip && content.getWidth() > 0 && pagePxW == 0) pagePxW = content.getWidth();
         inPip = isInPip;
         fitPip();
-        dockBox.setVisibility(isInPip ? View.GONE : View.VISIBLE);
+        dockBox.setVisibility(isInPip || ownFull ? View.GONE : View.VISIBLE);
         updateShortsUi();
         updateWatchUi();
         yt.evaluateJavascript("window.__tvPip&&__tvPip(" + isInPip + ")", null);
@@ -1764,6 +1798,7 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (ownFull) { setOwnFull(false, false); return; }
         if (customView != null) {
             if (customCallback != null) customCallback.onCustomViewHidden();
             fullscreen.removeView(customView);

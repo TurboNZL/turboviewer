@@ -74,6 +74,19 @@
     root.classList.toggle('tv-mini', !!on);
     try { window.dispatchEvent(new Event('resize')); } catch (e) { /* ignore */ }
   };
+  // TurboViewer's own full screen (round 23): the app hides the system bars and turns the phone; the player fills the page (a page's own request for full screen is refused without a touch on it)
+  window.__tvFull = function (on) {
+    var root = document.documentElement;
+    if (!document.getElementById('tv-full-css')) {
+      var fs = document.createElement('style'); fs.id = 'tv-full-css';
+      fs.textContent = 'html.tv-full,html.tv-full body{overflow:hidden!important;background:#000!important}html.tv-full #movie_player,html.tv-full .html5-video-player{position:fixed!important;left:0!important;top:0!important;width:100vw!important;height:100vh!important;max-width:none!important;z-index:2147482000!important;background:#000!important;transform:none!important}html.tv-full video{left:0!important;top:0!important;width:100vw!important;height:100vh!important;object-fit:contain!important;transform:none!important}html.tv-full .html5-video-player>:not(.html5-video-container):not(.ytp-caption-window-container):not(video),html.tv-full ytm-mobile-topbar-renderer,html.tv-full header,html.tv-full #header-bar{opacity:0!important;pointer-events:none!important}';
+      (document.head || root).appendChild(fs);
+    }
+    root.classList.toggle('tv-full', !!on);
+    if (on) { try { window.scrollTo(0, 0); } catch (e) { /* ignore */ } }
+    var nudge = function () { try { window.dispatchEvent(new Event('resize')); } catch (e) { /* ignore */ } };
+    nudge(); setTimeout(nudge, 250); setTimeout(nudge, 700);
+  };
   window.__tvPip = function (on) {
     var root = document.documentElement;
     ensurePipCss();

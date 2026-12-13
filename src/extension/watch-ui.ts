@@ -27,14 +27,14 @@ const I = {
   vol: '<path d="M11 4.7a.7.7 0 0 0-1.2-.5L6.4 7.6A1.4 1.4 0 0 1 5.4 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.4a1.4 1.4 0 0 1 1 .4l3.4 3.4a.7.7 0 0 0 1.2-.5z"/><path d="M16 9a5 5 0 0 1 0 6"/>',
   mute: '<path d="M11 4.7a.7.7 0 0 0-1.2-.5L6.4 7.6A1.4 1.4 0 0 1 5.4 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.4a1.4 1.4 0 0 1 1 .4l3.4 3.4a.7.7 0 0 0 1.2-.5z"/><line x1="22" x2="16" y1="9" y2="15"/><line x1="16" x2="22" y1="9" y2="15"/>',
   cc: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 10.5a2 2 0 1 0 0 3"/><path d="M17 10.5a2 2 0 1 0 0 3"/>',
-  full: '<path d="M4 9V4h5"/><path d="M20 9V4h-5"/><path d="M4 15v5h5"/><path d="M20 15v5h-5"/>', x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  full: '<path d="M4 9V4h5"/><path d="M20 9V4h-5"/><path d="M4 15v5h5"/><path d="M20 15v5h-5"/>', unfull: '<path d="M9 4v5H4"/><path d="M15 4v5h5"/><path d="M9 20v-5H4"/><path d="M15 20v-5h5"/>', x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
 };
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const stage = $('stage'), vid = $('vid'), ctl = $('ctl'), seek = $<HTMLInputElement>('seek'), badge = $('badge');
 $('back').innerHTML = svg(I.back); $('fwd').innerHTML = svg(I.fwd); $('cc').innerHTML = svg(I.cc); $('full').innerHTML = svg(I.full); $('mx').innerHTML = svg(I.x); $('sheetClose').innerHTML = svg(I.x, 22);
 
 let st: WatchState = { on: false, id: '', t: 0, d: 0, paused: true, muted: false, rate: 1, q: 'auto', qs: [], cc: false, live: false, ended: false };
-let mode: 'full' | 'mini' = 'full', scrubbing = false, hideAt = 0, hidden = false;
+let modeSet = false, mode: 'full' | 'mini' | 'fs' = 'full', scrubbing = false, hideAt = 0, hidden = false;
 
 function drawPos(p: number): void {
   const x = Math.max(0, Math.min(1, p)) * 100;
@@ -63,9 +63,10 @@ function render(): void {
   if (!st.paused && !hidden && Date.now() > hideAt && !scrubbing) setHidden(true);
   if (st.paused) hideAt = Date.now() + 3200;
 }
-function setMode(m: 'full' | 'mini'): void {
-  mode = m; stage.classList.toggle('tw-mini-mode', m === 'mini'); document.documentElement.classList.toggle('tw-mini-doc', m === 'mini'); $('mini').hidden = m !== 'mini'; ctl.hidden = m === 'mini';
-  if (m === 'full') wake();
+function setMode(m: 'full' | 'mini' | 'fs'): void {
+  const changed = m !== mode || !modeSet; modeSet = true; // the app sends the mode with every state update: only a real change may show the controls again (they never hid while playing)
+  mode = m; stage.classList.toggle('tw-mini-mode', m === 'mini'); stage.classList.toggle('tw-fs-mode', m === 'fs'); $('full').innerHTML = svg(m === 'fs' ? I.unfull : I.full); document.documentElement.classList.toggle('tw-mini-doc', m === 'mini'); $('mini').hidden = m !== 'mini'; ctl.hidden = m === 'mini';
+  if (m !== 'mini' && changed) wake();
 }
 const w = window as unknown as { __tvWatchLoading?: (id: string) => void; __tvWatchState?: (j: string) => void; __tvWatchMode?: (m: string) => void; __tvTheme?: () => void };
 w.__tvWatchState = (json) => {
@@ -86,7 +87,11 @@ w.__tvWatchLoading = (id) => startLoading(id);
 /** The video region sits exactly where YouTube's page has the video (its position and height in CSS px; the strip under the top bar), our page below it. */
 function place(top?: number, h?: number, left?: number, wd?: number): void {
   const desk = isDesk(); // on a computer the page's own player is wherever YouTube put it: this page's column follows that box
-  const t = desk && top !== undefined ? Math.max(0, Math.round(top)) : 0, hh = h && h > 40 ? Math.round(h) : Math.round((desk && wd ? wd : innerWidth) * 9 / 16);
+  const t = desk && top !== undefined ? Math.max(0, Math.round(top)) : 0;
+  // (round 23) until the video has loaded YouTube's player box is not its final size (owner: the controls and the line under the video looked wrong until it loaded):
+  // on a phone the 16:9 strip is used until the video has a length, and the box is never taller than most of the screen
+  const ready = desk || st.d > 0 || st.live, std = Math.round((desk && wd ? wd : innerWidth) * 9 / 16);
+  const hh = ready && h && h > 40 ? Math.min(Math.round(h), desk ? 1e5 : Math.round(innerHeight * 0.7)) : std;
   const root = stage.style; // on the stage itself: the stage's own --vt/--vh defaults would hide values set on the root (the app's player height never applied before this)
   if (desk && wd && wd > 100) {
     if (root.getPropertyValue('--vl') !== Math.round(left ?? 0) + 'px') root.setProperty('--vl', Math.round(left ?? 0) + 'px');
@@ -94,8 +99,11 @@ function place(top?: number, h?: number, left?: number, wd?: number): void {
   }
   if (root.getPropertyValue('--vt') !== t + 'px') root.setProperty('--vt', t + 'px');
   if (root.getPropertyValue('--vh') !== hh + 'px') root.setProperty('--vh', hh + 'px');
+  // the description and comments sheets start where the video ends (owner: they did not line up with the bottom of the player); they sit outside the stage
+  const doc = document.documentElement.style, bot = t + hh + 'px';
+  if (doc.getPropertyValue('--vbot') !== bot) doc.setProperty('--vbot', bot);
 }
-w.__tvWatchMode = (m) => setMode(m === 'mini' ? 'mini' : 'full');
+w.__tvWatchMode = (m) => setMode(m === 'mini' ? 'mini' : m === 'fs' ? 'fs' : 'full');
 
 // ---- gestures on the video: tap shows or hides the controls, double tap on a side skips 10 s, swipe down shrinks to the corner player ----
 let down: { x: number; y: number; t: number; id: number } | null = null, lastTap = 0, lastSide = 0;
@@ -105,8 +113,8 @@ vid.addEventListener('pointerup', (e) => {
   if (!down || e.pointerId !== down.id) return;
   const dx = e.clientX - down.x, dy = e.clientY - down.y, ms = performance.now() - down.t; down = null;
   if (mode === 'mini') { if (Math.abs(dx) < 20 && Math.abs(dy) < 20 && !(e.target as HTMLElement).closest('button')) cmd({ a: 'expand' }); return; }
-  if (dy > 60 && Math.abs(dx) < dy * 0.7 && ms < 900) { cmd({ a: 'mini' }); return; }
-  if (dy < -60 && Math.abs(dx) < -dy * 0.7 && ms < 900) { cmd({ a: 'full' }); return; } // swipe up: full screen
+  if (dy > 60 && Math.abs(dx) < dy * 0.7 && ms < 900) { cmd({ a: mode === 'fs' ? 'full' : 'mini' }); return; }
+  if (dy < -60 && Math.abs(dx) < -dy * 0.7 && ms < 900) { if (mode !== 'fs') cmd({ a: 'full' }); return; } // swipe up: full screen
   if (Math.abs(dx) > 18 || Math.abs(dy) > 18) return;
   const now = performance.now(), side = e.clientX < innerWidth / 2 ? -1 : 1;
   if (now - lastTap < 280 && side === lastSide) { lastTap = 0; cmd({ a: 'by', d: side * 10 }); flash(side < 0 ? I.back : I.fwd); return; }
@@ -202,7 +210,7 @@ function renderRelated(): void {
   $('scroll').classList.toggle('tw-norel', !list.length);
 }
 w2().__tvWatchRelated = (json) => { try { related = (JSON.parse(json) as { cards?: FeedCard[] }).cards ?? []; } catch { return; } renderRelated(); };
-rel.addEventListener('click', (e) => { const c = (e.target as HTMLElement).closest<HTMLElement>('[data-path]'); if (!c?.dataset.path) return; startLoading(/[?&]v=([\w-]{6,20})/.exec(c.dataset.path)?.[1] ?? ''); cmd({ a: 'open', path: c.dataset.path }); });
+rel.addEventListener('click', (e) => { const c = (e.target as HTMLElement).closest<HTMLElement>('[data-path]'); if (!c?.dataset.path) return; if (c.dataset.path.startsWith('/watch')) startLoading(/[?&]v=([\w-]{6,20})/.exec(c.dataset.path)?.[1] ?? ''); cmd({ a: 'open', path: c.dataset.path }); });
 
 // comments: a sheet, loaded from YouTube's own data endpoint by the page
 const sheet = $('sheet'), sheetScrim = $('sheetScrim'), list = $('list');
