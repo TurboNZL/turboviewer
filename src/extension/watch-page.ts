@@ -104,11 +104,11 @@ export function runWatchCommand(doc: Document, c: { a?: string; t?: number; d?: 
     }
     case 'cc': try { a?.toggleSubtitles?.(); } catch { /* none here */ } break;
     case 'full': {
-      const el = a ?? v, enter = (c as { enter?: boolean }).enter === true;
+      const el: Element = (doc.querySelector('#movie_player') as Element | null) ?? v.parentElement ?? v, enter = (c as { enter?: boolean }).enter === true;
       if (doc.fullscreenElement) { if (!enter) void doc.exitFullscreen?.(); break; }
       // the result goes in the report (a page may refuse a full screen request that no touch started)
       const say = (ok: boolean, why = '') => { try { w.TVBridge?.event?.(JSON.stringify({ e: 'fullscreen', ok, why: why.slice(0, 40) })); } catch { /* ignore */ } };
-      try { const r = el.requestFullscreen?.(); if (r && typeof r.then === 'function') r.then(() => say(true), (err: unknown) => say(false, String((err as Error)?.name || err))); else say(!!r); } catch (err) { say(false, String((err as Error)?.name || 'error')); }
+      try { const r = (Element.prototype.requestFullscreen as (() => Promise<void>) | undefined)?.call(el); if (r && typeof r.then === 'function') r.then(() => say(true), (err: unknown) => say(false, String((err as Error)?.name || err))); else say(!!r); } catch (err) { say(false, String((err as Error)?.name || 'error')); }
       break;
     }
     default: break;

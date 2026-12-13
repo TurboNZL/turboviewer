@@ -96,3 +96,7 @@ html.tw-mini-doc, html.tw-mini-doc body { background: transparent !important; }
 .tw-stats { display: flex; justify-content: space-around; text-align: center; padding: 8px 0 14px; }
 .tw-stat b { display: block; font-size: 19px; } .tw-stat span { font-size: 12px; color: hsl(var(--muted, var(--fg) / .65)); }
 .tw-d-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; padding-bottom: 24px; }
+
+.tw-stats { gap: 8px; justify-content: stretch; } .tw-stat { flex: 1; padding: 10px 6px; }
+.tw-d-text { padding: 14px; margin-bottom: 24px; }
+.tw-sheet.card { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }

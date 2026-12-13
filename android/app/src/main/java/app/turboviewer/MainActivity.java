@@ -40,6 +40,7 @@ import androidx.webkit.WebViewAssetLoader;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 import org.json.JSONTokener;
 
@@ -249,7 +250,7 @@ public class MainActivity extends Activity {
         // a cold start opens TurboViewer's own Home, not YouTube's page behind it (owner, round 13)
         // YouTube must load VISIBLE once: a WebView hidden from the start counts as a hidden page, and YouTube then holds back the Home data our list
         // is built from (2026.12.22 opened with nothing loading). It stays visible under the stats page until the Home cards arrive.
-        if (!deep && ownHome()) { statsStartTab = "home"; showHome(false); yt.setVisibility(View.VISIBLE); warmHome = true; yt.postDelayed(this::endWarmHome, 15000); }
+        if (!deep && ownHome()) { statsStartTab = "home"; showHome(false); }
         // The stats page is only needed when it is opened (or a little after the first page is up), so it does not compete with YouTube at start.
         yt.postDelayed(this::loadStatsOnce, 6000);
     }
@@ -1170,6 +1171,8 @@ public class MainActivity extends Activity {
             currentPath = path;
             runOnUiThread(() -> {
                 highlight(path);
+                // YouTube's own Home must never be what the person sees (owner): it goes to ours
+                if (!showingStats && !mini && ownHome() && yt == ytMain && (path.equals("/") || path.isEmpty())) { showHome(false); return; }
                 if (mini && !path.startsWith("/watch")) { // YouTube went to its own Home (its own mini player): never show that, close the corner player
                     yt.evaluateJavascript("document.querySelectorAll('video').forEach(function(v){v.pause()})", null);
                     exitMini();
@@ -1474,6 +1477,48 @@ public class MainActivity extends Activity {
             return AdBlock.enabled(MainActivity.this);
         }
 
+        /** Which of these video ids are Shorts (a Short's /shorts/ address answers 200, a video's redirects). Blocks the page's call thread, not the UI. Result: {"shorts":[ids],"checked":n,"error":""}. */
+        @JavascriptInterface
+        public String checkShorts(String idsJson) {
+            final java.util.List<String> ids = new java.util.ArrayList<>();
+            try {
+                JSONArray a = new JSONArray(idsJson);
+                for (int i = 0; i < a.length() && i < 60; i++) {
+                    String id = a.optString(i, "");
+                    if (id.matches("[\\w-]{11}")) ids.add(id);
+                }
+            } catch (Exception e) { return "{\"shorts\":[],\"checked\":0,\"error\":\"bad input\"}"; }
+            final java.util.concurrent.ConcurrentLinkedQueue<String> shorts = new java.util.concurrent.ConcurrentLinkedQueue<>();
+            final java.util.concurrent.atomic.AtomicInteger done = new java.util.concurrent.atomic.AtomicInteger();
+            final java.util.concurrent.atomic.AtomicReference<String> err = new java.util.concurrent.atomic.AtomicReference<>("");
+            java.util.concurrent.ExecutorService ex = java.util.concurrent.Executors.newFixedThreadPool(6);
+            for (final String id : ids) ex.execute(() -> {
+                if (!err.get().isEmpty()) return;
+                java.net.HttpURLConnection c = null;
+                try {
+                    c = (java.net.HttpURLConnection) new java.net.URL("https://www.youtube.com/shorts/" + id).openConnection();
+                    c.setInstanceFollowRedirects(false);
+                    c.setRequestMethod("HEAD");
+                    c.setConnectTimeout(8000);
+                    c.setReadTimeout(8000);
+                    c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Mobile Safari/537.36");
+                    int code = c.getResponseCode();
+                    String loc = c.getHeaderField("Location");
+                    if (code == 200) shorts.add(id);
+                    else if (code >= 300 && code < 400 && loc != null && loc.contains("consent")) err.compareAndSet("", "YouTube asked for consent first");
+                    else if (code == 429 || code >= 500) err.compareAndSet("", "YouTube answered " + code);
+                    if (err.get().isEmpty()) done.incrementAndGet();
+                } catch (Exception e) {
+                    err.compareAndSet("", "network: " + e.getClass().getSimpleName());
+                } finally { if (c != null) c.disconnect(); }
+            });
+            ex.shutdown();
+            try { ex.awaitTermination(90, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException ignored) { }
+            JSONArray out = new JSONArray();
+            for (String id : shorts) out.put(id);
+            try { return new JSONObject().put("shorts", out).put("checked", done.get()).put("error", err.get()).toString(); } catch (Exception e) { return "{\"shorts\":[],\"checked\":0,\"error\":\"failed\"}"; }
+        }
+
         @JavascriptInterface
         public void setAdsBlocked(boolean on) {
             AdBlock.setEnabled(MainActivity.this, on);
@@ -1646,6 +1691,7 @@ public class MainActivity extends Activity {
         if (showStats) useMainView();
         if (showStats && !showingStats && !mini) pauseYoutube();
         if (!showStats && mini) exitMini();
+        if (!showStats && !mini && ownHome() && yt == ytMain && (currentPath.equals("/") || currentPath.isEmpty())) { showHome(false); return; }
         showingStats = showStats;
         if (!showStats) appScreen = "";
         if (showStats) loadStatsOnce();

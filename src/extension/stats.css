@@ -154,3 +154,7 @@ body[data-tab='you'] #view { padding-top: 12px; }
 
 
 .card h3.sub { margin: 14px 0 6px; font-size: 13px; font-weight: 600; opacity: .7; }
+
+.tv-enter { animation: tv-enter .3s cubic-bezier(.2,.85,.3,1) backwards; }
+@keyframes tv-enter { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .tv-enter { animation: none; } }

@@ -153,8 +153,8 @@ w2().__tvWatchFlags = (json) => { try { const f = JSON.parse(json) as { thumbs?:
 const dsheet = $('dsheet');
 function openD(): void {
   if (!info.id) return;
-  const stat = (n: string, l: string) => n ? `<div class="tw-stat"><b>${esc(n)}</b><span>${l}</span></div>` : '';
-  $('dBody').innerHTML = `<div class="tw-d-title">${esc(info.title)}</div>${info.channel ? `<div class="tw-d-chan">${esc(info.channel)}</div>` : ''}<div class="tw-stats">${stat(compact(info.likes), 'Likes')}${stat(compact(info.views), 'Views')}${stat(info.date, 'Published')}</div>${info.desc ? `<div class="tw-d-text">${esc(info.desc)}</div>` : '<div class="tw-note">No description.</div>'}`;
+  const stat = (n: string, l: string) => n ? `<div class="tw-stat card"><b>${esc(n)}</b><span>${l}</span></div>` : '';
+  $('dBody').innerHTML = `<div class="tw-d-title">${esc(info.title)}</div>${info.channel ? `<div class="tw-d-chan"><span class="chip">${esc(info.channel)}</span></div>` : ''}<div class="tw-stats">${stat(compact(info.likes), 'Likes')}${stat(compact(info.views), 'Views')}${stat(info.date, 'Published')}</div>${info.desc ? `<div class="tw-d-text card">${esc(info.desc)}</div>` : '<div class="tw-note">No description.</div>'}`;
   dsheet.hidden = false; sheetScrim.hidden = false; dsheet.classList.remove('tw-closing'); $('dBody').scrollTop = 0;
 }
 function closeD(): void { dsheet.classList.add('tw-closing'); sheetScrim.hidden = true; setTimeout(() => { if (dsheet.classList.contains('tw-closing')) dsheet.hidden = true; }, 230); }

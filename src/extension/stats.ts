@@ -12,6 +12,7 @@ import { buildReport, sendReport, type AppFacts } from '../core/diagnostics.ts';
 import { SYNC_PATH, makeCode, normalizeAddress, normalizeCode, pairingLink } from '../core/sync.ts';
 import { NO_ACCOUNT, cleanAccount, listAccounts, reassign } from '../core/accounts.ts';
 import { countUnknown, healChannels } from '../core/heal.ts';
+import { applyShortAnswers, idsToCheck } from '../core/shorts-repair.ts';
 import { LEGACY_ID, RECORDED_ID, groupOf, groupImports, importIdFor, removeImport, upsertImport, visibleWatches, type ImportInfo } from '../core/imports.ts';
 import { allWatches, clearWatches, getMeta, putWatches, removeWatches, setMeta } from './db.ts';
 import { findPhones, listenForPhone, type Phone, readSafetyCopy, safetyCopy, type SafetyCopy, autoCheckOn, canUseHelper, helperInfo, installViaHelper, type HelperInfo, canUpdateInPlace, checkNow, currentVersion, installUpdate, isUpdate, lastState, nativeApp, pickFolder, storedFolderName, type UpdateState } from './updater.ts';
@@ -55,6 +56,52 @@ const state = {
   top: { kind: 'channels' as 'channels' | 'videos', by: 'plays' as 'plays' | 'ms' }, metric: 'auto' as 'auto' | 'plays' | 'ms', historyLimit: 100, notice: null as { kind: 'ok' | 'bad'; text: string } | null,
 };
 
+/** Finding the Shorts among imported watches (Takeout calls every one a plain video): asks YouTube about each distinct id, a batch at a time. */
+const shortsFix = { running: false, stop: false, total: 0, done: 0, found: 0, msg: '' };
+async function findShorts(): Promise<void> {
+  if (shortsFix.running) return;
+  const known = await getMeta<Record<string, boolean>>('shortChecks', {});
+  const ids = idsToCheck(state.all, known);
+  Object.assign(shortsFix, { running: true, stop: false, total: ids.length, done: 0, found: 0, msg: '' });
+  render();
+  const BATCH = 30;
+  for (let i = 0; i < ids.length && !shortsFix.stop; i += BATCH) {
+    const batch = ids.slice(i, i + BATCH);
+    let r: { shorts: string[]; checked: number; error: string };
+    try {
+      const n = appNative();
+      if (n?.checkShorts) r = JSON.parse(await new Promise<string>((res) => setTimeout(() => res(n.checkShorts!(JSON.stringify(batch))), 0)));
+      else r = await checkShortsExt(batch);
+    } catch (err) { r = { shorts: [], checked: 0, error: String((err as Error)?.message || err).slice(0, 80) }; }
+    if (r.error) { shortsFix.msg = `Stopped: ${r.error}. Tap Find Shorts again to carry on where it stopped.`; break; }
+    for (const id of batch) known[id] = r.shorts.includes(id);
+    shortsFix.done += batch.length; shortsFix.found += r.shorts.length;
+    await setMeta('shortChecks', known);
+    const changed = applyShortAnswers(state.all, known);
+    if (changed.length) { await putWatches(changed); const by = new Map(changed.map((w) => [w.id, w])); state.all = state.all.map((w) => by.get(w.id) ?? w); }
+    if (state.tab === 'data') render();
+    await new Promise((res) => setTimeout(res, 400)); // gentle on YouTube
+  }
+  shortsFix.running = false;
+  if (!shortsFix.msg) shortsFix.msg = shortsFix.stop ? 'Stopped.' : `Done: ${shortsFix.found} Shorts found among ${shortsFix.done} videos.`;
+  render();
+}
+/** The browser extension asks youtube.com itself (it holds that host permission): a Short's address answers, a video's redirects. */
+async function checkShortsExt(ids: string[]): Promise<{ shorts: string[]; checked: number; error: string }> {
+  const shorts: string[] = []; let checked = 0, error = '';
+  const queue = ids.slice();
+  await Promise.all(Array.from({ length: 4 }, async () => {
+    for (let id = queue.shift(); id && !error; id = queue.shift()) {
+      try {
+        const res = await fetch(`https://www.youtube.com/shorts/${id}`, { redirect: 'manual', credentials: 'omit' });
+        if (res.status === 429 || res.status >= 500) error = `YouTube answered ${res.status}`;
+        else { if (res.ok) shorts.push(id); checked++; }
+      } catch { error = 'the browser did not let this page ask youtube.com (allow the YouTube site access for the extension)'; }
+    }
+  }));
+  return { shorts, checked, error };
+}
+
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const initial = (s: string) => esc((s.trim()[0] ?? '?').toUpperCase());
 const dur = (ms: number) => (ms > 0 ? formatDuration(ms) : '—');
@@ -62,6 +109,10 @@ const dur = (ms: number) => (ms > 0 ? formatDuration(ms) : '—');
 /** Fills in channels that other watches already name (and stores the fix), so "Unknown channel" shrinks as the history learns. */
 async function heal(): Promise<number> {
   const fixed = healChannels(state.all);
+  const cache = await getMeta<Record<string, boolean>>('shortChecks', {});
+  const byId = new Map(fixed.map((w) => [w.id, w]));
+  for (const w of applyShortAnswers(state.all.map((x) => byId.get(x.id) ?? x), cache)) byId.set(w.id, w);
+  fixed.length = 0; fixed.push(...byId.values());
   if (!fixed.length) return 0;
   await putWatches(fixed);
   const by = new Map(fixed.map((w) => [w.id, w]));
@@ -456,6 +507,12 @@ function history(now: number): string {
  * file recorded), each with the profile it belongs to. A profile is only a label you choose (nothing is read from Google), so a file
  * from another Google account gets its own.
  */
+function shortsCard(): string {
+  const f = shortsFix, pct = f.total ? Math.round((f.done / f.total) * 100) : 0;
+  return `<h2>Shorts in imported files</h2><div class="card"><p class="muted">Google's file lists a Short as an ordinary video, so imported Shorts count as videos. TurboViewer can ask YouTube which of the imported ids are Shorts (one anonymous request per distinct video, a few at a time) and mark them. It remembers the answers, so a second import of the same file is marked at once. This can take a while for a long history; stopping and carrying on later is fine.</p>
+    <p class="form">${f.running ? `<button class="btn" id="shortsStop">Stop</button><span class="muted">${f.done} of ${f.total} (${pct}%) · ${f.found} Shorts found</span>` : `<button class="btn btn-accent" id="findShorts">Find Shorts</button>${f.msg ? `<span class="muted">${esc(f.msg)}</span>` : ''}`}</p></div>`;
+}
+
 function sourcesCard(): string {
   const groups = groupImports(state.all, state.imports);
   const profiles = listAccounts(state.all).filter((a) => a.name);
@@ -494,7 +551,7 @@ function youtubeLook(): string {
     <p class="muted">Applies to YouTube’s own captions (turn them on with CC in the player). <button class="btn" id="lk-reset-cap">Reset</button></p></div>`;
 }
 
-interface AppNative { feed?: (page: string) => string; feedMore?: () => void; feedReload?: () => void; setRecipe?: (json: string) => boolean; recipeVersion?: () => number; openYoutube?: (path: string) => void; adsBlocked?: () => boolean; setAdsBlocked?: (on: boolean) => void; pipAuto?: () => boolean; setPipAuto?: (on: boolean) => void; setFlag?: (key: string, on: boolean) => void; showKeyboard?: () => void; event?: (json: string) => void }
+interface AppNative { feed?: (page: string) => string; feedMore?: () => void; feedReload?: () => void; setRecipe?: (json: string) => boolean; recipeVersion?: () => number; openYoutube?: (path: string) => void; adsBlocked?: () => boolean; setAdsBlocked?: (on: boolean) => void; pipAuto?: () => boolean; setPipAuto?: (on: boolean) => void; setFlag?: (key: string, on: boolean) => void; showKeyboard?: () => void; event?: (json: string) => void; checkShorts?: (idsJson: string) => string }
 const appNative = () => (globalThis as unknown as { TVNative?: AppNative }).TVNative;
 
 /** Settings that only exist in the Android app (the extension leaves them to the browser). */
@@ -708,6 +765,7 @@ function data(): string {
   <h2>Import Google Takeout</h2><div class="card"><p class="muted">In <a href="https://takeout.google.com" target="_blank" rel="noreferrer noopener"><u>takeout.google.com</u></a> choose only YouTube → History, with History in <b>JSON</b> format, then pick <code>watch-history.json</code> here (you can pick several). It is read on this device and never uploaded.</p>
   <div class="form"><label class="btn btn-accent file-btn">Choose watch-history.json<input type="file" id="takeout" accept=".json,application/json" multiple hidden></label></div></div>
   ${sourcesCard()}
+  ${shortsCard()}
   ${safetyCard()}
   <h2>Backup and restore</h2><div class="card">
     <p>A backup is one file with <b>every profile</b>: what TurboViewer recorded and each imported file, with their profiles and hidden settings. Restoring merges it in and never duplicates, so it is safe to restore the same file twice, or a backup from another device.</p>
@@ -974,6 +1032,13 @@ function wire(): void {
     if (appNative()?.openYoutube) appNative()!.openYoutube!(path); else openYoutube(path);
   });
   armScrollGuard();
+  // theme picker taps: what was tapped (its index among the tiles/swatches) and what the page ended up wearing, so a tap that lands on the neighbour shows in the report
+  document.addEventListener('pointerup', (e) => {
+    const t = (e.target as HTMLElement | null)?.closest?.('.tt-tile, .tt-swatch'); if (!t) return;
+    const all = [...t.parentElement!.children]; const idx = all.indexOf(t); const kind = t.classList.contains('tt-tile') ? 'ui' : 'colour';
+    const r = document.documentElement; const before = `${r.dataset.ui}/${r.dataset.theme}/${r.dataset.mode ?? ''}`;
+    setTimeout(() => ev({ e: 'picker-tap', kind, idx, of: all.length, before, after: `${r.dataset.ui}/${r.dataset.theme}/${r.dataset.mode ?? ''}`, y: Math.round(window.scrollY) }), 600);
+  }, true);
   // In the app a tap on a text field must take the focus from the hidden YouTube view and open the keyboard
   let focusAt = 0;
   const ev = (o: Record<string, unknown>) => { try { appNative()?.event?.(JSON.stringify(o)); } catch { /* not in the app */ } };
@@ -1002,6 +1067,8 @@ function wire(): void {
     if (nav) { goScreen(nav.dataset.screen as Screen); return; }
     // the extension's Home: YouTube's Home is read only after the person allowed it (Firefox asks; permissions.request needs this click, before any await)
     if ((e.target as HTMLElement).closest('#feedAllow')) { void allowYoutube(); return; }
+    if ((e.target as HTMLElement).closest('#findShorts')) { void findShorts(); return; }
+    if ((e.target as HTMLElement).closest('#shortsStop')) { shortsFix.stop = true; return; }
     if ((e.target as HTMLElement).closest('#feedRetry')) { state.feed = null; void fetchHomeExt(); return; }
     const fb = (e.target as HTMLElement).closest<HTMLElement>('#feedMore,#feedReload');
     if (fb) { if (fb.id === 'feedMore') { const b = fb as HTMLButtonElement; b.textContent = 'Loading…'; b.disabled = true; b.dataset.busy = String(state.feed?.cards.length ?? 0); setTimeout(() => { if (b.disabled) { b.textContent = 'Load more'; b.disabled = false; } }, 8000); appNative()?.feedMore?.(); } else { state.feed = null; render(); appNative()?.feedReload?.(); } return; }
@@ -1205,6 +1272,8 @@ function wire(): void {
     else return;
     if (t === 'home') void loadFeed().then(render);
     state.notice = null; render(); jumpTop();
+    // every screen pops in like the Shorts controls do (owner)
+    const vw = document.getElementById('view'); if (vw) { vw.classList.remove('tv-enter'); void vw.offsetWidth; vw.classList.add('tv-enter'); }
   };
   // the app has a new or longer feed list for our Home
   (window as unknown as { __tvFeedReload?: () => void }).__tvFeedReload = () => { if (state.tab !== 'home') return; state.feed = null; render(); jumpTop(true); appNative()?.feedReload?.(); };
