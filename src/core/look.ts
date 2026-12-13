@@ -33,6 +33,8 @@ export const hexOr = (v: unknown, d: string): string => (typeof v === 'string' &
 const clamp = (n: number, a: number, b: number) => Math.max(a, Math.min(b, n));
 
 /** Reads a saved look, including the round-4 shape (`page: { mode, accent }`), into the current one. A page theme is on unless switched off. */
+/** Defaults that depend on where the code runs: the Android app turns TurboViewer's player controls on unless the person chose otherwise (round 15). */
+export const lookDefaults = { ownPlayer: false };
 export function normalizeLook(raw: unknown): Look {
   const r = (raw && typeof raw === 'object' ? raw : {}) as { captions?: Partial<Captions>; page?: unknown; theme?: unknown; quality?: unknown; ownPlayer?: unknown };
   const c = r.captions ?? {};
@@ -44,7 +46,7 @@ export function normalizeLook(raw: unknown): Look {
     edge: c.edge === 'shadow' || c.edge === 'outline' || c.edge === 'none' ? c.edge : DEFAULT_CAPTIONS.edge,
     font: CAPTION_FONTS.some(([v]) => v === c.font) ? c.font! : 'default',
   };
-  return { captions, page: r.page === 'off' ? 'off' : 'app', theme: normalizeTokens(r.theme), quality: QUALITIES.some(([v]) => v === r.quality) ? (r.quality as string) : 'auto', ownPlayer: r.ownPlayer === true };
+  return { captions, page: r.page === 'off' ? 'off' : 'app', theme: normalizeTokens(r.theme), quality: QUALITIES.some(([v]) => v === r.quality) ? (r.quality as string) : 'auto', ownPlayer: typeof r.ownPlayer === 'boolean' ? r.ownPlayer : lookDefaults.ownPlayer };
 }
 
 export function normalizeTokens(raw: unknown): ThemeTokens | null {

@@ -30,6 +30,8 @@
   };
 
   // Picture in picture: the app asks the page to show only the video while its window is small.
+  // the PiP window's height/width: the page stays portrait and only the player takes this shape (see MainActivity.fitPip)
+  window.__tvPipAr = function (ar) { if (ar > 0.2 && ar < 5) document.documentElement.style.setProperty('--tv-pip-ar', String(ar)); };
   window.__tvPip = function (on) {
     var root = document.documentElement;
     if (!document.getElementById('tv-pip-css')) {
@@ -40,7 +42,7 @@
       // Only on other pages (the player sits at the top of the page) is the video moved, and only the one video marked below.
       // An earlier version moved EVERY <video> to the same full-window box, including the neighbouring Shorts YouTube keeps loaded;
       // its "which Short is in view" logic then paused and played them in turn, every half second.
-      st.textContent = 'html.tv-pip,html.tv-pip body{background:#000!important;overflow:hidden!important}html.tv-pip.tv-pip-fill #movie_player,html.tv-pip.tv-pip-fill .html5-video-player{position:fixed!important;left:0!important;top:0!important;width:100vw!important;height:100vh!important;max-width:none!important;z-index:2147483647!important;background:#000!important;transform:none!important}html.tv-pip.tv-pip-fill video{left:0!important;top:0!important;width:100vw!important;height:100vh!important;object-fit:contain!important;transform:none!important}html.tv-pip.tv-pip-fill .ytp-chrome-bottom,html.tv-pip.tv-pip-fill .ytp-chrome-top,html.tv-pip.tv-pip-fill .ytp-gradient-bottom,html.tv-pip.tv-pip-fill .ytp-gradient-top,html.tv-pip.tv-pip-fill .ytp-large-play-button,html.tv-pip.tv-pip-fill .player-controls-content,html.tv-pip.tv-pip-fill tv-player-skin{opacity:0!important;pointer-events:none!important}';
+      st.textContent = 'html.tv-pip,html.tv-pip body{background:#000!important;overflow:hidden!important}html.tv-pip.tv-pip-fill #movie_player,html.tv-pip.tv-pip-fill .html5-video-player{position:fixed!important;left:0!important;top:0!important;width:100vw!important;height:calc(100vw*var(--tv-pip-ar,1.7778))!important;max-width:none!important;z-index:2147483647!important;background:#000!important;transform:none!important}html.tv-pip.tv-pip-fill video{left:0!important;top:0!important;width:100vw!important;height:calc(100vw*var(--tv-pip-ar,1.7778))!important;object-fit:contain!important;transform:none!important}html.tv-pip.tv-pip-fill .ytp-chrome-bottom,html.tv-pip.tv-pip-fill .ytp-chrome-top,html.tv-pip.tv-pip-fill .ytp-gradient-bottom,html.tv-pip.tv-pip-fill .ytp-gradient-top,html.tv-pip.tv-pip-fill .ytp-large-play-button,html.tv-pip.tv-pip-fill .player-controls-content,html.tv-pip.tv-pip-fill ytm-mobile-top-bar-renderer,html.tv-pip.tv-pip-fill header,html.tv-pip.tv-pip-fill #header-bar,html.tv-pip.tv-pip-fill tv-player-skin{opacity:0!important;pointer-events:none!important}';
       (document.head || root).appendChild(st);
     }
     var prev = document.querySelectorAll('video[data-tv-pip]');
@@ -83,6 +85,18 @@
   document.addEventListener('pause', function (ev) { if (!pipAt && ev.target === activeVideo() && Date.now() - (window.__tvPlayPauseAt || 0) > 1500) lastPauseAt = Date.now(); }, true);
   document.addEventListener('visibilitychange', function () { if (document.visibilityState !== 'visible') lastHiddenAt = Date.now(); if (pipAt) pipEvent('pip-visibility', {}); }, true);
   window.addEventListener('resize', function () { lastResizeAt = Date.now(); if (pipAt && Date.now() - pipAt < 5000) pipEvent('pip-resize', {}); });
+  // Who stops the video in PiP, and does the page ask for full screen: function and script file names only (never page text), kept for the report.
+  function frames() {
+    try { return String(new Error().stack || '').split('\n').slice(3, 7).map(function (l) { var m = /at\s+([\w$.<>\[\] ]{1,40})\s+\(?[^)]*?\/([\w.-]{1,40})(?:\?[^:)]*)?:(\d+)/.exec(l); return m ? m[1].trim() + '@' + m[2] + ':' + m[3] : ''; }).filter(Boolean).join(' < '); } catch (e) { return ''; }
+  }
+  try {
+    var origPause = HTMLMediaElement.prototype.pause;
+    HTMLMediaElement.prototype.pause = function () { if (pipAt && this === activeVideo()) pipEvent('pip-pause-call', { by: frames() }); return origPause.apply(this, arguments); };
+    ['requestFullscreen', 'webkitRequestFullscreen', 'webkitEnterFullscreen'].forEach(function (n) {
+      [Element.prototype, HTMLVideoElement.prototype].forEach(function (pr) { var f = pr[n]; if (typeof f !== 'function' || f.__tv) return; var w = function () { if (pipAt) pipEvent('pip-fullscreen-call', { api: n }); return f.apply(this, arguments); }; w.__tv = 1; pr[n] = w; });
+    });
+    document.addEventListener('fullscreenchange', function () { if (pipAt) pipEvent('pip-fullscreenchange', { on: !!document.fullscreenElement }); }, true);
+  } catch (e) { /* diagnostics only */ }
   function pipWatch(on) {
     if (on && !pipAt) {
       var now = Date.now(), pausedAgo = lastPauseAt ? now - lastPauseAt : -1;

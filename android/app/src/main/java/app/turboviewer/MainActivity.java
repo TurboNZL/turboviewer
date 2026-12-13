@@ -509,6 +509,13 @@ public class MainActivity extends Activity {
             return;
         }
         int w = Math.max(pw, pagePxW > 0 ? pagePxW : pw), h = Math.max(1, Math.round(w * (ph / (float) pw)));
+        // Round 15: the report showed a landscape video pausing ~160 ms after PiP starts, again after every resume, while portrait Shorts kept playing. The only
+        // difference in the page was its shape: laid out wider than tall, mobile YouTube treats the window as "landscape, go full screen", which cannot work here.
+        // So the page keeps a PORTRAIT layout (at least 10% taller than wide); the video is drawn as a landscape strip at its top (--tv-pip-ar, below) and the
+        // window shows that strip (the WebView is scaled to the window's width and clipped).
+        float ar = ph / (float) pw;
+        if (h < Math.round(w * 1.1f)) h = Math.round(w * 1.1f);
+        yt.evaluateJavascript("window.__tvPipAr&&__tvPipAr(" + ar + ")", null);
         float k = pw / (float) w;
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) yt.getLayoutParams();
         if (lp.width != w || lp.height != h) yt.setLayoutParams(new FrameLayout.LayoutParams(w, h));

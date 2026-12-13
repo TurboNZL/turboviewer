@@ -1,5 +1,5 @@
 import { themeSelects, themes, watchThemeTokens } from './appearance.ts';
-import { QUALITIES, CAPTION_BG_COLOURS, CAPTION_FONTS, CAPTION_SIZES, CAPTION_TEXT_COLOURS, DEFAULT_CAPTIONS, captionFamily, captionShadow, normalizeLook, rgba, type Look, type ThemeTokens } from '../core/look.ts';
+import { QUALITIES, CAPTION_BG_COLOURS, CAPTION_FONTS, CAPTION_SIZES, CAPTION_TEXT_COLOURS, DEFAULT_CAPTIONS, captionFamily, captionShadow, lookDefaults, normalizeLook, rgba, type Look, type ThemeTokens } from '../core/look.ts';
 import { DAY, channelUrl, completion, formatDuration, thumbUrl, watchUrl, type Watch } from '../core/model.ts';
 import { RANGES, computeStats, timeSeries, type Stats, type TopRow } from '../core/stats.ts';
 import { computeInsights } from '../core/insights.ts';
@@ -922,6 +922,7 @@ const restore = (file: File) => serial(async () => {
   } catch (e) { notice('bad', (e as Error).message); }
 });
 
+if (nativeApp()) lookDefaults.ownPlayer = true; // same default as the page script in the app
 const saveLook = () => setMeta('look', state.look);
 
 /** A switch was flipped. */

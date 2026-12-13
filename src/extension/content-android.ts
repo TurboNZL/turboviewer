@@ -1,6 +1,8 @@
 import { start } from './content.ts';
 import { applyLook, captionInfo } from './page-look.ts';
-import { normalizeLook } from '../core/look.ts';
+import { lookDefaults, normalizeLook } from '../core/look.ts';
+
+lookDefaults.ownPlayer = true; // the app's player is TurboViewer's unless the person switched it off
 import { startShorts } from './shorts.ts';
 import { startFeeds } from './feed-collect.ts';
 import { startShortsPage } from './shorts-page.ts';
