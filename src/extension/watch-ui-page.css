@@ -10,7 +10,7 @@ button { font: inherit; color: inherit; }
 .tw-stage.tw-mini-mode .tw-top, .tw-stage.tw-mini-mode .tw-scroll { display: none; }
 .tw-stage.tw-mini-mode .tw-video { top: 0; height: 100%; }
 html.tw-mini-doc, html.tw-mini-doc body { background: transparent !important; }
-.tw-shade { position: absolute; left: 0; right: 0; bottom: 0; height: 70%; background: linear-gradient(to top, rgba(0,0,0,.62), rgba(0,0,0,0)); pointer-events: none; transition: opacity .18s; }
+.tw-shade { position: absolute; left: 0; right: 0; bottom: 0; height: 55%; background: linear-gradient(to top, rgba(0,0,0,.5), rgba(0,0,0,0)); pointer-events: none; transition: opacity .18s; }
 .tw-ctl { position: absolute; left: 0; right: 0; bottom: 0; padding: 0 8px 4px; transition: opacity .18s; }
 .tw-stage.tw-idle .tw-ctl, .tw-stage.tw-idle .tw-shade { opacity: 0; pointer-events: none; }
 .tw-row { display: flex; align-items: center; gap: 2px; }
@@ -82,3 +82,8 @@ html.tw-mini-doc, html.tw-mini-doc body { background: transparent !important; }
 .tw-note button { margin-top: 12px; }
 .tw-skel { height: 56px; margin: 10px 0; border-radius: var(--radius, 12px); background: hsl(var(--fg) / .07); }
 .tw-btn { appearance: none; border: 0; padding: 9px 16px; border-radius: 999px; background: hsl(var(--accent)); color: hsl(var(--accent-fg, var(--bg))); font-weight: 600; }
+
+.tw-stage.tw-loading .tw-video { background: hsl(var(--bg)); }
+.tw-stage.tw-loading .tw-ctl, .tw-stage.tw-loading .tw-shade, .tw-stage.tw-loading .tw-badge { display: none; }
+.tw-stage.tw-loading .tw-video::after { content: ''; position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%; border: 3px solid hsl(var(--fg) / .15); border-top-color: hsl(var(--accent)); animation: tw-spin .8s linear infinite; }
+@keyframes tw-spin { to { transform: rotate(360deg); } }

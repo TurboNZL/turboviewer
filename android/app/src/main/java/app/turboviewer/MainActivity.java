@@ -87,6 +87,8 @@ public class MainActivity extends Activity {
     private boolean watchReady, watchFailed, watchOn;
     /** Where the video sits in the YouTube view, in CSS px (reported by the page), and the app's own screen is laid exactly over it. */
     private int watchTop, watchHeight;
+    /** The id of a video being opened: our player screen covers YouTube's page from the tap until that video's data arrives (so YouTube's own watch page never shows). */
+    private String watchLoadingId = "";
     private LinearLayout dockBox;
     private boolean dockReady;
     private String dockScreen = "";
@@ -561,10 +563,27 @@ public class MainActivity extends Activity {
         mark("watchUiFailed");
     }
 
+    /** Opening a /watch address: cover YouTube's own page at once with our screen's loading state. */
+    private void beginWatchLoading(String path) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("^/watch\\?v=([\\w-]{6,20})").matcher(path);
+        if (!m.find() || !watchReady || !ownPlayerOn()) return;
+        final String id = m.group(1);
+        watchLoadingId = id;
+        watchOn = false;
+        watchWeb.evaluateJavascript("window.__tvWatchLoading&&__tvWatchLoading(" + JSONObject.quote(id) + ")", null);
+        ui.postDelayed(() -> {
+            if (id.equals(watchLoadingId)) {
+                watchLoadingId = "";
+                updateWatchUi();
+            }
+        }, 9000);
+    }
+
     private void onWatchState(String json) {
         try {
             JSONObject o = new JSONObject(json);
             watchOn = o.optBoolean("on", false);
+            if (!watchLoadingId.isEmpty() && watchOn && watchLoadingId.equals(o.optString("id"))) watchLoadingId = "";
             if (watchOn) {
                 watchTop = o.optInt("top", 0);
                 watchHeight = o.optInt("h", 0);
@@ -579,7 +598,8 @@ public class MainActivity extends Activity {
     /** Lays the screen over the video (or over the corner player) and shows it only where it belongs. */
     private void updateWatchUi() {
         if (watchWeb == null) return;
-        boolean show = watchReady && ownPlayerOn() && watchOn && !inPip && currentPath.startsWith("/watch") && (mini || (!showingStats && yt.getVisibility() == View.VISIBLE));
+        boolean loading = !watchLoadingId.isEmpty();
+        boolean show = watchReady && ownPlayerOn() && !inPip && ((watchOn && currentPath.startsWith("/watch")) || loading) && (mini || (!showingStats && yt.getVisibility() == View.VISIBLE));
         if (show) {
             FrameLayout.LayoutParams lp;
             float d = getResources().getDisplayMetrics().density;
@@ -665,13 +685,20 @@ public class MainActivity extends Activity {
     /** Shrinks the playing video into a small window in the corner and shows our own Home around it. The YouTube page keeps its whole portrait layout (it is only scaled and
      *  clipped to the video strip, like fitPip does for the PiP window), so YouTube never sees a small or landscape window and keeps playing. */
     private void enterMini() {
-        if (mini || showingStats || !currentPath.startsWith("/watch")) return;
-        mini = true;
-        yt.evaluateJavascript("window.__tvMini&&__tvMini(true)", null);
+        if (!startMini()) return;
         showHome(false);
         layoutMini();
         updateWatchUi();
         addEvent("{\"e\":\"mini-enter\"}");
+    }
+
+    /** The corner player starts (without choosing the screen around it): true when a video is on screen to shrink. Any dock tab pressed during a video does this first,
+     *  so the video keeps playing in the corner instead of disappearing (owner: "I click home again and the video is just gone"). */
+    private boolean startMini() {
+        if (mini || showingStats || !currentPath.startsWith("/watch")) return false;
+        mini = true;
+        yt.evaluateJavascript("window.__tvMini&&__tvMini(true)", null);
+        return true;
     }
 
     private void layoutMini() {
@@ -1048,6 +1075,16 @@ public class MainActivity extends Activity {
 
     /** What the stats page may call. It is only ever given our own files (the page cannot navigate anywhere else with this object). */
     private final class StatsBridge {
+        /** A text field on our own pages was tapped: take the focus from the hidden YouTube view and open the keyboard (owner: tapping the search field did nothing). */
+        @JavascriptInterface
+        public void showKeyboard() {
+            runOnUiThread(() -> {
+                stats.requestFocus();
+                android.view.inputmethod.InputMethodManager imm = (android.view.inputmethod.InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+                if (imm != null) imm.showSoftInput(stats, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
+            });
+        }
+
         @JavascriptInterface
         public String getWatches() {
             return store.allJson();
@@ -1171,6 +1208,8 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> {
                 fromOwnHome = appScreen.equals("home");
                 appScreen = "";
+                if (mini) exitMini(); // a new video replaces the corner one
+                beginWatchLoading(path);
                 goYoutube(path);
             });
         }
@@ -1323,6 +1362,7 @@ public class MainActivity extends Activity {
 
     /** Shows the web page (stats, data, You, appearance and updates) on one of its tabs; `screen` is what the dock lights up. */
     private void showScreen(String screen, String tab) {
+        if (startMini()) { layoutMini(); updateWatchUi(); }
         // switching screens: keep the page invisible until it shows the new one, so the old screen does not flash first (owner, round 10)
         boolean change = !showingStats || !screen.equals(appScreen);
         if (change) { stats.setAlpha(0f); stats.postDelayed(() -> stats.setAlpha(1f), 1500); }

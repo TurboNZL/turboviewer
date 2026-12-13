@@ -494,7 +494,7 @@ function youtubeLook(): string {
     <p class="muted">Applies to YouTube’s own captions (turn them on with CC in the player). <button class="btn" id="lk-reset-cap">Reset</button></p></div>`;
 }
 
-interface AppNative { feed?: (page: string) => string; feedMore?: () => void; feedReload?: () => void; setRecipe?: (json: string) => boolean; recipeVersion?: () => number; openYoutube?: (path: string) => void; adsBlocked?: () => boolean; setAdsBlocked?: (on: boolean) => void; pipAuto?: () => boolean; setPipAuto?: (on: boolean) => void; setFlag?: (key: string, on: boolean) => void }
+interface AppNative { feed?: (page: string) => string; feedMore?: () => void; feedReload?: () => void; setRecipe?: (json: string) => boolean; recipeVersion?: () => number; openYoutube?: (path: string) => void; adsBlocked?: () => boolean; setAdsBlocked?: (on: boolean) => void; pipAuto?: () => boolean; setPipAuto?: (on: boolean) => void; setFlag?: (key: string, on: boolean) => void; showKeyboard?: () => void }
 const appNative = () => (globalThis as unknown as { TVNative?: AppNative }).TVNative;
 
 /** Settings that only exist in the Android app (the extension leaves them to the browser). */
@@ -969,6 +969,8 @@ function wire(): void {
     if (appNative()?.openYoutube) appNative()!.openYoutube!(path); else openYoutube(path);
   });
   armScrollGuard();
+  // In the app a tap on a text field must take the focus from the hidden YouTube view and open the keyboard
+  document.addEventListener('focusin', (e) => { if ((e.target as HTMLElement | null)?.matches?.('input[type=text], input[type=search], input[type=password], textarea')) appNative()?.showKeyboard?.(); });
   document.addEventListener('click', async (e) => {
     const sw = (e.target as HTMLElement).closest<HTMLElement>('[role=switch]');
     if (sw?.id) { const on = sw.getAttribute('aria-checked') !== 'true'; sw.setAttribute('aria-checked', String(on)); await toggled(sw.id, on); return; }

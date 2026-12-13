@@ -54,12 +54,21 @@ function setMode(m: 'full' | 'mini'): void {
   mode = m; stage.classList.toggle('tw-mini-mode', m === 'mini'); document.documentElement.classList.toggle('tw-mini-doc', m === 'mini'); $('mini').hidden = m !== 'mini'; ctl.hidden = m === 'mini';
   if (m === 'full') wake();
 }
-const w = window as unknown as { __tvWatchState?: (j: string) => void; __tvWatchMode?: (m: string) => void; __tvTheme?: () => void };
+const w = window as unknown as { __tvWatchLoading?: (id: string) => void; __tvWatchState?: (j: string) => void; __tvWatchMode?: (m: string) => void; __tvTheme?: () => void };
 w.__tvWatchState = (json) => {
   let n: WatchState & { top?: number; h?: number };
   try { n = JSON.parse(json) as WatchState & { top?: number; h?: number }; } catch { return; }
+  if (loadingFor && n.id === loadingFor) endLoading();
   st = n; place(n.top, n.h); render();
 };
+// A video is being opened (from Home, or an up-next card): cover YouTube's own page, which shows through until the video's data arrives (owner: "youtube's page shines through").
+let loadingFor = '', loadTimer = 0;
+function endLoading(): void { loadingFor = ''; stage.classList.remove('tw-loading'); clearTimeout(loadTimer); }
+function startLoading(id: string): void {
+  loadingFor = id || 'x'; stage.classList.add('tw-loading'); clearTimeout(loadTimer); loadTimer = window.setTimeout(endLoading, 9000);
+  info = { id: '', title: '', channel: '', channelId: '', avatar: '', views: '', likes: '', date: '', desc: '', liked: false, disliked: false, canLike: false }; descOpen = false; renderInfo(); $('scroll').scrollTop = 0;
+}
+w.__tvWatchLoading = (id) => startLoading(id);
 /** The video region sits exactly where YouTube's page has the video (its position and height in CSS px; the strip under the top bar), our page below it. */
 function place(top?: number, h?: number): void {
   const t = Math.max(0, Math.min(400, Math.round(top ?? 0))), hh = h && h > 40 ? Math.round(h) : Math.round(innerWidth * 9 / 16);
@@ -165,7 +174,7 @@ function renderRelated(): void {
   $('scroll').classList.toggle('tw-norel', !list.length);
 }
 w2().__tvWatchRelated = (json) => { try { related = (JSON.parse(json) as { cards?: FeedCard[] }).cards ?? []; } catch { return; } renderRelated(); };
-rel.addEventListener('click', (e) => { const c = (e.target as HTMLElement).closest<HTMLElement>('[data-path]'); if (c?.dataset.path) cmd({ a: 'open', path: c.dataset.path }); });
+rel.addEventListener('click', (e) => { const c = (e.target as HTMLElement).closest<HTMLElement>('[data-path]'); if (!c?.dataset.path) return; startLoading(/[?&]v=([\w-]{6,20})/.exec(c.dataset.path)?.[1] ?? ''); cmd({ a: 'open', path: c.dataset.path }); });
 
 // comments: a sheet, loaded from YouTube's own data endpoint by the page
 const sheet = $('sheet'), sheetScrim = $('sheetScrim'), list = $('list');

@@ -12,7 +12,7 @@ import { findCommentsToken, parseComments, safePicture } from '../core/comments.
 type Api = HTMLElement & { getAvailableQualityLevels?: () => string[]; getPlaybackQuality?: () => string; setPlaybackQualityRange?: (a: string, b?: string) => void; setPlaybackQuality?: (q: string) => void; toggleSubtitles?: () => void; isSubtitlesOn?: () => boolean };
 type W = Window & { TVBridge?: { watch?: (j: string) => void; watchInfo?: (j: string) => void; watchComments?: (j: string) => void; event?: (j: string) => void }; __tvWatchCmd?: (j: string) => void; ytcfg?: { get?: (k: string) => unknown; data_?: Record<string, unknown> } };
 
-let infoLast = '';
+let infoLast = '', userMutedId = '', unmutedFor = '';
 let timer = 0, last = '', curLook: Look | null = null, wasOn = false;
 const onWatch = (doc: Document) => /^\/watch/.test(doc.defaultView?.location.pathname ?? '');
 const playerOf = (doc: Document) => doc.querySelector('#movie_player, .html5-video-player') as Api | null;
@@ -94,7 +94,7 @@ export function runWatchCommand(doc: Document, c: { a?: string; t?: number; d?: 
     case 'toggle': v.paused ? void v.play() : v.pause(); break;
     case 'seek': { const t = num(c.t, 0, Number.isFinite(v.duration) ? v.duration : 1e9); if (!Number.isNaN(t)) v.currentTime = t; break; }
     case 'by': { const d = num(c.d, -600, 600); if (!Number.isNaN(d)) v.currentTime = Math.max(0, Math.min(Number.isFinite(v.duration) ? v.duration : 1e9, v.currentTime + d)); break; }
-    case 'mute': v.muted = !v.muted; break;
+    case 'mute': v.muted = !v.muted; if (v.muted) userMutedId = idOf(doc); break;
     case 'rate': { const r = num(c.r, 0.25, 2); if (!Number.isNaN(r)) v.playbackRate = r; break; }
     case 'quality': {
       if (typeof c.q !== 'string') break;
@@ -114,6 +114,9 @@ function pass(doc: Document): void {
   // in full screen YouTube's own controls are the only ones on screen (our screen is a separate view under it), so they come back there
   root.classList.toggle('tv-own-player', want && !doc.fullscreenElement);
   if (!want) { if (wasOn) { wasOn = false; last = ''; try { w.TVBridge?.watch?.('{"on":false}'); } catch { /* the app is gone */ } } return; }
+  // YouTube starts a video muted in the app's WebView ("tap to unmute"): unmute it once, unless the person muted this video themselves
+  const vid = activeVideo(doc), id = idOf(doc);
+  if (vid && id && vid.muted && userMutedId !== id && unmutedFor !== id && !vid.paused) { unmutedFor = id; vid.muted = false; if (vid.volume === 0) vid.volume = 1; try { w.TVBridge?.event?.(JSON.stringify({ e: 'watch-unmuted' })); } catch { /* ignore */ } }
   const j = JSON.stringify(watchState(doc));
   if (j !== last) { last = j; wasOn = true; try { w.TVBridge?.watch?.(j); } catch { /* the app is gone */ } }
   const info = JSON.stringify(watchInfo(doc));
