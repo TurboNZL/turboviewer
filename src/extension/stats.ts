@@ -472,7 +472,7 @@ function sourcesCard(): string {
 }
 
 /** An on/off control drawn by the theme (a native checkbox is the OS's control). Clicking it goes through `toggled()`. */
-const sw = (id: string, on: boolean, label: string, note = '') => `<div class="row sw-row"><div class="grow"><div class="t" id="${id}-l">${label}</div>${note ? `<div class="s">${note}</div>` : ''}</div><button type="button" class="switch" role="switch" id="${id}" aria-checked="${on}" aria-labelledby="${id}-l"><span></span></button></div>`;
+const sw = (id: string, on: boolean, label: string, note = '') => `<div class="row sw-row"><div class="grow"><div class="t" id="${id}-l">${label}</div>${note ? `<div class="s">${note}</div>` : ''}</div><input type="checkbox" class="switch" role="switch" id="${id}"${on ? ' checked' : ''} aria-labelledby="${id}-l"></div>`;
 /** A row of choices as theme buttons, the chosen one in the accent colour (instead of a drop-down). */
 const choices = (name: string, label: string, list: [string, string][], cur: string) => `<div class="form" role="radiogroup" aria-label="${label}"><span class="muted lbl">${label}</span>${list.map(([v, l]) => `<button type="button" class="btn${v === cur ? ' btn-accent' : ''}" role="radio" aria-checked="${v === cur}" data-choice="${name}" data-v="${v}">${l}</button>`).join('')}</div>`;
 const swatches = (name: string, label: string, list: string[], cur: string) => `<div class="form" role="radiogroup" aria-label="${label}"><span class="muted lbl">${label}</span>${list.map((c, i) => `<button type="button" class="tv-swatch" role="radio" aria-checked="${c === cur}" aria-label="${label} ${i + 1}" data-choice="${name}" data-v="${c}" style="--sw:${c}"></button>`).join('')}</div>`;
@@ -983,7 +983,7 @@ function wire(): void {
   document.addEventListener('pointerup', (e) => { const f = (e.target as HTMLElement | null)?.closest?.('.tv-search'); const i = f?.querySelector('input'); if (i && document.activeElement !== i) { ev({ e: 'search-tap' }); i.focus(); } });
   document.addEventListener('click', async (e) => {
     const sw = (e.target as HTMLElement).closest<HTMLElement>('[role=switch]');
-    if (sw?.id) { const on = sw.getAttribute('aria-checked') !== 'true'; sw.setAttribute('aria-checked', String(on)); await toggled(sw.id, on); return; }
+    if (sw?.id) { await toggled(sw.id, (sw as HTMLInputElement).checked); return; }
     // caption size by buttons, not a slider: a slider changed size when a finger scrolled past it on the phone (owner, round 12)
     const cs = (e.target as HTMLElement).closest<HTMLElement>('[data-capstep]');
     if (cs) { const c = state.look.captions; await setCaption('size', String(Math.min(CAPTION_SIZES.max, Math.max(CAPTION_SIZES.min, c.size + Number(cs.dataset.capstep) * CAPTION_SIZES.step)))); render(); return; }

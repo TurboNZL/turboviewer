@@ -70,7 +70,7 @@ assert.equal(saved.length, 1); assert.match(saved[0][0], /^turboviewer-backup-.*
 // the app updater: the page sees the app's version and offers the .apk through the app
 await goTab(stats, 'app');
 // app-only settings: ad switch, captions, page theme (saved through the native store the page script reads at start)
-await stats.waitForSelector('#adsOn'); await stats.click('#adsOn'); assert.equal(await stats.getAttribute('#adsOn', 'aria-checked'), 'false'); assert.equal(await stats.evaluate(() => localStorage.getItem('fake.ads')), 'off');
+await stats.waitForSelector('#adsOn'); await stats.click('#adsOn'); assert.equal(await stats.isChecked('#adsOn'), false); assert.equal(await stats.evaluate(() => localStorage.getItem('fake.ads')), 'off');
 const setSelA = (id, v) => stats.evaluate(([i, x]) => { const e = document.getElementById(i); e.value = x; e.dispatchEvent(new Event('change', { bubbles: true })); }, [id, v]);
 for (let i = 0; i < 5; i++) await stats.click('[data-capstep="1"]'); // 100% → 150% by the + button (no slider any more)
 await stats.click('[data-choice="edge"][data-v="outline"]'); await stats.click('#lk-page');

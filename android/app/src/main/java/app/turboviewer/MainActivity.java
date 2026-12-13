@@ -647,7 +647,16 @@ public class MainActivity extends Activity {
         }, 6000);
     }
 
+    private int watchRetries;
+
     private void watchGiveUp() {
+        if (watchRetries < 4) { // owner: rather than showing YouTube's own page, try our screen again
+            watchRetries++;
+            watchReady = false;
+            ui.postDelayed(() -> { watchWeb.loadUrl(WATCH_URL); ui.postDelayed(() -> { if (!watchReady) watchGiveUp(); }, 6000); }, 500);
+            mark("watchUiRetry");
+            return;
+        }
         watchFailed = true;
         watchReady = false;
         watchWeb.setVisibility(View.GONE);
@@ -1161,6 +1170,11 @@ public class MainActivity extends Activity {
             currentPath = path;
             runOnUiThread(() -> {
                 highlight(path);
+                if (mini && !path.startsWith("/watch")) { // YouTube went to its own Home (its own mini player): never show that, close the corner player
+                    yt.evaluateJavascript("document.querySelectorAll('video').forEach(function(v){v.pause()})", null);
+                    exitMini();
+                    yt.setVisibility(View.INVISIBLE);
+                }
                 if (wasShorts && path.startsWith("/shorts")) shortsStepEnd();
                 if (wasShorts != path.startsWith("/shorts")) refreshPip(); // previous/next Short buttons come and go with Shorts
                 updateShortsUi();
@@ -1588,14 +1602,17 @@ public class MainActivity extends Activity {
     }
 
     /** Shows the web page (stats, data, You, appearance and updates) on one of its tabs; `screen` is what the dock lights up. */
+    private String lastStatsScreen = "";
+
     private void showScreen(String screen, String tab) {
         useMainView();
         if (startMini()) { layoutMini(); updateWatchUi(); }
         // switching screens: keep the page invisible until it shows the new one, so the old screen does not flash first (owner, round 10)
-        boolean change = !showingStats; // blank only when coming from the YouTube view; between our own screens the old one stays until the new one shows (no black flash)
+        boolean change = !showingStats && !screen.equals(lastStatsScreen); // blank only when coming from the YouTube view; between our own screens the old one stays until the new one shows (no black flash)
         if (change) { stats.setAlpha(0f); stats.postDelayed(() -> stats.setAlpha(1f), 1500); }
         show(true);
         appScreen = screen;
+        lastStatsScreen = screen;
         highlight(null);
         statsTab(tab, 60);
     }
