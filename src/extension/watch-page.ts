@@ -138,7 +138,14 @@ function pass(doc: Document): void {
   // keep trying for the first seconds of each video, unless the person muted this video themselves
   const vid = activeVideo(doc), id = idOf(doc);
   if (id !== unmuteId) { unmuteId = id; unmuteTries = 0; }
-  if (vid && id && userMutedId !== id && unmuteTries < 12 && (vid.muted || vid.volume === 0) && !vid.paused) {
+  // (round 24) an ad that got past the blocking (the data pruning and the request rules): muted, run to its end, skipped as soon as it can be
+  const adPlaying = !!doc.querySelector('.html5-video-player.ad-showing, #movie_player.ad-showing');
+  if (adPlaying && vid) {
+    vid.muted = true;
+    if (isFinite(vid.duration) && vid.duration > 0 && vid.currentTime < vid.duration - 0.3) { try { vid.currentTime = vid.duration - 0.1; } catch { /* ignore */ } }
+    doc.querySelector<HTMLElement>('.ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button')?.click();
+  }
+  if (!adPlaying && vid && id && userMutedId !== id && unmuteTries < 12 && (vid.muted || vid.volume === 0) && !vid.paused) {
     unmuteTries++;
     playerCall(doc, 'unMute'); playerCall(doc, 'setVolume', 100);
     vid.muted = false; if (vid.volume === 0) vid.volume = 1;

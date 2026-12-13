@@ -67,6 +67,9 @@ for (const [target, out] of [['chrome', 'dist/extension'], ['firefox', 'dist/fir
   // the engine's base.css and its motion classes (modules/motion) go in FRONT of ours so our layout wins ties and the themes' component rules stay weaker
   writeFileSync(`${out}/stats.css`, `${readFileSync('node_modules/turbothemes/dist/base.css', 'utf8')}\n${readFileSync('src/extension/motion.css', 'utf8')}\n${readFileSync('src/extension/stats.css', 'utf8')}`);
   cpSync('extension/rules.json', `${out}/rules.json`);
+  cpSync('extension/ads-rules.json', `${out}/ads-rules.json`);
+  // (round 24) the ad data pruning the app has always had (TurboBox's), in youtube.com's own world before any of YouTube's scripts
+  cpSync('android/app/src/main/assets/adblock.js', `${out}/adblock.js`);
   cpSync('extension/meta.js', `${out}/meta.js`);
   cpSync('extension/icons', `${out}/icons`, { recursive: true });
   writeFileSync(`${out}/manifest.json`, JSON.stringify(manifestFor(target), null, 2));

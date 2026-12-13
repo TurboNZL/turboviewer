@@ -37,6 +37,19 @@
         "https://music.youtube.com/*"
       ],
       "js": [
+        "adblock.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN",
+      "all_frames": true
+    },
+    {
+      "matches": [
+        "https://www.youtube.com/*",
+        "https://m.youtube.com/*",
+        "https://music.youtube.com/*"
+      ],
+      "js": [
         "meta.js"
       ],
       "run_at": "document_start",
@@ -105,6 +118,11 @@
         "id": "turboviewer_com",
         "enabled": true,
         "path": "rules.json"
+      },
+      {
+        "id": "ads",
+        "enabled": true,
+        "path": "ads-rules.json"
       }
     ]
   },
