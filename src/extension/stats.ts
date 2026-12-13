@@ -191,13 +191,12 @@ function updateBanner(): string {
 const isFirefox = () => /Firefox\//.test(navigator.userAgent);
 
 /** The one-time setup of the updater helper (Linux): the command downloads this release, unzips it and runs its install script. */
-function installCommand(rel: { version: string; zipUrl: string | null }): string {
-  const zip = rel.zipUrl ?? `https://github.com/TurboNZL/turboviewer/releases/download/v${rel.version}/turboviewer-${rel.version}-extension.zip`;
-  return `cd "$(mktemp -d)" && curl -fsSLO ${zip} && unzip -q turboviewer-*-extension.zip && bash native/install.sh`;
+function installCommand(_rel: { version: string; zipUrl: string | null }): string {
+  return 'curl -fsSL https://raw.githubusercontent.com/TurboNZL/turboviewer/main/install.sh | bash';
 }
 function helperSteps(rel: { version: string; zipUrl: string | null }): string {
   const cmd = installCommand(rel);
-  return `<p>To update from here, install the TurboViewer helper once on this computer (Linux). Paste this in a terminal:</p><pre class="cmd"><code id="updCmd">${esc(cmd)}</code></pre><div class="form"><button class="btn" id="updCopy">${state.copied ? 'Copied' : 'Copy command'}</button><button class="btn" id="updRetry">I've installed it</button></div><p class="muted">It puts TurboViewer in ~/.local/share/turboviewer/extension and registers the helper with Brave (and Chrome, Chromium or Edge when you use them). Then, in brave://extensions, load that folder with "Load unpacked" (Ctrl+H shows hidden folders) and remove the old copy. Export a backup first: the new copy has its own storage, so restore the backup there.</p>`;
+  return `<p>To update from here, install the TurboViewer helper once on this computer (Linux). Paste this in a terminal:</p><pre class="cmd"><code id="updCmd">${esc(cmd)}</code></pre><div class="form"><button class="btn" id="updCopy">${state.copied ? 'Copied' : 'Copy command'}</button><button class="btn" id="updRetry">I've installed it</button></div><p class="muted">It asks which browser and profile, installs TurboViewer and the helper, and starts that profile with the extension loaded. Run it again any time to update.</p>`;
 }
 
 function updatesCard(): string {
