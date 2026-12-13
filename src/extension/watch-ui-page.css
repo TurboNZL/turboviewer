@@ -127,3 +127,5 @@ html.tw-desk .tw-home { appearance: none; border: 0; padding: 8px 14px; border-r
 .tw-stage.tw-fs-mode .tw-video { top: 0 !important; height: 100% !important; }
 html:has(.tw-fs-mode), html:has(.tw-fs-mode) body { background: transparent !important; }
 html:not(.tw-desk) .tw-sheet { top: var(--vbot, 28%); height: auto; } /* on a phone the sheets start where the video ends */
+html.tw-desk .tw-home { display: inline-flex; align-items: center; gap: 8px; }
+html.tw-desk .tw-home .tw-logo { width: 26px; height: 26px; display: block; }

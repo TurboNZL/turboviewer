@@ -285,7 +285,10 @@ if (isDesk()) {
 // On a computer (youtube.com): a way back to TurboViewer in the bar above the video (YouTube's own top bar is under this page)
 if (isDesk()) {
   const top = $('top'); top.removeAttribute('aria-hidden');
-  const b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-ghost tw-home'; b.textContent = '‹  TurboViewer'; b.setAttribute('aria-label', 'Back to TurboViewer');
+  const b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-ghost tw-home'; b.setAttribute('aria-label', 'TurboViewer Home'); b.title = 'Home';
+  const logo = document.createElement('img'); logo.src = 'icons/symbol.svg'; logo.alt = ''; logo.className = 'tw-logo'; // owner: the logo at the top takes you to Home
+  const name = document.createElement('span'); name.textContent = 'TurboViewer';
+  b.append(logo, name);
   b.addEventListener('click', () => cmd({ a: 'home' }));
   top.appendChild(b);
 }
