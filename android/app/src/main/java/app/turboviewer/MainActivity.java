@@ -278,7 +278,7 @@ public class MainActivity extends Activity {
         // is built from (2026.12.22 opened with nothing loading). It stays visible under the stats page until the Home cards arrive.
         if (!deep && ownHome()) { statsStartTab = "home"; showHome(false); }
         String entry = entryOf(getIntent()); // (round 23) TurboViewer's own entry opens Settings, the Twitch entry its screen
-        if (!deep && (entry.equals("settings") || entry.equals("twitch"))) { statsStartTab = entry.equals("settings") ? "app" : "tw"; openEntry(entry); }
+        if (!deep && (entry.equals("settings") || entry.equals("twitch"))) { statsStartTab = entry.equals("settings") ? "app" : null; openEntry(entry); }
         // The stats page is only needed when it is opened (or a little after the first page is up), so it does not compete with YouTube at start.
         yt.postDelayed(this::loadStatsOnce, 6000);
         // the Shorts tab loads with the app (owner: no wait when Shorts is tapped a moment after start)
@@ -1829,6 +1829,7 @@ public class MainActivity extends Activity {
     @Override
     public void onBackPressed() {
         if (ownFull) { setOwnFull(false, false); return; }
+        if (twShowing()) { if (twWeb.canGoBack()) twWeb.goBack(); else super.onBackPressed(); return; }
         if (customView != null) {
             if (customCallback != null) customCallback.onCustomViewHidden();
             fullscreen.removeView(customView);
@@ -1911,8 +1912,69 @@ public class MainActivity extends Activity {
 
     private void openEntry(String e) {
         if (e.equals("settings")) showSettings();
-        else if (e.equals("twitch")) showScreen("home", "tw"); // only a placeholder screen for now, with the dock
-        else if (showingStats) showHome(false); // YouTube: back to Home from Settings or Twitch; a video or Shorts on screen stays
+        else if (e.equals("twitch")) { showTwitch("/"); return; }
+        else if (showingStats) showHome(false);
+        setTwitchMode(false); // YouTube: back to Home from Settings or Twitch; a video or Shorts on screen stays
+    }
+
+    // ---------------------------------------------------------------- Twitch (round 24): its own dock and twitch.tv in a view of its own
+
+    private WebView twWeb;
+    private boolean twitchMode;
+
+    private boolean twShowing() { return twWeb != null && twWeb.getVisibility() == View.VISIBLE; }
+
+    /** Swaps the dock's entries: Twitch's own (Home, Browse, Following, Stats, Settings) while the Twitch entry is in use, YouTube's otherwise. */
+    private void setTwitchMode(boolean on) {
+        if (twitchMode == on) return;
+        twitchMode = on;
+        dockScreen = "";
+        if (dockWeb != null) dockWeb.evaluateJavascript("window.__tvDockSet&&__tvDockSet('" + (on ? "twitch" : "youtube") + "')", null);
+    }
+
+    private static boolean twitchHost(String h) {
+        return h != null && (h.equals("twitch.tv") || h.endsWith(".twitch.tv"));
+    }
+
+    /** Shows twitch.tv (path on m.twitch.tv) over everything else; a YouTube video pauses as it does for our own screens (the corner player keeps playing). */
+    private void showTwitch(String path) {
+        setTwitchMode(true);
+        if (twWeb == null) {
+            twWeb = new WebView(this);
+            WebSettings s = twWeb.getSettings();
+            s.setJavaScriptEnabled(true);
+            s.setDomStorageEnabled(true);
+            s.setMediaPlaybackRequiresUserGesture(false);
+            s.setUserAgentString(Policy.browserUserAgent(s.getUserAgentString()));
+            android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(twWeb, true);
+            twWeb.setBackgroundColor(0xFF0E0E10);
+            twWeb.setWebViewClient(new WebViewClient() {
+                @Override
+                public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                    Uri u = r.getUrl();
+                    String sc = u.getScheme();
+                    if (("https".equals(sc) || "http".equals(sc)) && twitchHost(u.getHost())) return false; // Twitch's own pages stay here
+                    if ("https".equals(sc) && r.isForMainFrame() && r.hasGesture()) { // anything else the person taps opens in their browser
+                        try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (RuntimeException ignored) { /* no browser */ }
+                    }
+                    return true;
+                }
+            });
+            twWeb.setVisibility(View.GONE);
+            content.addView(twWeb, new FrameLayout.LayoutParams(-1, -1));
+        }
+        show(true);
+        stats.setVisibility(View.GONE);
+        appScreen = path.equals("/") ? "tw-home" : path.endsWith("following") ? "tw-following" : "tw-browse";
+        twWeb.setVisibility(View.VISIBLE);
+        twWeb.bringToFront();
+        twWeb.onResume();
+        String want = "https://m.twitch.tv" + path;
+        String cur = twWeb.getUrl();
+        if (cur == null || !(path.equals("/") ? cur.equals(want) || cur.equals("https://m.twitch.tv/") : cur.startsWith(want))) twWeb.loadUrl(want);
+        dockScreen = "";
+        highlight(null);
+        addEvent("{\"e\":\"twitch\",\"page\":\"" + appScreen + "\"}");
     }
 
     private boolean entryOn(String alias) {
@@ -1941,6 +2003,7 @@ public class MainActivity extends Activity {
 
     private void show(boolean showStats) {
         warmHome = false;
+        if (twWeb != null && twWeb.getVisibility() == View.VISIBLE) { twWeb.setVisibility(View.GONE); twWeb.onPause(); }
         // leaving a Short or a video for one of our own screens stops it (owner's preference); the corner player is the one way to keep a video playing
         if (showStats) useMainView();
         if (showStats && !showingStats && !mini) pauseYoutube();
@@ -2189,6 +2252,9 @@ public class MainActivity extends Activity {
                     case "you": tabYou.callOnClick(); break;
                     case "stats": tabStats.callOnClick(); break;
                     case "settings": tabSettings.callOnClick(); break;
+                    case "tw-home": showTwitch("/"); return;
+                    case "tw-browse": showTwitch("/directory"); return;
+                    case "tw-following": showTwitch("/directory/following"); return;
                     default: break;
                 }
                 // the screen may not change (Home tapped on Home): light what is really showing
@@ -2225,6 +2291,7 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> {
                 dockReady = true;
                 if (!webDockOn()) return;
+                if (twitchMode) { dockWeb.evaluateJavascript("window.__tvDockSet&&__tvDockSet('twitch')", null); dockScreen = ""; highlight(showingStats ? null : lastHighlight); }
                 bar.setVisibility(View.GONE);
                 dockWeb.setVisibility(View.VISIBLE);
                 dockScreen = "";

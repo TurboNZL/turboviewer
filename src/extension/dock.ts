@@ -5,7 +5,7 @@
  * change (the settings page saved a new appearance in the shared localStorage).
  */
 import { start } from 'turbothemes';
-import { isScreen, navItems, placeIndicator, setActive, type Screen } from './shell.ts';
+import { isScreen, navItems, placeIndicator, setActive, TWITCH_SCREENS, type Screen } from './shell.ts';
 
 interface DockNative { tap?: (id: string) => void; height?: (px: number) => void; overlay?: (on: boolean) => void; ready?: () => void; appearance?: () => string }
 const native = () => (globalThis as unknown as { TVDock?: DockNative }).TVDock;
@@ -37,8 +37,19 @@ bar.addEventListener('click', (e) => {
   native()?.tap?.(b.dataset.screen!);
 });
 
-const w = window as unknown as { __tvDock?: (s: string) => void; __tvDockTheme?: () => void };
-w.__tvDock = (s) => setActive(bar, isScreen(s) ? s : null);
+const w = window as unknown as { __tvDock?: (s: string) => void; __tvDockTheme?: () => void; __tvDockSet?: (set: string) => void };
+let set = 'youtube';
+const known = (s: string) => (set === 'twitch' ? TWITCH_SCREENS.some(([id]) => id === s) : isScreen(s));
+w.__tvDock = (s) => setActive(bar, known(s) ? s : null);
+/** (round 24) the app swaps the entries: Twitch's own dock when the Twitch entry is open, YouTube's otherwise */
+w.__tvDockSet = (s) => {
+  if (s !== 'twitch' && s !== 'youtube') return;
+  if (s === set) return;
+  set = s;
+  bar.querySelectorAll('[data-screen]').forEach((b) => b.remove());
+  bar.insertAdjacentHTML('beforeend', navItems('tab', null, s === 'twitch' ? TWITCH_SCREENS : undefined));
+  requestAnimationFrame(() => { placeIndicator(bar); report(); });
+};
 /** The look the settings page chose: the app hands it over (TVDock.appearance); the shared localStorage is the second source. */
 function stored(): { theme: string; ui: string } | null {
   for (const raw of [native()?.appearance?.(), localStorage.getItem(KEY)]) {
