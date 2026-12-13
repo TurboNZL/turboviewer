@@ -1,6 +1,6 @@
 import { applyPlayerSkin } from './player-skin.ts';
 import { applyWatchPage, stopWatchPage } from './watch-page.ts';
-import { lookCss, normalizeLook, pickQuality, scaledCaptionPx, type Look } from '../core/look.ts';
+import { captionScale, lookCss, normalizeLook, pickQuality, scaledCaptionPx, type Look } from '../core/look.ts';
 
 /**
  * Puts the app's look on YouTube's page (both the Android app's WebViews and youtube.com with the extension): one style element for colours
@@ -43,14 +43,14 @@ function scaleOne(el: HTMLElement): void {
   if (!Number.isFinite(own) || own <= 0) return;
   if (!el.dataset.tvPx) { el.dataset.tvPx = String(own); info.seen++; }
   info.lastPx = own;
-  const want = `${scaledCaptionPx(own, current.captions.size)}px`;
+  const want = `${scaledCaptionPx(own, captionScale(current.captions))}px`;
   if (el.style.fontSize !== want) { el.style.setProperty('font-size', want, 'important'); info.scaled++; }
 }
 
 function scaleAll(doc: Document): void {
   for (const el of doc.querySelectorAll<HTMLElement>('.ytp-caption-segment')) {
     // YouTube rewrites the inline size when the player resizes: take that as the new original
-    const inline = parseFloat(el.style.fontSize), mine = el.dataset.tvPx ? scaledCaptionPx(Number(el.dataset.tvPx), current.captions.size) : NaN;
+    const inline = parseFloat(el.style.fontSize), mine = el.dataset.tvPx ? scaledCaptionPx(Number(el.dataset.tvPx), captionScale(current.captions)) : NaN;
     if (el.dataset.tvPx && Number.isFinite(inline) && Math.abs(inline - mine) > 0.5) delete el.dataset.tvPx;
     scaleOne(el);
   }
@@ -86,6 +86,6 @@ export function captionInfo(doc: Document = document): Record<string, number | b
   const n = want ? parseInt(want.slice(1), 16) : 0;
   return {
     captionSegments: doc.querySelectorAll('.ytp-caption-segment').length, captionsSeen: info.seen, captionsScaled: info.scaled, captionPx: info.lastPx,
-    captionSize: current.captions.size, qualityWanted: current.quality !== 'auto', qualityTried: info.qualityTried, qualitySet: info.qualitySet, qualityLevels: info.qualityLevels, qualityNoApi: info.qualityNoApi, themeOn: !!want, themeOnBody: !!want && body.replace(/\s/g, '') === `rgb(${n >> 16},${(n >> 8) & 255},${n & 255})`,
+    captionSize: captionScale(current.captions), qualityWanted: current.quality !== 'auto', qualityTried: info.qualityTried, qualitySet: info.qualitySet, qualityLevels: info.qualityLevels, qualityNoApi: info.qualityNoApi, themeOn: !!want, themeOnBody: !!want && body.replace(/\s/g, '') === `rgb(${n >> 16},${(n >> 8) & 255},${n & 255})`,
   };
 }

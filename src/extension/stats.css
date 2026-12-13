@@ -158,3 +158,6 @@ body[data-tab='you'] #view { padding-top: 12px; }
 .tv-enter { animation: tv-enter .3s cubic-bezier(.2,.85,.3,1) backwards; }
 @keyframes tv-enter { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .tv-enter { animation: none; } }
+
+/* the extension's header holds only the in-page tabs: no sticky glass bar (on Liquid Glass in a dark theme it was a broken black strip over the content, owner) */
+body.tv-ext header.top.bt-top { position: static; background: transparent !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; box-shadow: none !important; border: 0 !important; }

@@ -71,8 +71,14 @@ function take(tab: string): void {
 }
 
 const first = tabFor(location.pathname, location.search);
-if (first) take(first);
-else {
+if (first) {
+  // Reproduced in real Chromium (round 15): replacing the document BEFORE the parser has made a <body> leaves the tab laid out but never painted
+  // (requestAnimationFrame never fires; the owner saw a blank page with a perfectly laid-out frame). Waiting for the body to exist makes the page paint.
+  const go = (): void => { if (document.body) { obs.disconnect(); take(first); } };
+  const obs = new MutationObserver(go);
+  obs.observe(document, { childList: true, subtree: true });
+  go();
+} else {
   // YouTube moves between pages without loading a new document: when it lands on Home or You, load that address for real so the page above takes it
   let last = location.pathname;
   setInterval(() => {

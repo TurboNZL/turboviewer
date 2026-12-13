@@ -1,5 +1,5 @@
 import { themeSelects, themes, watchThemeTokens } from './appearance.ts';
-import { QUALITIES, CAPTION_BG_COLOURS, CAPTION_FONTS, CAPTION_SIZES, CAPTION_TEXT_COLOURS, DEFAULT_CAPTIONS, captionFamily, captionShadow, lookDefaults, normalizeLook, rgba, type Look, type ThemeTokens } from '../core/look.ts';
+import { QUALITIES, CAPTION_BG_COLOURS, CAPTION_FONTS, CAPTION_SIZES, CAPTION_TEXT_COLOURS, DEFAULT_CAPTIONS, captionFamily, captionShadow, captionVariant, lookDefaults, normalizeLook, rgba, type Look, type ThemeTokens } from '../core/look.ts';
 import { DAY, channelUrl, completion, formatDuration, thumbUrl, watchUrl, type Watch } from '../core/model.ts';
 import { RANGES, computeStats, timeSeries, type Stats, type TopRow } from '../core/stats.ts';
 import { computeInsights } from '../core/insights.ts';
@@ -536,24 +536,24 @@ function sourcesCard(): string {
 /** An on/off control drawn by the theme (a native checkbox is the OS's control). Clicking it goes through `toggled()`. */
 const sw = (id: string, on: boolean, label: string, note = '') => `<div class="row sw-row"><div class="grow"><div class="t" id="${id}-l">${label}</div>${note ? `<div class="s">${note}</div>` : ''}</div><input type="checkbox" class="switch" role="switch" id="${id}"${on ? ' checked' : ''} aria-labelledby="${id}-l"></div>`;
 /** A row of choices as theme buttons, the chosen one in the accent colour (instead of a drop-down). */
-const choices = (name: string, label: string, list: [string, string][], cur: string) => `<div class="form" role="radiogroup" aria-label="${label}"><span class="muted lbl">${label}</span>${list.map(([v, l]) => `<button type="button" class="btn${v === cur ? ' btn-accent' : ''}" role="radio" aria-checked="${v === cur}" data-choice="${name}" data-v="${v}">${l}</button>`).join('')}</div>`;
+const choices = (name: string, label: string, list: [string, string][], cur: string) => `<div class="form" role="radiogroup" aria-label="${label}"><span class="muted lbl">${label}</span>${list.map(([v, l]) => `<button type="button"${name === 'font' ? ` style="font-family:${captionFamily(v).replace(/"/g, '&quot;')};font-variant:${captionVariant(v)}"` : ''} class="btn${v === cur ? ' btn-accent' : ''}" role="radio" aria-checked="${v === cur}" data-choice="${name}" data-v="${v}">${l}</button>`).join('')}</div>`;
 const swatches = (name: string, label: string, list: string[], cur: string) => `<div class="form" role="radiogroup" aria-label="${label}"><span class="muted lbl">${label}</span>${list.map((c, i) => `<button type="button" class="tv-swatch" role="radio" aria-checked="${c === cur}" aria-label="${label} ${i + 1}" data-choice="${name}" data-v="${c}" style="--sw:${c}"></button>`).join('')}</div>`;
 
 /** YouTube's own page: the app's theme on it, and the caption style. Both the app and the extension put these on YouTube. */
 function youtubeLook(): string {
   const lk = state.look, c = lk.captions;
-  const sample = `<div class="cap-stage"><span id="capSample" style="color:${c.color};background:${rgba(c.bg, c.bgOpacity / 100)};text-shadow:${captionShadow(c.edge)};font-family:${captionFamily(c.font)};font-size:${Math.round(16 * c.size / 100)}px">This is how captions look</span></div>`;
+  const sample = `<div class="cap-stage"><span id="capSample" style="color:${c.color};background:${rgba(c.bg, c.bgOpacity / 100)};text-shadow:${captionShadow(c.edge)};font-family:${captionFamily(c.font)};font-variant:${captionVariant(c.font)};font-size:${Math.round(16 * c.size / 100)}px">This is how captions look</span></div>`;
   return `<h2>YouTube</h2><div class="card">${sw('lk-page', lk.page === 'app', 'Tint YouTube’s own pages in your theme', 'TurboViewer’s own screens (Home, You, videos, Shorts, the dock) always use your theme. This only tints the YouTube pages we haven’t replaced yet, like search results, channels and playlists. Leave it on unless one of those looks wrong.')}
     ${nativeApp() ? '' : sw('lk-player', lk.ownPlayer, 'TurboViewer’s player controls (preview)', 'On a video page, YouTube’s own controls are hidden and TurboViewer’s are drawn over the video in your theme: play, seek, ±10 s, mute, speed, quality, captions, full screen. Swipe down on the video to play it in a corner player while you browse. YouTube still plays the video itself.')}</div>
   <h2>Default video quality</h2><div class="card">${choices('quality', 'Quality', QUALITIES, lk.quality)}<p class="muted">Asks YouTube’s player for this quality when a video starts (mobile YouTube hides its own quality menu). If a video does not offer it, the next lower one is used. Auto lets YouTube decide.</p></div>
-  <h2>Captions</h2><div class="card">${sample}
-    <div class="form" role="group" aria-label="Caption size"><span class="muted lbl">Size</span><button type="button" class="btn" data-capstep="-1" aria-label="Smaller captions"${c.size <= CAPTION_SIZES.min ? ' disabled' : ''}>−</button><b id="lk-size-v" aria-live="polite">${c.size}%</b><button type="button" class="btn" data-capstep="1" aria-label="Bigger captions"${c.size >= CAPTION_SIZES.max ? ' disabled' : ''}>+</button></div>
+  <h2>Captions</h2><div class="card">${sw('lk-capauto', c.auto, 'Let each video choose', 'Some creators colour captions by speaker or change their size for emphasis. With this on, TurboViewer changes nothing about captions. Picking any option below turns it off.')}${c.auto ? '' : sample}
+    <div class="cap-opts"${c.auto ? ' hidden' : ''}><div class="form" role="group" aria-label="Caption size"><span class="muted lbl">Size</span><button type="button" class="btn" data-capstep="-1" aria-label="Smaller captions"${c.size <= CAPTION_SIZES.min ? ' disabled' : ''}>−</button><b id="lk-size-v" aria-live="polite">${c.size}%</b><button type="button" class="btn" data-capstep="1" aria-label="Bigger captions"${c.size >= CAPTION_SIZES.max ? ' disabled' : ''}>+</button></div>
     ${choices('font', 'Font', CAPTION_FONTS, c.font)}
     ${choices('edge', 'Edge', [['none', 'None'], ['shadow', 'Shadow'], ['outline', 'Outline']], c.edge)}
     ${swatches('color', 'Text', CAPTION_TEXT_COLOURS, c.color)}
     ${swatches('bg', 'Background', CAPTION_BG_COLOURS, c.bg)}
     ${choices('bgOpacity', 'Background opacity', [0, 25, 50, 75, 100].map((v) => [String(v), `${v}%`] as [string, string]), String(c.bgOpacity))}
-    <p class="muted">Applies to YouTube’s own captions (turn them on with CC in the player). <button class="btn" id="lk-reset-cap">Reset</button></p></div>`;
+    </div><p class="muted">Applies to YouTube’s own captions (turn them on with CC in the player). <button class="btn" id="lk-reset-cap">Reset</button></p></div>`;
 }
 
 interface AppNative { feed?: (page: string) => string; feedMore?: () => void; feedReload?: () => void; setRecipe?: (json: string) => boolean; recipeVersion?: () => number; openYoutube?: (path: string) => void; adsBlocked?: () => boolean; setAdsBlocked?: (on: boolean) => void; pipAuto?: () => boolean; setPipAuto?: (on: boolean) => void; setFlag?: (key: string, on: boolean) => void; showKeyboard?: () => void; event?: (json: string) => void; checkShorts?: (idsJson: string) => string }
@@ -1015,6 +1015,7 @@ async function toggled(id: string, on: boolean): Promise<void> {
   else if (id.startsWith('flag-')) { const k = id.slice(5); if (k in state.appFlags) { state.appFlags[k] = on; await setMeta(k, on); appNative()?.setFlag?.(k, on); } }
   else if (id === 'pipOn') appNative()?.setPipAuto?.(on);
   else if (id === 'adsOn') appNative()?.setAdsBlocked?.(on);
+  else if (id === 'lk-capauto') { state.look.captions.auto = on; await saveLook(); render(); }
   else if (id === 'lk-player') { state.look.ownPlayer = on; await saveLook(); }
   else if (id === 'lk-page') { state.look.page = on ? 'app' : 'off'; await saveLook(); }
 }
@@ -1023,6 +1024,7 @@ async function toggled(id: string, on: boolean): Promise<void> {
 async function setCaption(k: string, v: string): Promise<void> {
   const c = state.look.captions;
   if (k === 'quality') { state.look.quality = v; await saveLook(); render(); return; }
+  c.auto = false; // choosing an option ends "let each video choose"
   if (k === 'size' || k === 'bgOpacity') (c as unknown as Record<string, number>)[k] = Number(v);
   else if (k === 'font' || k === 'edge' || k === 'color' || k === 'bg') (c as unknown as Record<string, string>)[k] = v;
   else return;
