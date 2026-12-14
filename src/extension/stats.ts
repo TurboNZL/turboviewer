@@ -2,6 +2,8 @@ import { themeSelects, themes, watchThemeTokens } from './appearance.ts';
 import { QUALITIES, CAPTION_BG_COLOURS, CAPTION_FONTS, CAPTION_SIZES, CAPTION_TEXT_COLOURS, DEFAULT_CAPTIONS, CAPTION_KEYS, captionFamily, captionShadow, captionVariant, lookDefaults, normalizeLook, rgba, type CaptionKey, type Look, type ThemeTokens } from '../core/look.ts';
 import { DAY, channelUrl, completion, formatDuration, thumbUrl, watchUrl, type Watch } from '../core/model.ts';
 import { fileDate, humanDate, humanDateTime } from '../core/dates.ts';
+import { twitchLogin, type ChatMessage } from '../core/twitch-chat.ts';
+import { openChat, type ChatHandle } from './twitch-chat.ts';
 import { isTwitchId } from '../core/twitch.ts';
 import { RANGES, computeStats, timeSeries, type Stats, type TopRow } from '../core/stats.ts';
 import { computeInsights } from '../core/insights.ts';
@@ -48,7 +50,7 @@ const urlTab = new URLSearchParams(location.search).get('tab');
 const state = {
   feed: null as null | { cards: FeedCard[]; more: boolean; at: number },
   feedState: '' as '' | 'loading' | 'empty' | 'failed' | 'permission', feedMsg: '',
-  tab: (TABS.some(([id]) => id === urlTab) || urlTab === 'home' || urlTab === 'you' ? urlTab : 'overview') as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], update: null as UpdateState | null, autoUpdate: true, helper: undefined as HelperInfo | null | undefined, safety: undefined as SafetyCopy | null | undefined, safetyOn: true, persisted: undefined as boolean | undefined, copied: false, updateProblem: '', folder: '', updateMsg: '', updateBusy: false, thumbs: true, channelPics: true, opens: 'youtube' as Opens, appFlags: { ownHome: true, ownShorts: true, webDock: true, ytFallback: false } as Record<string, boolean>, frameProbe: null as { at: number; version: string; probe: Record<string, unknown>[] } | null, previewProbe: null as PreviewProbe | null, deskEvents: [] as Record<string, unknown>[], look: normalizeLook(null) as Look, sync: { address: '', code: '', asking: '', busy: false, msg: '', addrIn: '', codeIn: '', phones: [] as Phone[], finding: false, searched: false, qr: null as null | { link: string; stop: () => void }, pending: null as null | { body: string; code: string; device: string; count: number }, auto: false, lastAsker: '' }, paired: [] as Peer[], device: 'This browser', account: '', profiles: [] as string[], importAccount: '',
+  tab: (TABS.some(([id]) => id === urlTab) || urlTab === 'home' || urlTab === 'you' ? urlTab : 'overview') as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], update: null as UpdateState | null, autoUpdate: true, helper: undefined as HelperInfo | null | undefined, safety: undefined as SafetyCopy | null | undefined, safetyOn: true, persisted: undefined as boolean | undefined, copied: false, updateProblem: '', folder: '', updateMsg: '', updateBusy: false, thumbs: true, channelPics: true, opens: 'youtube' as Opens, appFlags: { ownHome: true, ownShorts: true, webDock: true, ytFallback: false } as Record<string, boolean>, frameProbe: null as { at: number; version: string; probe: Record<string, unknown>[] } | null, previewProbe: null as PreviewProbe | null, deskEvents: [] as Record<string, unknown>[], look: normalizeLook(null) as Look, sync: { address: '', code: '', asking: '', busy: false, msg: '', addrIn: '', codeIn: '', phones: [] as Phone[], finding: false, searched: false, qr: null as null | { link: string; stop: () => void }, pending: null as null | { body: string; code: string; device: string; count: number }, auto: false, lastAsker: '' }, paired: [] as Peer[], twChat: { status: '', msg: '', login: '', msgs: [] as ChatMessage[], h: null as ChatHandle | null }, device: 'This browser', account: '', profiles: [] as string[], importAccount: '',
   top: { kind: 'channels' as 'channels' | 'videos' | 'categories', by: 'plays' as 'plays' | 'ms' }, metric: 'auto' as 'auto' | 'plays' | 'ms', historyLimit: 100, notice: null as { kind: 'ok' | 'bad'; text: string } | null,
 };
 
@@ -191,6 +193,7 @@ async function load(): Promise<void> {
   await heal();
   state.imports = await getMeta<ImportInfo[]>('imports', []);
   state.paired = await getMeta<Peer[]>('pairedDevices', []);
+  state.twChat.login = await getMeta('twChatLogin', '');
   void helperInfo().then(async (h) => {
     state.helper = h;
     // the helper can read the distribution's own name; an untouched default "Linux on X" becomes "Arch Linux on X"
@@ -450,7 +453,7 @@ function cardAction(a: string, id: string, kind: string): void {
     void navigator.clipboard.writeText(url).then(() => toast('Link copied'), () => toast('The browser did not allow copying here.'));
   } else if (a === 'tab') window.open(url, '_blank', 'noopener');
 }
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && cardMenu) closeCardMenu(); else if ((e.key === 'Enter' || e.key === ' ') && (e.target as HTMLElement)?.matches?.('[data-more]')) { e.preventDefault(); e.stopPropagation(); openCardMenu(e.target as HTMLElement); } }, true);
+document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.target as HTMLElement)?.id === 'twChatIn') { e.preventDefault(); startChat(); return; } if (e.key === 'Escape' && cardMenu) closeCardMenu(); else if ((e.key === 'Enter' || e.key === ' ') && (e.target as HTMLElement)?.matches?.('[data-more]')) { e.preventDefault(); e.stopPropagation(); openCardMenu(e.target as HTMLElement); } }, true);
 addEventListener('scroll', () => closeCardMenu(), true);
 window.addEventListener('message', (e) => {
   if (e.origin !== 'https://www.youtube.com' || e.source !== window.parent) return;
@@ -848,12 +851,38 @@ function ytTab(): string {
 
 /** The Twitch tab: a placeholder until Twitch is built (docs/twitch-plan.md). */
 function twitchTab(): string {
-  return `<h2>Twitch</h2><div class="card"><p>TurboViewer for Twitch is not built yet. Watches on twitch.tv are already recorded by the extension and show in your stats.</p><p class="muted">Its own screens, chat with 7TV emotes and its settings come here later.</p></div>`;
+  return `<h2>Twitch</h2><div class="card"><p>TurboViewer for Twitch is not built yet. Watches on twitch.tv are already recorded by the extension and show in your stats.</p><p class="muted">Its own screens and settings come here later. Chat with 7TV emotes works now, read only.</p><div class="form"><button class="btn btn-accent" data-tab="tw">Open Twitch chat</button></div></div>`;
 }
 
 /** What the Twitch entry opens for now: the shell only (owner: "so I can put the app entries on my home screen and see something"). */
 function twitchHome(): string {
-  return `<div class="card tw-soon"><h2>Twitch</h2><p>TurboViewer for Twitch is on its way. This screen will hold your followed channels, live streams and chat.</p><p class="muted">For now your Twitch watches from the computer show in Stats.</p></div>`;
+  const c = state.twChat;
+  return `<div class="card tw-soon"><h2>Twitch chat</h2>
+  <div class="form"><input class="input" type="text" id="twChatIn" value="${esc(c.login)}" placeholder="Channel name" autocomplete="off" aria-label="Twitch channel">${c.h ? '<button class="btn" id="twChatStop">Close</button>' : '<button class="btn btn-accent" id="twChatGo">Open chat</button>'}</div>
+  ${c.msg ? `<div class="notice" role="status">${esc(c.msg)}</div>` : ''}${c.h ? `<p class="muted" id="twChatStatus">${esc(c.status)}</p><div class="tw-chat" id="twChatList" aria-live="off">${c.msgs.map(chatHtml).join('')}</div>` : ''}
+  <p class="muted">Read only, with 7TV emotes. TurboViewer reads the channel's public chat from Twitch without signing in and its emotes from 7TV; it sends them nothing but the channel's name. Followed channels and live streams come here later.</p></div>`;
+}
+function chatHtml(m: ChatMessage): string {
+  const body = m.parts.map((p) => (p.t === 'emote' ? `<img class="tw-emote" src="${esc(p.url)}" alt="${esc(p.name)}" title="${esc(p.name)}" loading="lazy" referrerpolicy="no-referrer">` : esc(p.v))).join('');
+  return `<div class="tw-msg${m.action ? ' tw-act' : ''}"><b${m.color ? ` style="color:${m.color}"` : ''}>${esc(m.user)}</b>${m.action ? ' ' : ': '}<span>${body}</span></div>`;
+}
+function startChat(): void {
+  const c = state.twChat, typed = (document.getElementById('twChatIn') as HTMLInputElement | null)?.value ?? c.login, login = twitchLogin(typed);
+  if (!login) { c.msg = 'Type a Twitch channel name, like the one in its address.'; render(); return; }
+  c.h?.stop(); Object.assign(c, { login, msg: '', msgs: [], status: 'Connecting…' });
+  void setMeta('twChatLogin', login);
+  c.h = openChat(login, {
+    status: (st) => { c.status = st; const el = document.getElementById('twChatStatus'); if (el) el.textContent = st; },
+    message: (m) => {
+      c.msgs.push(m); if (c.msgs.length > 200) c.msgs.splice(0, c.msgs.length - 200);
+      const list = document.getElementById('twChatList'); if (!list) return;
+      const near = list.scrollHeight - list.scrollTop - list.clientHeight < 60;
+      list.insertAdjacentHTML('beforeend', chatHtml(m));
+      while (list.childElementCount > 200) list.firstElementChild!.remove();
+      if (near) list.scrollTop = list.scrollHeight;
+    },
+  });
+  render();
 }
 
 type Opens = 'settings' | 'youtube' | 'twitch';
@@ -1500,7 +1529,7 @@ function wire(): void {
     if ((e.target as HTMLElement).closest('#feedRetry')) { state.feed = null; void fetchHomeExt(); return; }
     const fb = (e.target as HTMLElement).closest<HTMLElement>('#feedMore,#feedReload');
     if (fb) { if (fb.id === 'feedMore') { const b = fb as HTMLButtonElement; b.textContent = 'Loading…'; b.disabled = true; b.dataset.busy = String(state.feed?.cards.length ?? 0); setTimeout(() => { if (b.disabled) { b.textContent = 'Load more'; b.disabled = false; } }, 8000); if (framed) window.parent.postMessage({ tvHomeMore: 1 }, 'https://www.youtube.com'); else appNative()?.feedMore?.(); } else { state.feed = null; render(); appNative()?.feedReload?.(); } return; }
-    const t = (e.target as HTMLElement).closest<HTMLElement>('#syncFind,#qrShow,#qrStop,#pairAccept,#pairDecline,#askYes,#askNo,[data-phone],[data-peer-sync],[data-peer-forget],#safetyRestore,#syncServe,#syncStop,#syncNow,#updCheck,#updNow,#updCopy,#updRetry,#updApk,#updPick,#updInstall,[data-tab],[data-go],[data-kind],[data-by],[data-metric],[data-del],[data-imp-hide],[data-imp-del],[data-acctdel],#lk-reset-cap,#acctAdd,#more,#export,#exportEnc,#wipe,#clear');
+    const t = (e.target as HTMLElement).closest<HTMLElement>('#syncFind,#qrShow,#qrStop,#pairAccept,#pairDecline,#askYes,#askNo,#twChatGo,#twChatStop,[data-phone],[data-peer-sync],[data-peer-forget],#safetyRestore,#syncServe,#syncStop,#syncNow,#updCheck,#updNow,#updCopy,#updRetry,#updApk,#updPick,#updInstall,[data-tab],[data-go],[data-kind],[data-by],[data-metric],[data-del],[data-imp-hide],[data-imp-del],[data-acctdel],#lk-reset-cap,#acctAdd,#more,#export,#exportEnc,#wipe,#clear');
     // <body data-tab=…> (set for the CSS) matched [data-tab], so a click on anything unhandled switched to the current tab, scrolled to the top and moved focus (owner: "clicking anything snaps me to the top")
     if (!t || t === document.body || t === document.documentElement) return;
     const d = t.dataset;
@@ -1516,6 +1545,8 @@ function wire(): void {
       });
       render(); return;
     }
+    if (t.id === 'twChatGo') { startChat(); return; }
+    if (t.id === 'twChatStop') { state.twChat.h?.stop(); state.twChat.h = null; render(); return; }
     if (t.id === 'syncFind') { await searchPhones(); return; }
     if (t.id === 'qrShow') { await showQr(); return; }
     if (t.id === 'pairAccept') { await acceptPairing(); return; }

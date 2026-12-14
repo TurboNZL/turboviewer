@@ -98,6 +98,7 @@ async function openStats(): Promise<void> {
 /** What the toolbar button opens (Settings → General → Toolbar button); the others are in its right-click menu (round 23: one extension has one button). */
 async function openWhat(what: string): Promise<void> {
   if (what === 'twitch') { api.tabs.create({ url: 'https://www.twitch.tv/' }); return; }
+  if (what === 'twchat') { api.tabs.create({ url: 'https://www.youtube.com/feed/you?tvtab=tw' }); return; }
   if (what === 'settings') { api.tabs.create({ url: 'https://www.youtube.com/feed/you?tvtab=app' }); return; }
   await openStats();
 }
@@ -106,7 +107,7 @@ type Menus = { removeAll: (f?: () => void) => void; create: (o: { id: string; ti
 const menus = (globalThis as unknown as { chrome?: { contextMenus?: Menus } }).chrome?.contextMenus;
 if (menus) {
   menus.removeAll(() => {
-    for (const [id, title] of [['settings', 'TurboViewer settings'], ['youtube', 'YouTube'], ['twitch', 'Twitch']]) { try { menus.create({ id: 'tv-open-' + id, title: title!, contexts: ['action'] }); } catch { /* already there */ } }
+    for (const [id, title] of [['settings', 'TurboViewer settings'], ['youtube', 'YouTube'], ['twitch', 'Twitch'], ['twchat', 'Twitch chat (read only)']]) { try { menus.create({ id: 'tv-open-' + id, title: title!, contexts: ['action'] }); } catch { /* already there */ } }
   });
   menus.onClicked.addListener((i) => { const id = String(i.menuItemId); if (id.startsWith('tv-open-')) void openWhat(id.slice(8)); });
 }

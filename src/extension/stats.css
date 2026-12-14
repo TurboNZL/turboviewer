@@ -193,3 +193,7 @@ body[data-tab='home'] main { max-width: 1800px; }
 .tv-plugin-title { font-size: 18px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .row.peer > span:first-child { flex: 1; min-width: 0; } .row.peer .form { margin: 0; flex-wrap: nowrap; }
+.tw-chat { max-height: 60vh; overflow-y: auto; overscroll-behavior: contain; font-size: .92rem; line-height: 1.5; padding: 4px 0; }
+.tw-msg { padding: 2px 0; overflow-wrap: anywhere; }
+.tw-act span { font-style: italic; }
+.tw-emote { height: 28px; width: auto; vertical-align: middle; margin: -4px 1px; }

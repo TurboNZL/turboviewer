@@ -89,7 +89,7 @@
     }
   ],
   "content_security_policy": {
-    "extension_pages": "script-src 'self'; object-src 'self'; img-src 'self' https://i.ytimg.com https://yt3.ggpht.com https://yt3.googleusercontent.com data:"
+    "extension_pages": "script-src 'self'; object-src 'self'; img-src 'self' https://i.ytimg.com https://yt3.ggpht.com https://yt3.googleusercontent.com https://static-cdn.jtvnw.net https://cdn.7tv.app data:"
   },
   "permissions": [
     "declarativeNetRequest",
