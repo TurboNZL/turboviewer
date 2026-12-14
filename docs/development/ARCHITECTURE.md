@@ -22,6 +22,8 @@ src/core/            pure TypeScript, no DOM, unit tested (vitest, test/*.test.t
   look.ts            Look = captions + page theme + video quality; pageCss() (YouTube recoloured with the engine theme)
   sync.ts            LAN sync codes, addresses and the turboviewer://sync pairing link
   update.ts, zip.ts  release checks and unzip for the extension's updater
+src/plugins/         the turboengine `plugins` module (api, pluginsPure, github, registry, debug: copied, see docs/development/PLUGINS.md)
+  host.ts            TurboViewer's own: name, look, shared UI (Section, Select), featured list, packaged plugins (loadPackaged)
 src/extension/       the parts that touch the DOM or the browser
   content.ts         youtube.com recorder (extension): DOM + media events -> PlayTracker -> background
   content-android.ts the same recorder injected by the app (posts to TVBridge), plus look, Shorts, diagnostics hooks
@@ -31,7 +33,8 @@ src/extension/       the parts that touch the DOM or the browser
   shorts-page.ts     Android: hides YouTube's Shorts UI, publishes the Short's state, runs the overlay's commands (likes, comments, next)
   shorts-ui.*        Android: the Shorts overlay page (TurboViewer's controls, comments sheet) in its own transparent WebView
   takeover.ts        extension: youtube.com/ and /feed/you show the extension page full window (the client lives on youtube.com)
-  feedback*.ts       the engine's feedback toolbar (copied module)
+  plugins-tab.ts     Settings > Plugins as plain DOM (the engine `plugins` module's PluginsTab, same structure and words)
+  plugins-boot.ts    built as plugins.js (the plugin system + React), loaded by stats.js after it draws
   page-look.ts       applies the Look to YouTube's page (colours, caption size by scaling inline px, video quality via the player API)
   background.ts      MV3 service worker: stores watches, opens the stats tab, update alarms, the safety-copy mirror
   db.ts              IndexedDB in the extension; switches to TVNative (SQLite) inside the Android app
@@ -47,6 +50,7 @@ extension/           manifest.json, meta.js (MAIN world: sees the JSON YouTube r
                      recipe engine, flip detector), rules.json (turboviewer.com redirect), icons (generated), native/ (helper + install.sh)
 android/             Java app (plain Views, minSdk 26): MainActivity (dock, two WebViews, PiP, bridges), SettingsScreen (native settings),
                      NativeStore (SQLite), LanSync/LanClient (LAN sync), AdBlock/FilterEngine (from TurboBox), AppUpdater, Policy (pure rules)
+plugins/             store.json (featured list), packaged/ (plugins shipped inside the app, copied from turboengine-extras)
 diagnostics/         recipe.json: what the diagnostics report measures; fetched on demand, never code
 scripts/             build.mjs (esbuild -> dist/), gen-icons.mjs, sandbox-install.sh, android-check.sh
 test/                vitest unit tests, e2e.mjs (built extension in real Chromium + the real helper), e2e-android.mjs (app web half, bridges faked),

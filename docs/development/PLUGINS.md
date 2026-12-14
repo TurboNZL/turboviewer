@@ -1,0 +1,31 @@
+# Plugins
+
+TurboViewer uses the turboengine module **`plugins`** (engine `modules/plugins`, taken at 3d76eae, plugin API 2), the same plugin system as TurboMusic, so a plugin written for one TurboNZL app runs in the others. Settings has one **Plugins** tab: the downloader and the **Featured** list at the top (read from `plugins/store.json` in this repository on `main`), then every plugin with an On/Off switch and an **Open** button to its own page (`?tab=plugins&plugin=<id>`). A plugin never gets a Settings tab of its own.
+
+## Files
+
+From the engine module, kept identical except where noted (port fixes back to the engine):
+`src/plugins/api.ts`, `pluginsPure.ts`, `github.ts`, `registry.ts`, `debug.ts`, `test/plugins.test.ts`.
+- `github.ts`: `GitHubError` assigns `status` in the constructor instead of a parameter property (this repo has `erasableSyntaxOnly`).
+- `registry.ts`: the toast also carries its position as inline style, so it sits at the bottom in apps without Tailwind utilities.
+
+This app's own:
+- `src/plugins/host.ts`: the app's name and folder (`TurboViewer`, `turboviewer`), its look as readable pairs (look, colours, window size, app, the tab and the last undone scroll jump), `Section` and `Select` for plugin pages, the featured list, and the packaged plugins.
+- `src/extension/plugins-tab.ts`: the tab itself. The engine's `PluginsTab.tsx` needs React Router and Tailwind; TurboViewer's Settings are plain DOM, so the tab is drawn without React with the same structure and words, using the engine's hooks (`.card`, `.btn`, `.btn-accent`, `.btn-ghost`, `.input`, the role=switch checkbox). A plugin's page is drawn by the plugin with the app's React into a root of its own.
+- `src/extension/plugins-boot.ts` is built as `plugins.js`: the plugin system and React (about 700 KB) are a separate file the stats page loads after it draws, so starting the app does not get slower.
+
+## Packaged plugins (why nothing is downloaded in the extension)
+
+A Manifest V3 extension page may only run scripts from its own package (`script-src 'self'`, and Chrome does not allow loosening it), so the Blob URL `import()` the downloader uses is refused there. The plugins TurboViewer offers therefore ship inside it: `plugins/packaged/<folder>/` holds the same `plugin.json` and `index.js` a person would download, copied unchanged from TurboNZL/turboengine-extras by `node scripts/sync-plugins.mjs <extras checkout>` (`sources.json` records the commit). The build puts them in `plugins/` of the extension and the app; `loadPackaged()` imports them from there and lists them as built in (they can be switched off, not removed). In the extension the downloader is replaced by a sentence saying so; in the Android app (its page has no such rule) downloads work as in TurboMusic.
+
+## Plugins
+
+- **Feedback toolbar** (`TurboNZL/turboengine-extras/Plugins/feedback-toolbar`, packaged and featured). It replaced the toolbar that was built in (the switch in Diagnostics). On the first start of this version the old settings move to the plugin's storage once (`turbo.plugin.feedback.repo|token|on`, and the plugin is switched on if the old toolbar was), so it comes back as it was. Its pins belong to a page (`location.pathname + location.search`): the page's address follows the tab (`syncUrl`) and a `popstate` is sent on each tab change so the plugin notices. The old draft key (`turboviewer.feedbackDraft`) is not carried over.
+
+## Debug breadcrumbs
+
+`dbg(kind, data)` (`src/plugins/debug.ts`, called through `plugins.js`): `tab` on each tab change, `jump` when the scroll guard undoes a jump to the top. They cost nothing until a recorder plugin listens.
+
+## Not done / not checked
+- No embed mode yet: `APP.preview` opens the page with the current look and says so in its note (the feedback plugin's "Open page" window).
+- Checked in happy-dom with the built `plugins.js` (packaged feedback plugin loads, switch, its page renders with the app's React, the toolbar appears when on, the extension's no-download text). Not run in a real browser or on a phone; the Blob URL download path in the Android WebView is untested.

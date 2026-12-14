@@ -129,6 +129,8 @@
   "web_accessible_resources": [
     {
       "resources": [
+        "plugins/*",
+        "plugins.js",
         "stats.html",
         "stats.js",
         "stats.css",

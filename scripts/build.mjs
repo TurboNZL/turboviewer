@@ -5,7 +5,8 @@ import { execFileSync } from 'node:child_process';
 
 const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
 const version = process.env.TV_VERSION ?? pkg.version;
-const common = { bundle: true, minify: false, target: 'es2022', sourcemap: false, legalComments: 'none', logLevel: 'warning' };
+// NODE_ENV: React (plugin pages, turboengine `plugins`) picks its production build from it, and a browser has no `process`
+const common = { bundle: true, minify: false, target: 'es2022', sourcemap: false, legalComments: 'none', logLevel: 'warning', define: { 'process.env.NODE_ENV': '"production"' } };
 rmSync('dist', { recursive: true, force: true });
 
 // The Android app's web part: the stats page (same bundle, the app gives it `TVNative`), the recorder for YouTube's WebView, and the ad-blocking script.
@@ -27,6 +28,8 @@ rmSync('dist', { recursive: true, force: true });
   cpSync('src/extension/watch-ui.html', `${out}/watch-ui.html`);
   writeFileSync(`${out}/watch-ui.css`, `${readFileSync('node_modules/turbothemes/dist/base.css', 'utf8')}\n${readFileSync('src/extension/watch-ui-page.css', 'utf8')}`);
   cpSync('src/extension/stats.html', `${out}/stats.html`);
+  cpSync('plugins/packaged', `${out}/plugins`, { recursive: true, filter: (p) => !p.endsWith('sources.json') }); // plugins that ship inside the app (src/plugins/host.ts)
+  await build({ ...common, entryPoints: { plugins: 'src/extension/plugins-boot.ts' }, outdir: out, format: 'esm' }); // the plugin system and React, loaded by stats.js after it draws
   writeFileSync(`${out}/stats.css`, `${readFileSync('node_modules/turbothemes/dist/base.css', 'utf8')}\n${readFileSync('src/extension/motion.css', 'utf8')}\n${readFileSync('src/extension/stats.css', 'utf8')}`);
   cpSync('extension/icons', `${out}/icons`, { recursive: true });
   cpSync('android/app/src/main/assets/adblock.js', `${out}/adblock.js`);
@@ -64,6 +67,8 @@ for (const [target, out] of [['chrome', 'dist/extension'], ['firefox', 'dist/fir
     writeFileSync(`${out}/${n}.css`, `${readFileSync('node_modules/turbothemes/dist/base.css', 'utf8')}\n${readFileSync(`src/extension/${n}-page.css`, 'utf8')}`);
   }
   cpSync('src/extension/stats.html', `${out}/stats.html`);
+  cpSync('plugins/packaged', `${out}/plugins`, { recursive: true, filter: (p) => !p.endsWith('sources.json') }); // plugins that ship inside the app (src/plugins/host.ts)
+  await build({ ...common, entryPoints: { plugins: 'src/extension/plugins-boot.ts' }, outdir: out, format: 'esm' }); // the plugin system and React, loaded by stats.js after it draws
   // the engine's base.css and its motion classes (modules/motion) go in FRONT of ours so our layout wins ties and the themes' component rules stay weaker
   writeFileSync(`${out}/stats.css`, `${readFileSync('node_modules/turbothemes/dist/base.css', 'utf8')}\n${readFileSync('src/extension/motion.css', 'utf8')}\n${readFileSync('src/extension/stats.css', 'utf8')}`);
   cpSync('extension/rules.json', `${out}/rules.json`);

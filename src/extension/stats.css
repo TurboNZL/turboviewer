@@ -181,3 +181,14 @@ body[data-tab='home'] main { max-width: 1800px; }
 .tv-toast { position: fixed; left: 50%; bottom: 24px; z-index: 70; transform: translate(-50%, 20px); opacity: 0; pointer-events: none; padding: 10px 16px; max-width: min(90vw, 460px); transition: opacity .2s, transform .2s; box-shadow: 0 8px 24px rgba(0,0,0,.3); }
 .tv-toast.tv-toast-in { opacity: 1; transform: translate(-50%, 0); }
 .cap-row { padding: 6px 0; } .cap-row.cap-off > .form { opacity: .55; }
+
+/* Settings > Plugins (src/extension/plugins-tab.ts, turboengine `plugins`) */
+.tv-plugin { flex-wrap: wrap; }
+.tv-plugin-d { font-size: 13px; overflow-wrap: anywhere; }
+.tv-plugin-d.bad, .tv-plugin-top + div .bad { color: hsl(var(--bad)); }
+.tv-plugin-h { font-size: 14px; margin: 14px 0 4px; }
+.tv-plugin-get .input { flex: 1 1 14rem; min-width: 0; }
+.tv-plugin-token { display: grid; gap: 4px; margin-top: 8px; }
+.tv-plugin-top { margin-top: 12px; }
+.tv-plugin-title { font-size: 18px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }

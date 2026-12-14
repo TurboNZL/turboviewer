@@ -7,7 +7,6 @@ import { computeInsights } from '../core/insights.ts';
 import { DEFAULT_FILTER, activeCount, filterRange, filterWatches, type Filter } from '../core/filter.ts';
 import { RECIPE_URL, validateRecipe } from '../core/recipe.ts';
 import { dropTakeoutTwins, parseTakeout } from '../core/takeout.ts';
-import { createFeedback } from './feedback.ts';
 import { makeBackup, mergeImports, mergeWatches, parseBackup, seal, unseal, type Sealed } from '../core/backup.ts';
 import { buildReport, sendReport, type AppFacts } from '../core/diagnostics.ts';
 import { SYNC_PATH, makeCode, normalizeAddress, normalizeCode, pairingLink } from '../core/sync.ts';
@@ -24,26 +23,17 @@ import { navItems, placeIndicator, setActive, type Screen } from './shell.ts';
 import { wirePreviews, type PreviewProbe } from './preview.ts';
 import { calendar, clockChart, esc, hourChart, series, split, weekdayChart } from './charts.ts';
 
-type Tab = 'overview' | 'top' | 'activity' | 'insights' | 'history' | 'data' | 'app' | 'yt' | 'twitch' | 'you' | 'home' | 'tw';
-const TABS: [Tab, string][] = [['overview', 'Overview'], ['top', 'Top'], ['activity', 'Activity'], ['insights', 'Insights'], ['history', 'History'], ['data', 'Data'], ['app', 'General'], ['yt', 'YouTube'], ['twitch', 'Twitch'], ['tw', 'Twitch']];
+type Tab = 'overview' | 'top' | 'activity' | 'insights' | 'history' | 'data' | 'app' | 'yt' | 'twitch' | 'plugins' | 'you' | 'home' | 'tw';
+const TABS: [Tab, string][] = [['overview', 'Overview'], ['top', 'Top'], ['activity', 'Activity'], ['insights', 'Insights'], ['history', 'History'], ['data', 'Data'], ['app', 'General'], ['yt', 'YouTube'], ['twitch', 'Twitch'], ['plugins', 'Plugins'], ['tw', 'Twitch']];
 
 /** Where each tab lives: the app's screens (the dock's or the side bar's entries) and the in-page tabs each one has. */
-const screenOf = (t: Tab): Screen => (t === 'home' || t === 'tw' ? 'home' : t === 'you' ? 'you' : t === 'data' || t === 'app' || t === 'yt' || t === 'twitch' ? 'settings' : 'stats');
+const screenOf = (t: Tab): Screen => (t === 'home' || t === 'tw' ? 'home' : t === 'you' ? 'you' : t === 'data' || t === 'app' || t === 'yt' || t === 'twitch' || t === 'plugins' ? 'settings' : 'stats');
 /** Settings tabs: General (shared: appearance, updates, what opens, pairing), one per service, and the history's Data (round 23). */
-const SETTINGS_TABS = (t: Tab) => t === 'app' || t === 'yt' || t === 'twitch' || t === 'data';
-const SUBTABS: Partial<Record<Screen, Tab[]>> = { stats: ['overview', 'top', 'activity', 'insights', 'history'], settings: ['app', 'yt', 'twitch', 'data'] };
+const SETTINGS_TABS = (t: Tab) => t === 'app' || t === 'yt' || t === 'twitch' || t === 'plugins' || t === 'data';
+const SUBTABS: Partial<Record<Screen, Tab[]>> = { stats: ['overview', 'top', 'activity', 'insights', 'history'], settings: ['app', 'yt', 'twitch', 'data', 'plugins'] };
 const lastTab: Partial<Record<Screen, Tab>> = { stats: 'overview', settings: 'app' };
 /** The extension's page shows the engine's app shell (side bar or tab bar); the Android app has its own dock. */
 const inExtension = () => !(globalThis as unknown as { TVNative?: unknown }).TVNative;
-/** The engine's feedback toolbar (modules/feedback-toolbar), with the diagnostics token and repository. No capture: notes and marks only. */
-const feedback = createFeedback({
-  app: 'turboviewer',
-  settings: () => ({ enabled: !!(state.diag.on && state.diag.toolbar && state.diag.token.trim()), repo: state.diag.repo, token: state.diag.token }),
-  page: () => state.tab,
-  context: () => ({ tab: state.tab, width: String(innerWidth), app: nativeApp() ? 'android' : 'extension', appearance: JSON.stringify(themes.appearance?.() ?? {}).slice(0, 300), ...(lastJump ? { jump: lastJump } : {}) }),
-  storageKey: 'turboviewer.feedbackDraft',
-  onClose: () => { state.diag.toolbar = false; void setMeta('diag', state.diag); feedback.refresh(); render(); },
-});
 /** Shown inside youtube.com (takeover.ts): YouTube's pages then open in the same tab, as on YouTube. */
 const framed = (() => { try { return window.top !== window; } catch { return true; } })();
 function openYoutube(path: string): void {
@@ -899,7 +889,7 @@ function diagCard(): string {
     ${d.on ? `<div class="form"><label for="diagRepo">Send to</label><input class="input" type="text" id="diagRepo" value="${esc(d.repo)}"><label for="diagToken">Token</label><input class="input" type="password" id="diagToken" value="${esc(d.token)}" placeholder="fine-grained token, Contents: read and write" autocomplete="off"></div>
     <div class="form"><button class="btn" id="diagShow">${state.diagShow ? 'Hide the report' : 'Show exactly what would be sent'}</button><button class="btn btn-accent" id="diagSend"${d.token.trim() ? '' : ' disabled'}>Send now</button></div>
     ${appNative()?.setRecipe ? `<div class="form"><button class="btn" id="recipeUpdate">Update what the report measures</button><span class="muted">now v${appNative()?.recipeVersion?.() ?? 0}</span></div>` : ''}
-    ${sw('diagToolbar', !!d.toolbar, 'Feedback toolbar', 'Draw on this page and pin notes, then send them with the same token (the engine’s feedback toolbar). No screenshot is taken: only your notes and where you drew.')}
+    <p class="muted">The feedback toolbar is a plugin now: Settings › Plugins › Feedback toolbar.</p>
     ${state.diagMsg ? `<div class="notice" role="status">${esc(state.diagMsg)}</div>` : ''}
     ${state.diagShow ? `<pre class="muted" style="white-space:pre-wrap;overflow:auto">${esc(buildReport(diagInput()))}</pre>` : ''}
     <p class="muted">The report has counts, versions, startup timings, the shape of recent links, which parts of YouTube's page exist on each kind of page (and which still paint their own colours), and what happened when Shorts started (muted, refused, nudged). It never has a video, channel, search or account name. The token stays on this device.</p>` : ''}</div>`;
@@ -1166,7 +1156,8 @@ const filtersHtml = () => {
   <span class="muted star-note">${STAR} only TurboViewer can show this: it needs watch time it measured itself, or profiles you made.</span>`;
 };
 
-let lastView = '', lastTabs = '', lastFbPage = '', lastFiltersHtml = '';
+let lastView = '', lastTabs = '', lastFiltersHtml = '';
+let pluginsOff: (() => void) | null = null;
 // ---------- scroll guard (owner, rounds 12-14: "clicking anything snaps me back to the top") ----------
 // The cause on the owner's browsers is not found (the page keeps its scroll in every sandbox test). So: a jump to the very top that comes right after a
 // click, with no wheel, drag or scrolling key from the person, is undone. Only jumpTop() (a tab change, Home pressed again) may go to the top on purpose.
@@ -1202,20 +1193,58 @@ function armScrollGuard(): void {
     if (now > guardUntil || now < allowJumpUntil) return;
     const el = e.target === document ? se() : e.target as Element;
     const was = guarded.get(el);
-    if (was !== undefined && was > 40 && el.scrollTop < 8) { lastJump = `${tagOf(el)} ${Math.round(was)}->${Math.round(el.scrollTop)} @${Math.round(now)} after click ${lastClick}; last call: ${lastCall || 'none (layout, not a script)'}`.slice(0, 500); console.info('[TurboViewer] jump to top undone:', lastJump); el.scrollTop = was; }
+    if (was !== undefined && was > 40 && el.scrollTop < 8) { lastJump = `${tagOf(el)} ${Math.round(was)}->${Math.round(el.scrollTop)} @${Math.round(now)} after click ${lastClick}; last call: ${lastCall || 'none (layout, not a script)'}`.slice(0, 500); console.info('[TurboViewer] jump to top undone:', lastJump); setLookExtra('jump', lastJump); dbg('jump', lastJump); el.scrollTop = was; }
   }, true);
 }
 /** The address follows the tab, so a refresh comes back to it (owner: Home did not update the URL). Inside youtube.com the takeover page changes youtube's own address. */
 let lastUrlTab = '';
 function syncUrl(tab: string): void {
-  if (tab === lastUrlTab || nativeApp()) return;
+  if (tab === lastUrlTab) return;
   lastUrlTab = tab;
+  setLookExtra('tab', tab);
   try {
     if (framed) window.parent.postMessage({ tvNav: tab }, '*');
-    else { const u = new URL(location.href); u.searchParams.set("tab", tab); window.history.replaceState(null, '', u); }
+    // the page's own address follows the tab everywhere (in the app and inside youtube.com too, where nobody sees it), and a
+    // popstate tells plugins the page changed: the feedback toolbar keeps its marks per page (location.pathname + search)
+    {
+      const u = new URL(location.href); u.searchParams.set('tab', tab); if (tab !== 'plugins') u.searchParams.delete('plugin');
+      window.history.replaceState(null, '', u);
+      dispatchEvent(new PopStateEvent('popstate'));
+    }
   } catch { /* no address to change */ }
 }
 let pendingRender = false;
+/** The plugin system (plugins.js, src/extension/plugins-boot.ts), loaded after the page has drawn. */
+type Plugins = typeof import('./plugins-boot.ts');
+let plug: Plugins | null = null;
+let plugLoad: Promise<Plugins | null> | null = null;
+const plugins = (): Promise<Plugins | null> => (plugLoad ??= (import(/* the extension's own file */ new URL('plugins.js', location.href).href) as Promise<Plugins>)
+  .then((m) => (plug = m)).catch((e: unknown) => { console.warn('[TurboViewer] plugins not loaded:', e); return null; }));
+const dbg = (kind: string, data?: unknown) => plug?.dbg(kind, data);
+const pendingExtra: Record<string, string> = {};
+const setLookExtra = (k: string, v: string) => { if (plug) plug.setLookExtra(k, v); else pendingExtra[k] = v; };
+/**
+ * Plugins (turboengine `plugins` module): the packaged ones load from the extension's own files, then every plugin that is switched
+ * on starts. The feedback toolbar used to be built in (switch in Diagnostics, the diagnostics repository and token): those settings
+ * move to the plugin's own storage once, so it comes back as it was.
+ */
+async function startPluginsNow(): Promise<void> {
+  try {
+    if (localStorage.getItem('turbo.plugin.feedback.token') === null) {
+      const d = await getMeta<DiagSettings>('diag', DEFAULT_DIAG);
+      if (d.token || d.toolbar) {
+        localStorage.setItem('turbo.plugin.feedback.repo', JSON.stringify(d.repo || DEFAULT_DIAG.repo));
+        localStorage.setItem('turbo.plugin.feedback.token', JSON.stringify(d.token ?? ''));
+        localStorage.setItem('turbo.plugin.feedback.on', JSON.stringify(!!d.toolbar));
+        if (d.toolbar) { const on = JSON.parse(localStorage.getItem('turbo.plugins.on') ?? '{}') as Record<string, boolean>; on.feedback = true; localStorage.setItem('turbo.plugins.on', JSON.stringify(on)); (await plugins())?.usePlugins.setState({ saved: on }); }
+      }
+    }
+  } catch { /* storage refused: the plugin starts with its own defaults */ }
+  const p = await plugins(); if (!p) return;
+  for (const [k, v] of Object.entries(pendingExtra)) p.setLookExtra(k, v);
+  await p.loadPackaged();
+  p.startPlugins();
+}
 /** A background refresh must not rebuild the page under someone typing: the box lost focus (diagnostics token, search, notes) and the page jumped (owner, desktop).
  *  The refresh is kept for when the field is left. */
 function typingNow(): boolean {
@@ -1232,7 +1261,8 @@ function render(): void {
   const scrollY = window.scrollY, tabsEl = $('tabs'), tabsX = tabsEl.scrollLeft;
   // the in-page tabs of the screen that shows (Stats: Overview … History; Settings: This App, Data); Home and You have none
   const screen = screenOf(state.tab), subs = SUBTABS[screen] ?? [];
-  if (lastTab[screen] !== state.tab || lastFbPage !== state.tab) { lastFbPage = state.tab; try { feedback.pageChanged(); } catch { /* toolbar off */ } }
+  if (state.tab !== 'plugins' && pluginsOff) { pluginsOff(); pluginsOff = null; }
+  if (lastTab[screen] !== state.tab) dbg('tab', { tab: state.tab, screen });
   lastTab[screen] = state.tab;
   const tabsHtml = subs.map((id) => `<button role="tab" class="tab" data-tab="${id}" aria-selected="${state.tab === id}">${TABS.find(([t]) => t === id)?.[1] ?? id}</button>`).join('');
   if (tabsHtml !== lastTabs) { tabsEl.innerHTML = tabsHtml; lastTabs = tabsHtml; }
@@ -1256,6 +1286,16 @@ function render(): void {
   if (!hasData && !special) html = empty();
   else if (state.tab === 'you') html = youView(now);
   else if (state.tab === 'home') { drawHome(view); lastView = ''; return; }
+  else if (state.tab === 'plugins') {
+    // Settings > Plugins draws itself (plain DOM, plugin pages with the app's React) and is only mounted once per visit
+    if (!pluginsOff || !view.querySelector('#tvPlugins')) {
+      pluginsOff?.(); view.innerHTML = '<div id="tvPlugins"><div class="card"><p class="muted">Loading…</p></div></div>'; view.dataset.morph = 'plugins';
+      let off: (() => void) | null = null, gone = false;
+      pluginsOff = () => { gone = true; off?.(); };
+      void plugins().then((p) => { const box = view.querySelector<HTMLElement>('#tvPlugins'); if (gone || !box) return; if (p) off = p.mountPluginsTab(box); else box.innerHTML = '<div class="card"><p class="bad">The plugins could not be loaded.</p></div>'; });
+    }
+    lastView = ''; return;
+  }
   else {
     const s = state.tab === 'overview' || state.tab === 'top' || state.tab === 'activity' ? computeStats(applyKind(), filterRange(f, now), { minMs: f.minMs, now }) : null;
     html = updateBanner() + (state.tab === 'overview' ? overview(s!, now) : state.tab === 'top' ? top(s!) : state.tab === 'activity' ? activity(s!, now) : state.tab === 'insights' ? insightsTab(now) : state.tab === 'history' ? history(now) : state.tab === 'app' ? appTab() : state.tab === 'yt' ? ytTab() : state.tab === 'twitch' ? twitchTab() : state.tab === 'tw' ? twitchHome() : data());
@@ -1387,8 +1427,7 @@ async function toggled(id: string, on: boolean): Promise<void> {
   else if (id === 'thumbs') { state.thumbs = on; await setMeta('thumbs', on); }
   else if (id === 'entry-youtube' || id === 'entry-twitch') (globalThis as unknown as { TVNative?: { setEntry?: (n: string, on: boolean) => void } }).TVNative?.setEntry?.(id.slice(6), on);
   else if (id === 'safetyOn') { state.safetyOn = on; await setMeta('safetyCopy', on); }
-  else if (id === 'diagToolbar') { state.diag.toolbar = on; await setMeta('diag', state.diag); feedback.refresh(); }
-  else if (id === 'diagOn') { state.diag.on = on; await setMeta('diag', state.diag); render(); feedback.refresh(); }
+  else if (id === 'diagOn') { state.diag.on = on; await setMeta('diag', state.diag); render(); }
   else if (id.startsWith('flag-')) { const k = id.slice(5); if (k in state.appFlags) { state.appFlags[k] = on; await setMeta(k, on); appNative()?.setFlag?.(k, on); } }
   else if (id === 'pipOn') appNative()?.setPipAuto?.(on);
   else if (id === 'adsOn') appNative()?.setAdsBlocked?.(on);
@@ -1648,6 +1687,7 @@ function wire(): void {
   // Home needs no history: draw it (and take taps) before the history loads, which takes seconds with tens of thousands of watches on a phone.
   // The app opens straight to Home since round 13 and showed a blank page until then (owner: "nothing is loading").
   wire();
+  void startPluginsNow();
   if (state.tab === 'home') {
     state.thumbs = await getMeta('thumbs', true); state.channelPics = await getMeta('channelPics', true);
     (window as unknown as { __tvFeed?: () => void }).__tvFeed = () => { void loadFeed().then(() => { if (state.tab === 'home') render(); }); };
@@ -1656,7 +1696,6 @@ function wire(): void {
   // never a blank page: say the history is loading, and if loading fails, say why and still draw the page (round 13: Brave/Helium showed only the header)
   if (state.tab !== 'home') { const v = document.getElementById('view'); if (v && !v.innerHTML.trim()) v.innerHTML = '<div class="card"><p>Loading your history…</p></div>'; }
   try { await load(); } catch (e) { loadError = `The history could not be loaded: ${e instanceof Error ? e.message : String(e)}`; }
-  feedback.refresh();
   tell(loadError ? `error: ${loadError.slice(0, 160)}` : 'loaded');
   tellDiagReady();
   // measured again once loaded (2026.12.27 stored this only here and the owner's report had none, so it now goes to the parent too)
