@@ -1,0 +1,31 @@
+import { describe, expect, it } from 'vitest';
+import { liveQuery, parseLive, watchedLogins } from '../src/core/twitch-live.ts';
+
+describe('twitch live', () => {
+  it('asks only for real logins', () => {
+    const q = JSON.parse(liveQuery(['Alice_1', 'bob', 'bad name!', 'bob'], 5)).query as string;
+    expect(q).toContain('users(logins: ["alice_1","bob"])');
+    expect(q).toContain('streams(first: 5)');
+    expect(JSON.parse(liveQuery([], 0)).query).toBe('query {  }');
+  });
+  it('reads users and streams, live first, no repeats, Twitch pictures only', () => {
+    const r = parseLive({ data: {
+      users: [
+        { login: 'bob', displayName: 'Bob', profileImageURL: 'https://static-cdn.jtvnw.net/u/b.png', stream: null },
+        { login: 'alice_1', displayName: 'Alice', profileImageURL: 'https://evil.example/a.png', stream: { title: 'Hi', viewersCount: 12, previewImageURL: 'https://static-cdn.jtvnw.net/p/a.jpg', game: { name: 'Chess' } } },
+      ],
+      streams: { edges: [{ node: { title: 'T', viewersCount: 900, game: null, broadcaster: { login: 'alice_1' } } }, { node: { title: 'U', viewersCount: 50, broadcaster: { login: 'carol', displayName: 'Carol' } } }] },
+    } });
+    expect(r.mine.map((x) => [x.login, x.live])).toEqual([['alice_1', true], ['bob', false]]);
+    expect(r.mine[0]).toMatchObject({ name: 'Alice', game: 'Chess', viewers: 12, pic: '', preview: 'https://static-cdn.jtvnw.net/p/a.jpg' });
+    expect(r.top.map((x) => x.login)).toEqual(['carol']);
+    expect(parseLive(null)).toEqual({ mine: [], top: [] });
+  });
+  it('lists the channels watched, most first', () => {
+    expect(watchedLogins([
+      { platform: 'twitch', videoId: 'tw:bob', channelId: 'tw:bob', ms: 1000 },
+      { platform: 'twitch', videoId: 'tw:v12345', channelId: 'tw:alice_1', ms: 7.2e6 },
+      { videoId: 'abcdefghijk', channelId: 'UCx' },
+    ])).toEqual(['alice_1', 'bob']);
+  });
+});

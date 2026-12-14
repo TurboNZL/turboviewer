@@ -105,7 +105,8 @@
     "https://api.github.com/repos/TurboNZL/turboviewer/*",
     "https://github.com/TurboNZL/turboviewer/*",
     "https://objects.githubusercontent.com/*",
-    "https://release-assets.githubusercontent.com/*"
+    "https://release-assets.githubusercontent.com/*",
+    "https://gql.twitch.tv/*"
   ],
   "declarative_net_request": {
     "rule_resources": [

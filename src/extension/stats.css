@@ -202,3 +202,9 @@ body[data-tab='home'] main { max-width: 1800px; }
 .row.note.unread .t { font-weight: 600; }
 .row.note .thumb { width: 96px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 8px; flex: none; }
 h2 .btn.small { font-size: .75rem; padding: 2px 10px; margin-left: 8px; vertical-align: middle; }
+/* Twitch screen: live list beside the chat on a wide window (2026-12-15) */
+.tw-cols { display: grid; gap: 16px; grid-template-columns: 1fr; align-items: start; }
+@media (min-width: 900px) { .tw-cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .tw-cols .tw-chat { max-height: 70vh; } }
+.row.tw-live { align-items: center; gap: 10px; }
+.row.tw-off { opacity: .6; }
+.tw-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #e5484d; margin-right: 6px; vertical-align: middle; }

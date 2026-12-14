@@ -1,4 +1,6 @@
 import { themeSelects, themes, watchThemeTokens } from './appearance.ts';
+import { TWITCH_CLIENT_ID, TWITCH_GQL, liveQuery, parseLive, watchedLogins } from '../core/twitch-live.ts';
+import type { LiveRow } from '../core/twitch-live.ts';
 import type { Note } from '../core/notifications.ts';
 import { QUALITIES, CAPTION_BG_COLOURS, CAPTION_FONTS, CAPTION_SIZES, CAPTION_TEXT_COLOURS, DEFAULT_CAPTIONS, CAPTION_KEYS, captionFamily, captionShadow, captionVariant, lookDefaults, normalizeLook, rgba, type CaptionKey, type Look, type ThemeTokens } from '../core/look.ts';
 import { DAY, channelUrl, completion, formatDuration, thumbUrl, watchUrl, type Watch } from '../core/model.ts';
@@ -889,7 +891,7 @@ function youtubeLook(): string {
     <p class="muted">Captions show when CC is on in the player. <button class="btn" id="lk-reset-cap">Reset</button></p></div>`;
 }
 
-interface AppNative { feed?: (page: string) => string; feedMore?: () => void; feedReload?: () => void; setRecipe?: (json: string) => boolean; recipeVersion?: () => number; openYoutube?: (path: string) => void; adsBlocked?: () => boolean; setAdsBlocked?: (on: boolean) => void; pipAuto?: () => boolean; setPipAuto?: (on: boolean) => void; setFlag?: (key: string, on: boolean) => void; showKeyboard?: () => void; event?: (json: string) => void; checkShorts?: (idsJson: string) => string; fetchPictures?: (idsJson: string) => string; dockPad?: () => number; loadList?: (id: string) => boolean; signIn?: (which: string) => void; loadSearch?: (q: string) => boolean; signedIn?: () => string }
+interface AppNative { feed?: (page: string) => string; feedMore?: () => void; feedReload?: () => void; setRecipe?: (json: string) => boolean; recipeVersion?: () => number; openYoutube?: (path: string) => void; adsBlocked?: () => boolean; setAdsBlocked?: (on: boolean) => void; pipAuto?: () => boolean; setPipAuto?: (on: boolean) => void; setFlag?: (key: string, on: boolean) => void; showKeyboard?: () => void; event?: (json: string) => void; checkShorts?: (idsJson: string) => string; fetchPictures?: (idsJson: string) => string; dockPad?: () => number; loadList?: (id: string) => boolean; signIn?: (which: string) => void; loadSearch?: (q: string) => boolean; twitchGql?: (body: string) => string; openTwitch?: (path: string) => void; signedIn?: () => string }
 const appNative = () => (globalThis as unknown as { TVNative?: AppNative }).TVNative;
 
 /** Settings that only exist in the Android app (the extension leaves them to the browser). */
@@ -926,12 +928,47 @@ function twitchTab(): string {
 }
 
 /** What the Twitch entry opens for now: the shell only (owner: "so I can put the app entries on my home screen and see something"). */
+// (2026-12-15) who is live: the Twitch channels in your own history, then what Twitch shows everyone (core/twitch-live.ts)
+let twLive: { state: '' | 'loading' | 'ok' | 'failed'; mine: LiveRow[]; top: LiveRow[]; at: number; why: string } = { state: '', mine: [], top: [], at: 0, why: '' };
+async function twGql(body: string): Promise<unknown> {
+  const nat = appNative();
+  if (nat?.twitchGql) { const t = nat.twitchGql(body); if (!t) throw new Error('no answer'); return JSON.parse(t); }
+  const r = await fetch(TWITCH_GQL, { method: 'POST', headers: { 'Client-ID': TWITCH_CLIENT_ID, 'content-type': 'text/plain;charset=UTF-8' }, body, credentials: 'omit' });
+  if (!r.ok) throw new Error(`refused ${r.status}`);
+  return r.json();
+}
+function loadTwLive(force = false): void {
+  if (twLive.state === 'loading' || (!force && twLive.at && Date.now() - twLive.at < 2 * 60_000)) return;
+  twLive = { ...twLive, state: 'loading', at: Date.now() };
+  setTimeout(() => {
+    twGql(liveQuery(watchedLogins(state.all).slice(0, 60), 12)).then((j) => { const r = parseLive(j); twLive = { state: 'ok', mine: r.mine, top: r.top, at: Date.now(), why: '' }; },
+      (e) => { twLive = { ...twLive, state: 'failed', why: String((e as Error)?.message ?? e).slice(0, 60) }; })
+      .finally(() => { if (state.tab === 'tw') render(); });
+  }, 0);
+}
+function openTwitchChannel(login: string): void {
+  const nat = appNative();
+  if (nat?.openTwitch) nat.openTwitch('/' + login); else window.open(`https://www.twitch.tv/${encodeURIComponent(login)}`, '_blank', 'noopener');
+}
+function liveRowHtml(r: LiveRow): string {
+  const face = r.pic ? `<img class="avatar avatar-img" loading="lazy" referrerpolicy="no-referrer" src="${esc(r.pic)}" alt="">` : `<span class="avatar">${initial(r.name)}</span>`;
+  const sub = r.live ? `<span class="tw-dot"></span>${esc(r.game || 'Live')} · ${r.viewers.toLocaleString()} watching` : 'Offline';
+  return `<li class="row tw-live${r.live ? '' : ' tw-off'}">${face}<div class="grow"><div class="t"><a href="#" data-twopen="${esc(r.login)}">${esc(r.name)}</a></div><div class="s">${sub}</div>${r.title ? `<div class="s muted">${esc(r.title)}</div>` : ''}</div>${r.live ? `<button class="btn btn-ghost small" data-twchat="${esc(r.login)}">Chat</button>` : ''}</li>`;
+}
+function twitchLiveCard(): string {
+  loadTwLive();
+  const l = twLive, mine = l.mine.filter((r) => r.live).concat(l.mine.filter((r) => !r.live).slice(0, 8));
+  const body = l.state === 'loading' && !l.mine.length && !l.top.length ? '<p class="muted">Loading…</p>'
+    : l.state === 'failed' ? `<p class="muted">Twitch did not answer (${esc(l.why)}).</p>`
+    : `${mine.length ? `<h3>Channels you watch</h3><ul class="list">${mine.map(liveRowHtml).join('')}</ul>` : '<p class="muted">Channels you watch on Twitch show here, live ones first.</p>'}${l.top.length ? `<h3>Live now on Twitch</h3><ul class="list">${l.top.map(liveRowHtml).join('')}</ul>` : ''}`;
+  return `<div class="card"><h2>Live <button class="btn btn-ghost small" data-twlive-reload>Refresh</button></h2>${body}<p class="muted small">Asked from Twitch without signing in: TurboViewer sends the names of the Twitch channels in your history, nothing else.</p></div>`;
+}
 function twitchHome(): string {
   const c = state.twChat;
-  return `<div class="card tw-soon"><h2>Twitch chat</h2>
+  return `<div class="tw-cols">${twitchLiveCard()}<div class="card tw-soon"><h2>Twitch chat</h2>
   <div class="form"><input class="input" type="text" id="twChatIn" value="${esc(c.login)}" placeholder="Channel name" autocomplete="off" aria-label="Twitch channel">${c.h ? '<button class="btn" id="twChatStop">Close</button>' : '<button class="btn btn-accent" id="twChatGo">Open chat</button>'}</div>
   ${c.msg ? `<div class="notice" role="status">${esc(c.msg)}</div>` : ''}${c.h ? `<p class="muted" id="twChatStatus">${esc(c.status)}</p><div class="tw-chat" id="twChatList" aria-live="off">${c.msgs.map(chatHtml).join('')}</div>` : ''}
-  <p class="muted">Read only, with 7TV emotes. TurboViewer reads the channel's public chat from Twitch without signing in and its emotes from 7TV; it sends them nothing but the channel's name. Followed channels and live streams come here later.</p></div>`;
+  <p class="muted">Read only, with 7TV emotes. TurboViewer reads the channel's public chat from Twitch without signing in and its emotes from 7TV; it sends them nothing but the channel's name. Pick Chat beside a live channel, or type a name.</p></div></div>`;
 }
 function chatHtml(m: ChatMessage): string {
   const body = m.parts.map((p) => (p.t === 'emote' ? `<img class="tw-emote" src="${esc(p.url)}" alt="${esc(p.name)}" title="${esc(p.name)}" loading="lazy" referrerpolicy="no-referrer">` : esc(p.v))).join('');
@@ -1581,6 +1618,11 @@ function wire(): void {
     if ((e.target as HTMLElement).closest('[data-list-back]')) { list = null; render(); return; }
     const si = (e.target as HTMLElement).closest<HTMLElement>('[data-signin]');
     if (si) { signIn(si.dataset.signin!); return; }
+    const two = (e.target as HTMLElement).closest<HTMLElement>('[data-twopen]');
+    if (two) { e.preventDefault(); openTwitchChannel(two.dataset.twopen!); return; }
+    const twc = (e.target as HTMLElement).closest<HTMLElement>('[data-twchat]');
+    if (twc) { state.twChat.login = twc.dataset.twchat!; const inp = document.getElementById('twChatIn') as HTMLInputElement | null; if (inp) inp.value = twc.dataset.twchat!; startChat(); return; }
+    if ((e.target as HTMLElement).closest('[data-twlive-reload]')) { loadTwLive(true); render(); return; }
     if ((e.target as HTMLElement).closest('[data-notes-reload]')) { loadNotes(true); render(); return; }
     const yl = (e.target as HTMLElement).closest<HTMLElement>('[data-yt]');
     if (yl) {

@@ -1681,6 +1681,37 @@ public class MainActivity extends Activity {
             });
         }
 
+        /** (2026-12-15) Twitch's public GraphQL endpoint for the Twitch screen's Live list; the page cannot ask it itself (no CORS for this origin). Body only, read-only queries. */
+        @JavascriptInterface
+        public String twitchGql(String body) {
+            if (body == null || body.length() > 8000 || !body.startsWith("{\"query\":\"query {") || body.contains("mutation")) return "";
+            java.net.HttpURLConnection c = null;
+            try {
+                c = (java.net.HttpURLConnection) new java.net.URL("https://gql.twitch.tv/gql").openConnection();
+                c.setConnectTimeout(8000); c.setReadTimeout(8000); c.setDoOutput(true); c.setRequestMethod("POST");
+                c.setRequestProperty("Client-ID", "kimne78kx3ncx6brgo4mv6wki5h1ko");
+                c.setRequestProperty("Content-Type", "text/plain;charset=UTF-8");
+                c.getOutputStream().write(body.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                if (c.getResponseCode() != 200) return "";
+                java.io.InputStream in = c.getInputStream();
+                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[8192]; int n;
+                while ((n = in.read(buf)) > 0 && out.size() < 2_000_000) out.write(buf, 0, n);
+                return out.toString("UTF-8");
+            } catch (Exception e) {
+                return "";
+            } finally {
+                if (c != null) c.disconnect();
+            }
+        }
+
+        /** Opens a Twitch path (a channel from the Live list) in the app's Twitch view. */
+        @JavascriptInterface
+        public void openTwitch(String path) {
+            if (path == null || !path.matches("/[a-z0-9_]{2,25}")) return;
+            runOnUiThread(() -> showTwitch(path));
+        }
+
         /** (2026-12-15, owner: "provide a way to sign in") Google's own sign-in page in YouTube's view, or Twitch's in the Twitch view. */
         @JavascriptInterface
         public void signIn(String which) {
