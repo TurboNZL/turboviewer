@@ -507,6 +507,18 @@ function cardAction(a: string, id: string, kind: string): void {
 }
 document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.target as HTMLElement)?.id === 'twChatIn') { e.preventDefault(); startChat(); return; } if (e.key === 'Escape' && cardMenu) closeCardMenu(); else if ((e.key === 'Enter' || e.key === ' ') && (e.target as HTMLElement)?.matches?.('[data-more]')) { e.preventDefault(); e.stopPropagation(); openCardMenu(e.target as HTMLElement); } }, true);
 addEventListener('scroll', () => closeCardMenu(), true);
+// (2026-12-15, owner: the feedback toolbar sat behind the video) the toolbar plugin draws in this page, which is under TurboViewer's watch and Shorts
+// screens on youtube.com; the parent is told where its bar, notes and pins are, and lays this frame over everything clipped to just those boxes
+if (framed) {
+  let lastLift = '';
+  setInterval(() => {
+    const els = [...document.querySelectorAll<HTMLElement>('.fb-bar, .fb-note, .fb-pin, .fb-toast')];
+    const rs = els.map((x) => x.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
+    if (els.length && !rs.length) return; // this frame is not laid out (YouTube's own page is showing): keep the last boxes
+    const path = rs.slice(0, 40).map((r) => `M${Math.round(r.left) - 2} ${Math.round(r.top) - 2}h${Math.round(r.width) + 4}v${Math.round(r.height) + 4}h${-Math.round(r.width) - 4}z`).join('');
+    if (path !== lastLift) { lastLift = path; window.parent.postMessage({ tvLift: path }, 'https://www.youtube.com'); }
+  }, 400);
+}
 window.addEventListener('message', (e) => {
   if (e.origin !== 'https://www.youtube.com' || e.source !== window.parent) return;
   const d = e.data as { tvActDone?: { n?: number; ok?: boolean; why?: string }; tvQueued?: number } | null;

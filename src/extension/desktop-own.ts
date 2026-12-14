@@ -205,6 +205,20 @@ function placeMini(): void {
   if (frame) frame.style.cssText = `position:fixed;left:${b.l}px;top:${b.t}px;width:${b.wd}px;height:${b.ht}px;border:0;border-radius:12px;z-index:2147483647;background:transparent;color-scheme:normal;display:block;visibility:visible;pointer-events:auto`;
   try { window.dispatchEvent(new Event('resize')); } catch { /* ignore */ }
 }
+// (2026-12-15, owner: the corner player could not be clicked; cause not found by reading) a click that reaches youtube.com's own document inside the
+// corner box never reached our frame: it is handled here the same way (top left play/pause, top right close, elsewhere back to the full screen) and
+// reported as 'mini-click-parent', so the next report says whether the frame is being bypassed
+document.addEventListener('pointerup', (e) => {
+  if (!mini || e.button !== 0) return;
+  const b = miniBox(), x = e.clientX - b.l, y = e.clientY - b.t;
+  if (x < 0 || y < 0 || x > b.wd || y > b.ht) return;
+  e.preventDefault(); e.stopPropagation();
+  const where = y < 46 && x < 46 ? 'toggle' : y < 46 && x > b.wd - 46 ? 'close' : 'expand';
+  report(JSON.stringify({ e: 'mini-click-parent', where, on: String((e.target as Element | null)?.tagName ?? '').toLowerCase().slice(0, 30) }));
+  if (where === 'toggle') { const v = activeVideo(document); if (v) { if (v.paused) void v.play().catch(() => {}); else v.pause(); } }
+  else if (where === 'close') { activeVideo(document)?.pause(); exitMini(false); }
+  else exitMini(true);
+}, true);
 function enterMini(): void {
   if (mounted !== 'watch' || mini) return;
   mini = true; document.documentElement.classList.add('tv-desk-mini');

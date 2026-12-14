@@ -20,6 +20,7 @@ const w = window as unknown as { __tvDeskWanted?: boolean; __tvDeskReady?: boole
 const CSS = 'html.tv-cover{background:#0f0f0f!important;overflow:hidden!important}html.tv-cover>body{visibility:hidden!important}'
   + 'html>iframe#tv-app{position:fixed;inset:0;width:100%;height:100%;border:0;z-index:2147483600;display:none;background:transparent}'
   + 'html.tv-cover.tv-app>iframe#tv-app{display:block}'
+  + 'html.tv-lift:not(.tv-app)>iframe#tv-app{display:block;z-index:2147483647;clip-path:var(--tv-lift)}'
   // (2026-12-14, owner: the corner player was invisible, only its buttons showed) YouTube's player sits inside YouTube's own stacking layers, so no z-index
   // lifts it over this frame: the frame gets a hole where the corner player is (desktop-own.ts sets --tvp-*)
   + 'html.tv-desk-mini>iframe#tv-app{clip-path:polygon(evenodd,0 0,100% 0,100% 100%,0 100%,0 0,var(--tvp-l,0px) var(--tvp-t,0px),calc(var(--tvp-l,0px) + var(--tvp-w,0px)) var(--tvp-t,0px),calc(var(--tvp-l,0px) + var(--tvp-w,0px)) calc(var(--tvp-t,0px) + var(--tvp-h,0px)),var(--tvp-l,0px) calc(var(--tvp-t,0px) + var(--tvp-h,0px)),var(--tvp-l,0px) var(--tvp-t,0px))}'
@@ -173,6 +174,12 @@ function start(): void {
       return;
     }
     if ((m as { tvHomeAsk?: unknown }).tvHomeAsk) { frame.contentWindow?.postMessage({ tvHome: home }, '*'); return; } // '' = none seen yet
+    const lift = (m as { tvLift?: unknown }).tvLift;
+    if (typeof lift === 'string') {
+      if (/^(M-?\d{1,5} -?\d{1,5}h\d{1,5}v\d{1,5}h-\d{1,5}z){1,40}$/.test(lift)) { root.style.setProperty('--tv-lift', `path('${lift}')`); root.classList.add('tv-lift'); }
+      else { root.classList.remove('tv-lift'); root.style.removeProperty('--tv-lift'); }
+      return;
+    }
     if ((m as { tvHomeMore?: unknown }).tvHomeMore) { d.dispatchEvent(new CustomEvent('tv-home-more')); return; }
     if (Array.isArray(m.tvProbe)) { frameProbe = m.tvProbe.filter((x) => x && typeof x === 'object').slice(0, 24) as Record<string, unknown>[]; return; }
     if (typeof m.tv === 'string') { stage = m.tv.slice(0, 200); stages.push(word(stage).slice(0, 20)); }
