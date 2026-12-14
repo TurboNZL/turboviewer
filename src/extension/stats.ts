@@ -407,7 +407,7 @@ const MORE_ICON = '<circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="12" r="1.
 let cardMenu: HTMLElement | null = null, actSeq = 0;
 const actWaiting = new Map<number, string>();
 /** Watch later, Liked videos and other lists as TurboViewer's own screen under You (round 23, owner), instead of YouTube's page. */
-let list: null | { id: string; title: string; cards: FeedCard[]; state: 'loading' | 'ok' | 'failed'; why: string } = null;
+let list: null | { id: string; title: string; cards: FeedCard[]; state: 'loading' | 'ok' | 'failed'; why: string; q?: string } = null;
 const LIST_NAMES: Record<string, string> = { WL: 'Watch later', LL: 'Liked videos' };
 function openList(id: string): boolean {
   if (!/^[\w-]{2,64}$/.test(id)) return false;
@@ -423,17 +423,32 @@ function openList(id: string): boolean {
   jumpTop(); rerenderYou();
   return true;
 }
+/** (2026-12-15, owner: "make more pages native") search results as our own list: desktop asks YouTube's own search call, the app reads YouTube's hidden results page. */
+function openSearch(q: string): boolean {
+  const nat = appNative();
+  if (!framed && !nat?.loadSearch) return false;
+  list = { id: 'search', title: `Results for “${q}”`, cards: [], state: 'loading', why: '', q };
+  if (nat?.loadSearch) { if (!nat.loadSearch(q)) { list = null; return false; } }
+  else {
+    const n = ++actSeq; actWaiting.set(n, 'list:search');
+    window.parent.postMessage({ tvAct: { a: 'search', q, n } }, 'https://www.youtube.com');
+    setTimeout(() => { if (actWaiting.delete(n) && list?.id === 'search' && list.state === 'loading') { list.state = 'failed'; list.why = 'no answer'; rerenderYou(); } }, 15_000);
+  }
+  if (state.tab !== 'you') { state.tab = 'you'; }
+  jumpTop(); render();
+  return true;
+}
 function rerenderYou(): void { if (state.tab === 'you') render(); }
 /** The app (Android): YouTube's hidden page has the list now */
 (window as unknown as { __tvList?: () => void }).__tvList = () => {
   if (!list) return;
-  try { const o = JSON.parse(appNative()?.feed?.('playlist') || '{}') as { cards?: unknown }; const c = cleanCards(o.cards); if (c) { list.cards = c.filter((x) => x.kind !== 'playlist'); list.state = 'ok'; rerenderYou(); } } catch { /* keep waiting */ }
+  try { const o = JSON.parse(appNative()?.feed?.(list.id === 'search' ? 'search' : 'playlist') || '{}') as { cards?: unknown }; const c = cleanCards(o.cards); if (c) { list.cards = c.filter((x) => x.kind !== 'playlist'); list.state = 'ok'; rerenderYou(); } } catch { /* keep waiting */ }
 };
 function listView(): string {
   const l = list!;
   const back = `<button type="button" class="btn btn-ghost" data-list-back>‹ You</button>`;
   const body = l.state === 'loading' ? '<div class="card feed-wait"><p>Loading…</p></div>'
-    : l.state === 'failed' ? `<div class="card"><p>${l.why === 'not signed in' ? 'Sign in to YouTube to see this list.' : 'YouTube did not send this list.'}</p><p><button type="button" class="btn" data-yt="/playlist?list=${esc(l.id)}" data-list-yt>Open it on YouTube</button></p></div>`
+    : l.state === 'failed' ? `<div class="card"><p>${l.why === 'not signed in' ? 'Sign in to YouTube to see this list.' : l.q ? 'YouTube did not send results.' : 'YouTube did not send this list.'}</p><p><button type="button" class="btn" data-yt="${l.q ? `/results?search_query=${encodeURIComponent(l.q)}` : `/playlist?list=${esc(l.id)}`}" data-list-yt>Open it on YouTube</button></p></div>`
     : l.cards.length ? `<div class="feed-grid">${l.cards.map((c) => feedCardHtml(c)).join('')}</div>` : '<p class="muted">Nothing here yet.</p>';
   return `${back}<h2>${esc(l.title)}</h2>${body}`;
 }
@@ -862,7 +877,7 @@ function youtubeLook(): string {
     <p class="muted">Captions show when CC is on in the player. <button class="btn" id="lk-reset-cap">Reset</button></p></div>`;
 }
 
-interface AppNative { feed?: (page: string) => string; feedMore?: () => void; feedReload?: () => void; setRecipe?: (json: string) => boolean; recipeVersion?: () => number; openYoutube?: (path: string) => void; adsBlocked?: () => boolean; setAdsBlocked?: (on: boolean) => void; pipAuto?: () => boolean; setPipAuto?: (on: boolean) => void; setFlag?: (key: string, on: boolean) => void; showKeyboard?: () => void; event?: (json: string) => void; checkShorts?: (idsJson: string) => string; fetchPictures?: (idsJson: string) => string; dockPad?: () => number; loadList?: (id: string) => boolean; signIn?: (which: string) => void; signedIn?: () => string }
+interface AppNative { feed?: (page: string) => string; feedMore?: () => void; feedReload?: () => void; setRecipe?: (json: string) => boolean; recipeVersion?: () => number; openYoutube?: (path: string) => void; adsBlocked?: () => boolean; setAdsBlocked?: (on: boolean) => void; pipAuto?: () => boolean; setPipAuto?: (on: boolean) => void; setFlag?: (key: string, on: boolean) => void; showKeyboard?: () => void; event?: (json: string) => void; checkShorts?: (idsJson: string) => string; fetchPictures?: (idsJson: string) => string; dockPad?: () => number; loadList?: (id: string) => boolean; signIn?: (which: string) => void; loadSearch?: (q: string) => boolean; signedIn?: () => string }
 const appNative = () => (globalThis as unknown as { TVNative?: AppNative }).TVNative;
 
 /** Settings that only exist in the Android app (the extension leaves them to the browser). */
@@ -1515,6 +1530,7 @@ function wire(): void {
     const q = String(new FormData(f).get('q') || '').trim().slice(0, 200); try { appNative()?.event?.(JSON.stringify({ e: 'search-submit', len: q.length })); } catch { /* not in the app */ } if (!q) return;
     const path = `/results?search_query=${encodeURIComponent(q)}`;
     (f.querySelector('input') as HTMLInputElement | null)?.blur();
+    if (openSearch(q)) return;
     if (appNative()?.openYoutube) appNative()!.openYoutube!(path); else openYoutube(path);
   });
   armScrollGuard();

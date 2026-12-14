@@ -55,7 +55,7 @@ if (!w.__tvMainDesk && location.hostname === 'www.youtube.com') {
   // A card's "Save to Watch later" on TurboViewer's Home (round 20, owner: "videos don't have their ellipse button context menus"): the same call YouTube's own
   // menu makes, signed the way YouTube's page signs its calls (SAPISIDHASH from the page's own cookie), from this page only, for one video id at a time.
   document.addEventListener('tv-act', (e) => {
-    let m: { a?: string; id?: string; n?: number; token?: string } = {};
+    let m: { a?: string; id?: string; n?: number; token?: string; q?: string } = {};
     try { m = JSON.parse(String((e as CustomEvent).detail || '{}')) as typeof m; } catch { return; }
     const n = Number(m.n) || 0, done = (why: string) => fire('tv-act-done', JSON.stringify({ n, ok: !why, why }));
     const okId = typeof m.id === 'string' && /^[\w-]{6,20}$/.test(m.id);
@@ -68,6 +68,11 @@ if (!w.__tvMainDesk && location.hostname === 'www.youtube.com') {
       fire('tv-act-done', JSON.stringify({ n, ok: !!p, why: r.why, cards: p ? p.cards.filter((c) => c.kind !== 'playlist').slice(0, 200) : [], title: head }));
     });
     // (2026-12-15, owner: "do notifications") the bell's list, YouTube's own call; 'not signed in' tells the frame to offer sign-in
+    // (2026-12-15) search results as our own list; signed when signed in (your own results), plain otherwise
+    else if (m.a === 'search' && typeof m.q === 'string' && m.q.trim() && m.q.length <= 200) void signedJson('/youtubei/v1/search', { query: m.q }, true).then((r) => {
+      const p = r.json ? parseFeed(r.json) : null;
+      fire('tv-act-done', JSON.stringify({ n, ok: !!p, why: r.why, cards: p ? p.cards.filter((c) => c.kind !== 'playlist').slice(0, 200) : [], title: '' }));
+    });
     else if (m.a === 'notes') void signedJson('/youtubei/v1/notification/get_notification_menu', { notificationsMenuRequestType: 'NOTIFICATIONS_MENU_REQUEST_TYPE_INBOX' }).then((r) => {
       const notes = r.json ? parseNotifications(r.json) : [];
       fire('tv-act-done', JSON.stringify({ n, ok: !!r.json, why: r.why, notes }));
@@ -104,15 +109,15 @@ async function authHeader(): Promise<string> {
   return `SAPISIDHASH ${ts}_${h}` + (p1 ? ` SAPISID1PHASH ${ts}_${await hash(p1)}` : '') + (p3 ? ` SAPISID3PHASH ${ts}_${await hash(p3)}` : '');
 }
 /** One of YouTube's own signed-in calls (Watch later, dislike, feedback, a playlist); its answer, or a short reason (a word, for the page to show). */
-async function signedJson(path: string, body: Record<string, unknown>): Promise<{ json?: unknown; why: string }> {
+async function signedJson(path: string, body: Record<string, unknown>, anon = false): Promise<{ json?: unknown; why: string }> {
   try {
     const cfg = (window as unknown as { ytcfg?: { get: (k: string) => unknown } }).ytcfg;
     const ctx = cfg?.get('INNERTUBE_CONTEXT');
     if (!ctx) return { why: 'not ready' };
     const auth = await authHeader();
-    if (!auth) return { why: 'not signed in' };
+    if (!auth && !anon) return { why: 'not signed in' };
     const headers: Record<string, string> = {
-      'content-type': 'application/json', authorization: auth, 'x-origin': 'https://www.youtube.com',
+      'content-type': 'application/json', ...(auth ? { authorization: auth } : {}), 'x-origin': 'https://www.youtube.com',
       'x-goog-authuser': String(cfg!.get('SESSION_INDEX') ?? '0'),
       'x-youtube-client-name': String(cfg!.get('INNERTUBE_CONTEXT_CLIENT_NAME') ?? '1'), 'x-youtube-client-version': String(cfg!.get('INNERTUBE_CONTEXT_CLIENT_VERSION') ?? ''),
     };

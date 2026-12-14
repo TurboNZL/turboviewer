@@ -1382,7 +1382,7 @@ public class MainActivity extends Activity {
             if (page.equals("watch")) ui.post(() -> {
                 if (watchReady) watchWeb.evaluateJavascript("window.__tvWatchRelated&&__tvWatchRelated(" + JSONObject.quote(json) + ")", null);
             });
-            if (page.equals("playlist")) runOnUiThread(() -> {
+            if (page.equals("playlist") || page.equals("search")) runOnUiThread(() -> {
                 if (showingStats) stats.evaluateJavascript("window.__tvList&&window.__tvList()", null);
             });
             if (page.equals("home")) runOnUiThread(() -> {
@@ -1655,6 +1655,16 @@ public class MainActivity extends Activity {
             if (mini || currentPath.startsWith("/watch") || yt != ytMain) return false;
             feeds.remove("playlist");
             runOnUiThread(() -> yt.loadUrl("https://m.youtube.com/playlist?list=" + id));
+            return true;
+        }
+
+        /** (2026-12-15) Search results as our own list: YouTube's results page loads hidden in the main view and the collector hands its cards over ("search"). */
+        @JavascriptInterface
+        public boolean loadSearch(String q) {
+            if (q == null || q.trim().isEmpty() || q.length() > 200) return false;
+            if (mini || currentPath.startsWith("/watch") || yt != ytMain) return false;
+            feeds.remove("search");
+            runOnUiThread(() -> yt.loadUrl("https://m.youtube.com/results?search_query=" + Uri.encode(q.trim())));
             return true;
         }
 

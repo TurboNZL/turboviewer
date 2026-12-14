@@ -144,6 +144,8 @@ function start(): void {
       d.dispatchEvent(new CustomEvent('tv-act', { detail: JSON.stringify({ a: act.a, id: act.id, n: Number(act.n) || 0 }) }));
       return;
     }
+    const q = (act as { q?: unknown } | null)?.q;
+    if (act && act.a === 'search' && typeof q === 'string' && q.trim() && q.length <= 200) { d.dispatchEvent(new CustomEvent('tv-act', { detail: JSON.stringify({ a: 'search', q, n: Number(act.n) || 0 }) })); return; }
     if (act && act.a === 'notes') { d.dispatchEvent(new CustomEvent('tv-act', { detail: JSON.stringify({ a: 'notes', n: Number(act.n) || 0 }) })); return; }
     if (act && act.a === 'list' && typeof act.id === 'string' && /^[\w-]{2,64}$/.test(act.id)) {
       d.dispatchEvent(new CustomEvent('tv-act', { detail: JSON.stringify({ a: 'list', id: act.id, n: Number(act.n) || 0 }) }));
