@@ -6,10 +6,8 @@ import { isTwitchId } from '../core/twitch.ts';
 import { RANGES, computeStats, timeSeries, type Stats, type TopRow } from '../core/stats.ts';
 import { computeInsights } from '../core/insights.ts';
 import { DEFAULT_FILTER, activeCount, filterRange, filterWatches, type Filter } from '../core/filter.ts';
-import { RECIPE_URL, validateRecipe } from '../core/recipe.ts';
 import { dropTakeoutTwins, parseTakeout } from '../core/takeout.ts';
 import { makeBackup, mergeImports, mergeWatches, parseBackup, seal, unseal, type Sealed } from '../core/backup.ts';
-import { buildReport, sendReport, type AppFacts } from '../core/diagnostics.ts';
 import { SYNC_PATH, makeCode, normalizeAddress, normalizeCode, pairingLink } from '../core/sync.ts';
 import { NO_ACCOUNT, cleanAccount, listAccounts, reassign } from '../core/accounts.ts';
 import { countUnknown, healChannels } from '../core/heal.ts';
@@ -50,7 +48,7 @@ const urlTab = new URLSearchParams(location.search).get('tab');
 const state = {
   feed: null as null | { cards: FeedCard[]; more: boolean; at: number },
   feedState: '' as '' | 'loading' | 'empty' | 'failed' | 'permission', feedMsg: '',
-  tab: (TABS.some(([id]) => id === urlTab) || urlTab === 'home' || urlTab === 'you' ? urlTab : 'overview') as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], update: null as UpdateState | null, autoUpdate: true, helper: undefined as HelperInfo | null | undefined, safety: undefined as SafetyCopy | null | undefined, safetyOn: true, persisted: undefined as boolean | undefined, copied: false, updateProblem: '', folder: '', updateMsg: '', updateBusy: false, thumbs: true, channelPics: true, opens: 'youtube' as Opens, appFlags: { ownHome: true, ownShorts: true, webDock: true, ytFallback: false } as Record<string, boolean>, frameProbe: null as { at: number; version: string; probe: Record<string, unknown>[] } | null, previewProbe: null as PreviewProbe | null, deskEvents: [] as Record<string, unknown>[], diag: DEFAULT_DIAG as DiagSettings, diagShow: false, diagMsg: '', look: normalizeLook(null) as Look, sync: { address: '', code: '', asking: '', busy: false, msg: '', addrIn: '', codeIn: '', phones: [] as Phone[], finding: false, searched: false, qr: null as null | { link: string; stop: () => void }, pending: null as null | { body: string; code: string; device: string; count: number }, auto: false }, device: 'This browser', account: '', importAccount: '',
+  tab: (TABS.some(([id]) => id === urlTab) || urlTab === 'home' || urlTab === 'you' ? urlTab : 'overview') as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], update: null as UpdateState | null, autoUpdate: true, helper: undefined as HelperInfo | null | undefined, safety: undefined as SafetyCopy | null | undefined, safetyOn: true, persisted: undefined as boolean | undefined, copied: false, updateProblem: '', folder: '', updateMsg: '', updateBusy: false, thumbs: true, channelPics: true, opens: 'youtube' as Opens, appFlags: { ownHome: true, ownShorts: true, webDock: true, ytFallback: false } as Record<string, boolean>, frameProbe: null as { at: number; version: string; probe: Record<string, unknown>[] } | null, previewProbe: null as PreviewProbe | null, deskEvents: [] as Record<string, unknown>[], look: normalizeLook(null) as Look, sync: { address: '', code: '', asking: '', busy: false, msg: '', addrIn: '', codeIn: '', phones: [] as Phone[], finding: false, searched: false, qr: null as null | { link: string; stop: () => void }, pending: null as null | { body: string; code: string; device: string; count: number }, auto: false }, device: 'This browser', account: '', profiles: [] as string[], importAccount: '',
   top: { kind: 'channels' as 'channels' | 'videos', by: 'plays' as 'plays' | 'ms' }, metric: 'auto' as 'auto' | 'plays' | 'ms', historyLimit: 100, notice: null as { kind: 'ok' | 'bad'; text: string } | null,
 };
 
@@ -78,7 +76,7 @@ async function findShorts(): Promise<void> {
     const changed = applyShortAnswers(state.all, known);
     if (changed.length) { await putWatches(changed); const by = new Map(changed.map((w) => [w.id, w])); state.all = state.all.map((w) => by.get(w.id) ?? w); }
     if (state.tab === 'data') render();
-    await new Promise((res) => setTimeout(res, 400)); // gentle on YouTube
+    await new Promise((res) => setTimeout(res, 1500)); // gentle on YouTube (owner 2026-12-14: afraid of being rate limited)
   }
   shortsFix.running = false;
   if (!shortsFix.msg) shortsFix.msg = shortsFix.stop ? 'Stopped.' : `Done: ${shortsFix.found} Shorts found among ${shortsFix.done} videos.`;
@@ -139,7 +137,7 @@ async function findPictures(): Promise<void> {
     const changed = applyAvatarAnswers(state.all, known);
     if (changed.length) { await putWatches(changed); const by = new Map(changed.map((w) => [w.id, w])); state.all = state.all.map((w) => by.get(w.id) ?? w); }
     if (state.tab === 'data') render();
-    await new Promise((res) => setTimeout(res, 500));
+    await new Promise((res) => setTimeout(res, 1500));
   }
   picsFix.running = false;
   if (!picsFix.msg) picsFix.msg = picsFix.stop ? 'Stopped.' : `Done: ${picsFix.found} pictures found for ${picsFix.done} channels.`;
@@ -216,7 +214,7 @@ async function load(): Promise<void> {
   state.previewProbe = await getMeta<PreviewProbe | null>('previewProbe', null);
   { const d = await getMeta('device', ''); state.device = d && d !== 'This browser' ? d : defaultDevice(); }
   state.account = await getMeta('account', '');
-  state.diag = { ...DEFAULT_DIAG, ...(await getMeta<Partial<DiagSettings>>('diag', {})) };
+  { const p = await getMeta<unknown>('profiles', []); state.profiles = Array.isArray(p) ? p.filter((n): n is string => typeof n === 'string' && !!cleanAccount(n)) : []; }
   state.look = normalizeLook(await getMeta<unknown>('look', null));
   state.importAccount = await getMeta('importAccount', '');
   state.filter = { ...DEFAULT_FILTER, ...(await getMeta<Partial<Filter>>('filter', {})) };
@@ -256,7 +254,6 @@ function updateBanner(): string {
   return isUpdate(state.update) && state.tab !== 'app' ? `<div class="notice" role="status">TurboViewer ${esc(state.update.latest.version)} is available (you have ${esc(currentVersion())}). <button class="btn" data-go="app" data-anchor="updates">Update</button></div>` : '';
 }
 
-const isFirefox = () => /Firefox\//.test(navigator.userAgent);
 
 /** The one-time setup of the updater helper (Linux): the command downloads this release, unzips it and runs its install script. */
 function installCommand(_rel: { version: string; zipUrl: string | null }): string {
@@ -275,10 +272,9 @@ function updatesCard(): string {
     ? (u.latest.apkUrl ? `<div class="form"><button class="btn btn-accent" id="updApk"${state.updateBusy ? ' disabled' : ''}>Download and install ${esc(u.latest.version)}</button></div><p class="muted">The app downloads the update from GitHub; Android then asks you to confirm the install. The first time it may ask to allow installs from TurboViewer.</p>` : `<p class="muted">The Android app file is not attached to this release yet. It is added a few minutes after the release appears: tap Check now again shortly.</p>`)
     : state.helper
     ? `<div class="form"><button class="btn btn-accent" id="updNow"${state.updateBusy ? ' disabled' : ''}>Update now to ${esc(u.latest.version)}</button></div><p class="muted">The TurboViewer helper downloads the release from GitHub, checks it, puts it in ${esc(state.helper.folder)} and the extension reloads. No save boxes.</p>`
-    : canUseHelper() && !isFirefox()
+    : canUseHelper()
     ? `${helperSteps(u.latest)}${inPlace ? `<p class="muted">Or, in this browser, pick the extension's folder once and install from here:</p><div class="form"><button class="btn" id="updPick">${state.folder ? `Folder: ${esc(state.folder)} (change)` : 'Choose the extension folder'}</button><button class="btn" id="updInstall"${state.folder && !state.updateBusy ? '' : ' disabled'}>Install ${esc(u.latest.version)}</button></div>` : ''}`
-    : isFirefox() ? `<p class="muted">Firefox updates this extension by itself when it was installed from the signed .xpi from the releases page (it checks about once a day). To update right now: Firefox menu → Add-ons → TurboViewer → ⋯ → Check for updates.</p><div class="form"><a class="btn" style="text-decoration:none" href="${esc(u.latest.page)}" target="_blank" rel="noreferrer noopener">Open the release page</a></div>`
-    : `<div class="form"><a class="btn btn-accent" style="text-decoration:none" href="${esc(u.latest.zipUrl ?? u.latest.page)}" target="_blank" rel="noreferrer noopener">Download ${esc(u.latest.version)}</a></div><p class="muted">This browser cannot write to the extension folder. A signed Firefox install updates itself; otherwise download the zip and replace the files.</p>`;
+    : `<div class="form"><a class="btn btn-accent" style="text-decoration:none" href="${esc(u.latest.zipUrl ?? u.latest.page)}" target="_blank" rel="noreferrer noopener">Download ${esc(u.latest.version)}</a></div><p class="muted">This browser cannot write to the extension folder: download the zip and replace the files, or install with the one-command installer (it updates by itself after that).</p>`;
   return `<h2 id="updates">Updates</h2><div class="card">${head}${how}${state.updateMsg ? `<div class="notice" role="status">${esc(state.updateMsg)}</div>` : ''}
     ${state.updateProblem ? `<div class="notice bad" role="status">${esc(state.updateProblem)}</div>` : ''}
     ${sw('autoUpdate', state.autoUpdate, 'Check for updates every 12 hours')}<div class="form"><button class="btn" id="updCheck"${state.updateBusy ? ' disabled' : ''}>Check now</button></div>
@@ -477,26 +473,7 @@ window.addEventListener('message', (e) => {
     toast(d.tvActDone.ok ? 'Saved to Watch later' : why === 'not signed in' ? 'Sign in to YouTube to use Watch later.' : `YouTube did not save it (${why || 'no reason given'}).`);
   } else if (typeof d?.tvQueued === 'number') toast(`Added to queue (${d.tvQueued} waiting). It plays when the current video ends.`);
   else if (typeof (d as { tvHome?: unknown } | null)?.tvHome === 'string') { const j = (d as { tvHome: string }).tvHome; if (homeAnswer) homeAnswer(j); else if (j) homeFromPage(j); }
-  else if ((d as { tvDiagAsk?: unknown } | null)?.tvDiagAsk) tellDiagReady();
-  else if ((d as { tvDiagSend?: unknown } | null)?.tvDiagSend) void sendDiagFromWait();
 });
-/** Diagnostics filled in (switched on, with a token): YouTube's loading screen (takeover.ts) then offers to send a report from there. */
-function tellDiagReady(): void {
-  if (framed) window.parent.postMessage({ tvDiag: { ready: !!(state.diag.on && state.diag.token.trim()) } }, 'https://www.youtube.com');
-}
-/** "Send diagnostics" on the loading screen: the same report as This extension → Diagnostics, with what the youtube.com page just measured. */
-async function sendDiagFromWait(): Promise<void> {
-  const answer = (ok: boolean, msg: string) => window.parent.postMessage({ tvDiagSent: { ok, msg: msg.slice(0, 160) } }, 'https://www.youtube.com');
-  if (!framed || !state.diag.on || !state.diag.token.trim()) { answer(false, 'Diagnostics are not switched on.'); return; }
-  try {
-    state.deskEvents = await getMeta<Record<string, unknown>[]>('deskEvents', []);
-    state.frameProbe = await getMeta<{ at: number; version: string; probe: Record<string, unknown>[] } | null>('frameProbe', null);
-    state.previewProbe = await getMeta<PreviewProbe | null>('previewProbe', null);
-    const path = await sendReport(state.diag.repo, state.diag.token, buildReport(diagInput()));
-    answer(true, `Sent: ${path}`);
-  } catch (err) { answer(false, `Not sent: ${(err as Error).message}`); }
-}
-
 function feedCardHtml(c: FeedCard, cls = ''): string {
   // a Short with no picture in the data: YouTube's own vertical frame of it (same image host as every other thumbnail)
   const src = c.thumb || (c.kind === 'video' || c.kind === 'live' ? thumbUrl(c.id) : c.kind === 'short' ? `https://i.ytimg.com/vi/${encodeURIComponent(c.id)}/oardefault.jpg` : '');
@@ -783,28 +760,30 @@ function history(now: number): string {
  */
 function picsCard(): string {
   const f = picsFix, pct = f.total ? Math.round((f.done / f.total) * 100) : 0;
-  return `<h2>YouTube: channel pictures for imported history</h2><div class="card"><p class="muted">Google's file names each channel but has no picture. TurboViewer can read each channel's public picture from its YouTube page (one anonymous request per channel, no developer key), then shows it on every watch of that channel. It remembers the answers. Pictures only display while “Show channel pictures” is on.</p>
+  return `<h2>YouTube: channel pictures for imported history</h2><div class="card"><p class="muted">Google's file names each channel but has no picture. TurboViewer can read each channel's public picture from its YouTube page (one anonymous request per channel, no developer key), then shows it on every watch of that channel. It remembers the answers. Pictures only display while “Show channel pictures” is on. It goes slowly on purpose and stops by itself if YouTube answers “too many requests”: nothing found is lost, and you can carry on later. You can keep using TurboViewer and watching videos while it runs; only closing or reloading TurboViewer stops it.</p>
     <p class="form">${f.running ? `<button class="btn" id="picsStop">Stop</button><span class="muted">${f.done} of ${f.total} (${pct}%) · ${f.found} found</span>` : `<button class="btn btn-accent" id="findPics">Find pictures</button>${f.msg ? `<span class="muted">${esc(f.msg)}</span>` : ''}`}</p></div>`;
 }
 
 function shortsCard(): string {
   const f = shortsFix, pct = f.total ? Math.round((f.done / f.total) * 100) : 0;
-  return `<h2>YouTube: Shorts in imported files</h2><div class="card"><p class="muted">Google's file lists a Short as an ordinary video, so imported Shorts count as videos. TurboViewer can ask YouTube which of the imported ids are Shorts (one anonymous request per distinct video, a few at a time) and mark them. It remembers the answers, so a second import of the same file is marked at once. This can take a while for a long history; stopping and carrying on later is fine.</p>
+  return `<h2>YouTube: Shorts in imported files</h2><div class="card"><p class="muted">Google's file lists a Short as an ordinary video, so imported Shorts count as videos. TurboViewer can ask YouTube which of the imported ids are Shorts (one anonymous request per distinct video, a few at a time) and mark them. It remembers the answers, so a second import of the same file is marked at once. This can take a while for a long history. It goes slowly on purpose and stops by itself if YouTube answers “too many requests”: nothing found is lost, and you can carry on later. You can keep using TurboViewer and watching videos while it runs; only closing or reloading TurboViewer stops it.</p>
     <p class="form">${f.running ? `<button class="btn" id="shortsStop">Stop</button><span class="muted">${f.done} of ${f.total} (${pct}%) · ${f.found} Shorts found</span>` : `<button class="btn btn-accent" id="findShorts">Find Shorts</button>${f.msg ? `<span class="muted">${esc(f.msg)}</span>` : ''}`}</p></div>`;
 }
 
 function sourcesCard(): string {
   const groups = groupImports(state.all, state.imports);
   const profiles = listAccounts(state.all).filter((a) => a.name);
+  // (owner 2026-12-14: no way to add a profile) a profile made with Add profile exists before it has any watches
+  for (const n of state.profiles) if (!profiles.some((p) => p.name === n)) profiles.push({ name: n, count: 0 } as (typeof profiles)[number]);
   const range = (a: number | null, b: number | null) => (a === null || b === null ? '' : `${humanDate(a)} – ${humanDate(b)}`);
   const opt = (v: string, l: string, cur: string) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(l)}</option>`;
-  const pick = (g: { id: string; account: string; name: string }) => `<span class="pick"><select class="input" data-impacct="${esc(g.id)}" aria-label="Profile for ${esc(g.name)}">${opt('', 'No profile', g.account)}${profiles.map((p) => opt(p.name, p.name, g.account)).join('')}${g.account && !profiles.some((p) => p.name === g.account) ? opt(g.account, g.account, g.account) : ''}${opt('~new', 'New profile…', '')}</select></span>`;
-  const rows = groups.map((g) => `<div class="row"><div class="grow"><div class="t">${esc(g.name)}${g.hidden ? '<span class="badge">hidden from stats</span>' : ''}</div><div class="s">${g.count} watches${range(g.from, g.to) ? ` · ${range(g.from, g.to)}` : ''}${g.at ? ` · imported ${humanDate(g.at)}` : ''}</div></div>${pick(g)}${g.kind === 'recorded' ? '' : `<button class="btn" data-imp-hide="${esc(g.id)}">${g.hidden ? 'Show' : 'Hide'}</button><button class="btn danger" data-imp-del="${esc(g.id)}">Remove</button>`}</div>`).join('');
+  const pick = (g: { id: string; account: string; name: string; kind?: string }) => `<span class="pick"><select class="input" data-impacct="${esc(g.id)}" aria-label="Profile for ${esc(g.name)}">${opt('', 'No profile', g.account)}${profiles.map((p) => opt(p.name, p.name, g.account)).join('')}${g.account && !profiles.some((p) => p.name === g.account) ? opt(g.account, g.account, g.account) : ''}${opt('~new', 'New profile…', '')}</select></span>`;
+  const rows = groups.map((g) => `<div class="row"><div class="grow"><div class="t">${esc(g.name)}${g.hidden ? '<span class="badge">hidden from stats</span>' : ''}</div><div class="s">${g.count} watches${range(g.from, g.to) ? ` · ${range(g.from, g.to)}` : ''}${g.at ? ` · imported ${humanDate(g.at)}` : ''}</div></div>${pick(g.kind === 'recorded' ? { ...g, account: state.account || g.account } : g)}${g.kind === 'recorded' ? '' : `<button class="btn" data-imp-hide="${esc(g.id)}">${g.hidden ? 'Show' : 'Hide'}</button><button class="btn danger" data-imp-del="${esc(g.id)}">Remove</button>`}</div>`).join('');
   const manage = profiles.map((a) => `<div class="row"><div class="grow"><div class="t">${esc(a.name)}</div><div class="s">${a.count} watches</div></div><input class="input" type="text" maxlength="40" data-acct="${esc(a.name)}" value="${esc(a.name)}" aria-label="Rename profile ${esc(a.name)}"><button class="btn danger" data-acctdel="${esc(a.name)}">Delete</button></div>`).join('');
   return `<h2>Your history</h2><div class="card">${rows || '<p class="muted">No watches yet.</p>'}
     <p class="muted">Every file you import is listed here with the profile it belongs to. <b>Hide</b> leaves a file out of every stat without deleting it; <b>Remove</b> deletes the watches that came from it. A watch that two files both contain belongs to the one imported first. Use the Profile filter on the stats tabs to look at one profile at a time.</p>
-    <details class="more" open><summary>Profiles and defaults</summary>${manage || '<p class="muted">No profiles yet: pick “New profile…” on a file above.</p>'}
-      <div class="form"><label for="acctLabel">New watches on this device go to</label><input class="input" type="text" id="acctLabel" value="${esc(state.account)}" maxlength="40" placeholder="e.g. Main"></div>
+    <details class="more" open><summary>Profiles</summary>${manage || '<p class="muted">No profiles yet.</p>'}
+      <p class="form"><button class="btn" id="acctAdd">Add profile</button><span class="muted">The profile on “Recorded on this device” is also where new watches from this device go.</span></p>
 </details></div>`;
 }
 
@@ -820,18 +799,19 @@ function youtubeLook(): string {
   const sample = `<div class="cap-stage"><span id="capSample" style="color:${c.color};background:${rgba(c.bg, c.bgOpacity / 100)};text-shadow:${captionShadow(c.edge)};font-family:${captionFamily(c.font)};font-variant:${captionVariant(c.font)};font-size:${Math.round(16 * c.size / 100)}px">This is how captions look</span></div>`;
   // (round 23) one override switch per caption setting: switched off, the video keeps its own (creators colour captions by speaker or size them for emphasis);
   // changing a setting turns its switch on, switching it off puts that setting back to the default
-  const row = (k: CaptionKey, name: string, control: string) => `<div class="cap-row${c.own[k] ? '' : ' cap-off'}">${sw('capown-' + k, c.own[k], `Override ${name}`)}${control}</div>`;
+  // (owner 2026-12-14) the switch sits at the left of the setting's own name, not on a row of its own
+  const row = (k: CaptionKey, name: string, control: string) => `<div class="cap-row${c.own[k] ? '' : ' cap-off'}">${control.replace('<span class="muted lbl">', `<input type="checkbox" class="switch" role="switch" id="capown-${k}"${c.own[k] ? ' checked' : ''} aria-label="Set the ${name} myself"><span class="muted lbl">`)}</div>`;
   return `<h2>YouTube</h2><div class="card">${sw('lk-page', lk.page === 'app', 'Tint YouTube’s own pages in your theme', 'TurboViewer’s own screens (Home, You, videos, Shorts, the dock) always use your theme. This only tints the YouTube pages we haven’t replaced yet, like search results, channels and playlists. Leave it on unless one of those looks wrong.')}
     ${nativeApp() ? '' : sw('lk-player', lk.ownPlayer, 'TurboViewer’s player and Shorts screens', 'On a video or a Short, TurboViewer’s own screen is laid over YouTube’s player in your theme: play, seek, ±10 s, mute, speed, quality, captions, full screen, keyboard shortcuts. YouTube still plays the video itself.')}</div>
   <h2>Default video quality</h2><div class="card">${choices('quality', 'Quality', QUALITIES, lk.quality)}<p class="muted">Asks YouTube’s player for this quality when a video starts (mobile YouTube hides its own quality menu). If a video does not offer it, the next lower one is used. Auto lets YouTube decide.</p></div>
-  <h2>Captions</h2><div class="card"><p class="muted">Each switch says whether TurboViewer sets that part of the captions. Switched off, the video keeps its own. Changing a setting turns its switch on.</p>${sample}
+  <h2>Captions</h2><div class="card"><p class="muted">Off, a setting is left to the video, so captions look the way YouTube or the creator made them. Pick an option and its switch turns on.</p>${sample}
     ${row('size', 'size', `<div class="form" role="group" aria-label="Caption size"><span class="muted lbl">Size</span><button type="button" class="btn" data-capstep="-1" aria-label="Smaller captions"${c.size <= CAPTION_SIZES.min ? ' disabled' : ''}>−</button><b id="lk-size-v" aria-live="polite">${c.size}%</b><button type="button" class="btn" data-capstep="1" aria-label="Bigger captions"${c.size >= CAPTION_SIZES.max ? ' disabled' : ''}>+</button></div>`)}
     ${row('font', 'font', choices('font', 'Font', CAPTION_FONTS, c.font))}
     ${row('edge', 'edge', choices('edge', 'Edge', [['none', 'None'], ['shadow', 'Shadow'], ['outline', 'Outline']], c.edge))}
     ${row('color', 'text colour', swatches('color', 'Text', CAPTION_TEXT_COLOURS, c.color))}
     ${row('bg', 'background colour', swatches('bg', 'Background', CAPTION_BG_COLOURS, c.bg))}
     ${row('bgOpacity', 'background opacity', choices('bgOpacity', 'Background opacity', [0, 25, 50, 75, 100].map((v) => [String(v), `${v}%`] as [string, string]), String(c.bgOpacity)))}
-    <p class="muted">Applies to YouTube’s own captions (turn them on with CC in the player). <button class="btn" id="lk-reset-cap">Reset</button></p></div>`;
+    <p class="muted">Captions show when CC is on in the player. <button class="btn" id="lk-reset-cap">Reset</button></p></div>`;
 }
 
 interface AppNative { feed?: (page: string) => string; feedMore?: () => void; feedReload?: () => void; setRecipe?: (json: string) => boolean; recipeVersion?: () => number; openYoutube?: (path: string) => void; adsBlocked?: () => boolean; setAdsBlocked?: (on: boolean) => void; pipAuto?: () => boolean; setPipAuto?: (on: boolean) => void; setFlag?: (key: string, on: boolean) => void; showKeyboard?: () => void; event?: (json: string) => void; checkShorts?: (idsJson: string) => string; fetchPictures?: (idsJson: string) => string; dockPad?: () => number; loadList?: (id: string) => boolean }
@@ -851,56 +831,11 @@ function appOnly(): string {
   <h2>Picture in picture</h2><div class="card">${sw('pipOn', n.pipAuto?.() ?? true, 'Keep a video playing in a small window when I leave the app')}</div>`;
 }
 
-/** What this device can tell about itself: the app's facts (in the Android app) plus counts from the stored history, never any of its text. */
-/** The theme names the page wears and what it stored about them, for debugging the style picker (names only). */
-function appearanceFacts(): Record<string, string> {
-  const out: Record<string, string> = {}, d = document.documentElement.dataset;
-  for (const k of ['theme', 'ui', 'mode']) if (d[k]) out[`html data-${k}`] = d[k]!;
-  try {
-    const stored = JSON.parse(localStorage.getItem('turboviewer.appearance') ?? 'null') as Record<string, unknown> | null;
-    for (const [k, v] of Object.entries(stored ?? {})) if (typeof v === 'string' || typeof v === 'boolean') out[`stored ${k}`] = String(v);
-  } catch { /* nothing stored */ }
-  return out;
-}
-
-function diagInput() {
-  let facts: AppFacts = { app: 'TurboViewer', version: currentVersion() };
-  const n = (globalThis as unknown as { TVNative?: { diagnostics?: () => string } }).TVNative;
-  try { if (n?.diagnostics) facts = { ...facts, ...(JSON.parse(n.diagnostics()) as AppFacts) }; } catch { /* keep the basics */ }
-  const w = state.all, l = state.look;
-  // the layout of the page inside youtube.com, measured there last time it opened (see the framed probe at start)
-  if (state.previewProbe) facts = { ...facts, events: [...(facts.events ?? []), { e: 'preview', tries: state.previewProbe.tries, ready: state.previewProbe.ready, playing: state.previewProbe.playing, errors: Object.entries(state.previewProbe.errors).map(([k, v]) => `${k}:${v}`).join(' ').slice(0, 80), ageMin: Math.round((Date.now() - state.previewProbe.at) / 60_000) }] };
-  if (state.deskEvents.length) facts = { ...facts, events: [...(facts.events ?? []), ...state.deskEvents.map(({ at, ...e }) => ({ ...e, ageMin: Math.round((Date.now() - Number(at || 0)) / 60_000) }) as unknown as Record<string, string | number | boolean>)] };
-  if (state.frameProbe?.probe) facts = { ...facts, events: [...(facts.events ?? []), { e: 'frame-probe-age-min', min: Math.round((Date.now() - state.frameProbe.at) / 60_000), version: state.frameProbe.version }, ...state.frameProbe.probe] };
-  return {
-    facts, watches: w.length, exact: w.filter((x) => x.exact).length,
-    untitled: w.filter((x) => !x.title.trim() || x.title === x.videoId || x.title === 'Untitled').length,
-    unknownChannel: countUnknown(w),
-    avatars: w.filter((x) => !!x.avatar).length, recipeVersion: appNative()?.recipeVersion?.(),
-    appearance: appearanceFacts(),
-    parity: null, // the sanitised sample is gone (owner, round 12): the recipe-driven report replaces it
-    accounts: listAccounts(w).filter((a) => a.name).length, imports: state.imports.length,
-    settings: { thumbnails: state.thumbs, captionSize: l.captions.size, captionStyle: l.captions.edge !== 'none' || l.captions.font !== 'default' || l.captions.color !== DEFAULT_CAPTIONS.color, pageTheme: l.page, themeKnown: !!l.theme, themeDark: l.theme?.dark ?? true, autoUpdate: state.autoUpdate, ownPlayer: l.ownPlayer, playerSwitchUsed: !!l.playerChosen },
-  };
-}
-
-function diagCard(): string {
-  const d = state.diag;
-  return `<h2>Diagnostics</h2><div class="card">${sw('diagOn', d.on, 'Let me send a diagnostics report', 'Off by default; nothing is ever sent by itself.')}
-    ${d.on ? `<div class="form"><label for="diagRepo">Send to</label><input class="input" type="text" id="diagRepo" value="${esc(d.repo)}"><label for="diagToken">Token</label><input class="input" type="password" id="diagToken" value="${esc(d.token)}" placeholder="fine-grained token, Contents: read and write" autocomplete="off"></div>
-    <div class="form"><button class="btn" id="diagShow">${state.diagShow ? 'Hide the report' : 'Show exactly what would be sent'}</button><button class="btn btn-accent" id="diagSend"${d.token.trim() ? '' : ' disabled'}>Send now</button></div>
-    ${appNative()?.setRecipe ? `<div class="form"><button class="btn" id="recipeUpdate">Update what the report measures</button><span class="muted">now v${appNative()?.recipeVersion?.() ?? 0}</span></div>` : ''}
-    <p class="muted">The feedback toolbar is a plugin now: Settings › Plugins › Feedback toolbar.</p>
-    ${state.diagMsg ? `<div class="notice" role="status">${esc(state.diagMsg)}</div>` : ''}
-    ${state.diagShow ? `<pre class="muted" style="white-space:pre-wrap;overflow:auto">${esc(buildReport(diagInput()))}</pre>` : ''}
-    <p class="muted">The report has counts, versions, startup timings, the shape of recent links, which parts of YouTube's page exist on each kind of page (and which still paint their own colours), and what happened when Shorts started (muted, refused, nudged). It never has a video, channel, search or account name. The token stays on this device.</p>` : ''}</div>`;
-}
-
 function appTab(): string {
   const settings = `  <h2>Appearance</h2><div class="card"><turbo-themes-picker sections="ui,theme"></turbo-themes-picker><p class="muted">Looks are built in. Nothing is downloaded and nothing is sent.</p></div>
   <h2>Settings</h2><div class="card">
     <div class="form"><label for="device">This device is called</label><input class="input" type="text" id="device" value="${esc(state.device)}" maxlength="40"></div></div>`;
-  return `${state.notice ? `<div class="notice ${state.notice.kind}" role="status">${esc(state.notice.text)}</div>` : ''}${settings}${opensCard()}${updatesCard()}${syncCard()}${diagCard()}`;
+  return `${state.notice ? `<div class="notice ${state.notice.kind}" role="status">${esc(state.notice.text)}</div>` : ''}${settings}${opensCard()}${updatesCard()}${syncCard()}`;
 }
 
 /** The YouTube tab: how YouTube looks and plays here. */
@@ -1245,6 +1180,23 @@ async function startPluginsNow(): Promise<void> {
   for (const [k, v] of Object.entries(pendingExtra)) p.setLookExtra(k, v);
   await Promise.all([p.loadPackaged(), p.checkPluginHelper()]);
   p.startPlugins();
+  void feedbackUnbundled(p);
+}
+/**
+ * The feedback toolbar shipped inside TurboViewer until 2026-12-14; now it is downloaded (and updated) from Settings > Plugins like
+ * any plugin. Someone who had it switched on gets it downloaded once, by itself, where downloads work (the app, or the extension with
+ * the updater helper); otherwise it waits in Featured.
+ */
+async function feedbackUnbundled(p: Plugins): Promise<void> {
+  const KEY = 'turboviewer.feedbackUnbundled';
+  try {
+    if (localStorage.getItem(KEY)) return;
+    const st = p.usePlugins.getState();
+    if (st.saved.feedback !== true || st.installed.some((i) => i.manifest.id === 'feedback')) { localStorage.setItem(KEY, '1'); return; }
+    if (!p.downloadsAllowed()) return; // try again next start (the updater helper may arrive with an update)
+    const r = await p.installPlugin('TurboNZL/turboengine-extras/Plugins/feedback-toolbar', { trusted: true });
+    if (r.ok) { localStorage.setItem(KEY, '1'); await p.setPluginOn('feedback', true); }
+  } catch { /* offline: next start */ }
 }
 /** A background refresh must not rebuild the page under someone typing: the box lost focus (diagnostics token, search, notes) and the page jumped (owner, desktop).
  *  The refresh is kept for when the field is left. */
@@ -1364,6 +1316,8 @@ const applyChanged = async (changed: Watch[]) => {
 const renameAccount = (from: string, to: string) => serial(async () => {
   const name = cleanAccount(to);
   await applyChanged(reassign(state.all, (w) => (w.account ?? '') === from, name));
+  if (state.profiles.includes(from)) { state.profiles = [...new Set(state.profiles.map((x) => (x === from ? name : x)).filter(Boolean))]; await setMeta('profiles', state.profiles); }
+  if (from && state.account === from) { state.account = name; await setMeta('account', name); }
   state.imports = state.imports.map((i) => ((i.account ?? '') === from ? { ...i, account: name } : i));
   await saveImports(); render();
 });
@@ -1373,6 +1327,8 @@ const assignFile = (groupId: string, to: string) => serial(async () => {
   if (to === '~new') { name = prompt('Name the new profile (for example Main or Work):') ?? ''; if (!cleanAccount(name)) { render(); return; } }
   name = cleanAccount(name);
   await applyChanged(reassign(state.all, (w) => groupOf(w) === groupId, name));
+  if (!state.profiles.includes(name) && name) { state.profiles = [...state.profiles, name]; await setMeta('profiles', state.profiles); }
+  if (groupId === RECORDED_ID) { state.account = name; await setMeta('account', name); } // new watches from this device follow the recorded group's profile
   if (groupId !== RECORDED_ID) {
     if (!state.imports.some((i) => i.id === groupId) && groupId === LEGACY_ID) state.imports = upsertImport(state.imports, { id: LEGACY_ID, name: 'Earlier imports (file not recorded)', at: 0, kind: 'takeout' });
     state.imports = state.imports.map((i) => (i.id === groupId ? { ...i, account: name } : i));
@@ -1419,7 +1375,12 @@ const restore = (file: File) => serial(async () => {
 });
 
 lookDefaults.ownPlayer = true; // TurboViewer's player unless switched off: the app since round 15, the extension since round 18 (owner: "seamless, not just an overlay")
-const saveLook = () => setMeta('look', state.look);
+/** Saves the look and tells the open youtube.com tabs to apply it now: they read it on load and when the tab comes back, which never
+ *  happens while Settings is open over youtube.com in the same tab (owner 2026-12-14: caption fonts "did nothing"). */
+const saveLook = async () => {
+  await setMeta('look', state.look);
+  try { const a = (globalThis as unknown as { browser?: { runtime?: { sendMessage?: (m: unknown) => unknown } }; chrome?: { runtime?: { sendMessage?: (m: unknown) => unknown } } }); void Promise.resolve((a.browser ?? a.chrome)?.runtime?.sendMessage?.({ type: 'look-changed' })).catch(() => undefined); } catch { /* the app applies the look itself */ }
+};
 
 /** A switch was flipped. */
 async function toggled(id: string, on: boolean): Promise<void> {
@@ -1428,7 +1389,6 @@ async function toggled(id: string, on: boolean): Promise<void> {
   else if (id === 'thumbs') { state.thumbs = on; await setMeta('thumbs', on); }
   else if (id === 'entry-youtube' || id === 'entry-twitch') (globalThis as unknown as { TVNative?: { setEntry?: (n: string, on: boolean) => void } }).TVNative?.setEntry?.(id.slice(6), on);
   else if (id === 'safetyOn') { state.safetyOn = on; await setMeta('safetyCopy', on); }
-  else if (id === 'diagOn') { state.diag.on = on; await setMeta('diag', state.diag); render(); }
   else if (id.startsWith('flag-')) { const k = id.slice(5); if (k in state.appFlags) { state.appFlags[k] = on; await setMeta(k, on); appNative()?.setFlag?.(k, on); } }
   else if (id === 'pipOn') appNative()?.setPipAuto?.(on);
   else if (id === 'adsOn') appNative()?.setAdsBlocked?.(on);
@@ -1524,7 +1484,7 @@ function wire(): void {
     if ((e.target as HTMLElement).closest('#feedRetry')) { state.feed = null; void fetchHomeExt(); return; }
     const fb = (e.target as HTMLElement).closest<HTMLElement>('#feedMore,#feedReload');
     if (fb) { if (fb.id === 'feedMore') { const b = fb as HTMLButtonElement; b.textContent = 'Loading…'; b.disabled = true; b.dataset.busy = String(state.feed?.cards.length ?? 0); setTimeout(() => { if (b.disabled) { b.textContent = 'Load more'; b.disabled = false; } }, 8000); if (framed) window.parent.postMessage({ tvHomeMore: 1 }, 'https://www.youtube.com'); else appNative()?.feedMore?.(); } else { state.feed = null; render(); appNative()?.feedReload?.(); } return; }
-    const t = (e.target as HTMLElement).closest<HTMLElement>('#recipeUpdate,#syncFind,#qrShow,#qrStop,#pairAccept,#pairDecline,#askYes,#askNo,[data-phone],#safetyRestore,#syncServe,#syncStop,#syncNow,#updCheck,#updNow,#updCopy,#updRetry,#updApk,#updPick,#updInstall,[data-tab],[data-go],[data-kind],[data-by],[data-metric],[data-del],[data-imp-hide],[data-imp-del],[data-acctdel],#lk-reset-cap,#diagShow,#diagSend,#more,#export,#exportEnc,#wipe,#clear');
+    const t = (e.target as HTMLElement).closest<HTMLElement>('#syncFind,#qrShow,#qrStop,#pairAccept,#pairDecline,#askYes,#askNo,[data-phone],#safetyRestore,#syncServe,#syncStop,#syncNow,#updCheck,#updNow,#updCopy,#updRetry,#updApk,#updPick,#updInstall,[data-tab],[data-go],[data-kind],[data-by],[data-metric],[data-del],[data-imp-hide],[data-imp-del],[data-acctdel],#lk-reset-cap,#acctAdd,#more,#export,#exportEnc,#wipe,#clear');
     // <body data-tab=…> (set for the CSS) matched [data-tab], so a click on anything unhandled switched to the current tab, scrolled to the top and moved focus (owner: "clicking anything snaps me to the top")
     if (!t || t === document.body || t === document.documentElement) return;
     const d = t.dataset;
@@ -1538,17 +1498,6 @@ function wire(): void {
         state.imports = mergeImports(state.imports, imports); await saveImports(); await heal();
         state.notice = { kind: 'ok', text: `Restored ${m.added} watches from the safety copy.` };
       });
-      render(); return;
-    }
-    if (t.id === 'recipeUpdate') {
-      state.diagMsg = 'Fetching…'; render();
-      try {
-        const res = await fetch(RECIPE_URL, { cache: 'no-store', credentials: 'omit' });
-        if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
-        const r = validateRecipe(await res.json());
-        if (!r) throw new Error('The recipe file is not valid');
-        state.diagMsg = appNative()?.setRecipe?.(JSON.stringify(r)) ? `The report now measures recipe v${r.version} (${r.probes.length} measurements). Browse YouTube for a minute, then send a report.` : 'The app did not accept the recipe.';
-      } catch (err) { state.diagMsg = `Not updated: ${(err as Error).message}`; }
       render(); return;
     }
     if (t.id === 'syncFind') { await searchPhones(); return; }
@@ -1571,15 +1520,13 @@ function wire(): void {
     else if (d.acctdel !== undefined) {
       const n = state.all.filter((w) => (w.account ?? '') === d.acctdel).length;
       if (confirm(`Delete the ${n} watches of the profile "${d.acctdel}"? This cannot be undone.`)) {
-        await serial(async () => { await removeWatches(state.all.filter((w) => (w.account ?? '') === d.acctdel).map((w) => w.id)); state.all = state.all.filter((w) => (w.account ?? '') !== d.acctdel); if (state.filter.account === d.acctdel) state.filter.account = 'all'; });
+        await serial(async () => { await removeWatches(state.all.filter((w) => (w.account ?? '') === d.acctdel).map((w) => w.id)); state.all = state.all.filter((w) => (w.account ?? '') !== d.acctdel); if (state.filter.account === d.acctdel) state.filter.account = 'all'; state.profiles = state.profiles.filter((x) => x !== d.acctdel); await setMeta('profiles', state.profiles); });
         notice('ok', `Deleted the profile "${d.acctdel}" and its ${n} watches.`);
       }
     }
-    else if (t.id === 'diagShow') { state.diagShow = !state.diagShow; render(); }
-    else if (t.id === 'diagSend') {
-      state.diagMsg = 'Sending…'; render();
-      try { const path = await sendReport(state.diag.repo, state.diag.token, buildReport(diagInput())); state.diagMsg = `Sent: ${path}`; } catch (err) { state.diagMsg = `Not sent: ${(err as Error).message}`; }
-      render();
+    else if (t.id === 'acctAdd') {
+      const n = cleanAccount(prompt('Name the new profile (for example Main or Work):') ?? '');
+      if (n && !state.profiles.includes(n)) { state.profiles = [...state.profiles, n]; await setMeta('profiles', state.profiles); render(); }
     }
     else if (t.id === 'lk-reset-cap') { state.look.captions = { ...DEFAULT_CAPTIONS, own: { ...DEFAULT_CAPTIONS.own } }; await saveLook(); render(); }
     else if (d.impDel) {
@@ -1622,8 +1569,6 @@ function wire(): void {
     if (id === 'restore' && el.files?.[0]) { await restore(el.files[0]); el.value = ''; return; }
     if (id === 'account' && el.closest('#filters')) { f.account = el.value; await saveFilter(); refreshFilters(); render(); return; }
     if (id === 'lk-size') { await setCaption('size', el.value); return; }
-    if (id === 'diagRepo') { state.diag.repo = el.value.trim(); await setMeta('diag', state.diag); return; }
-    if (id === 'diagToken') { state.diag.token = el.value.trim(); await setMeta('diag', state.diag); render(); return; }
     if (id === 'acctLabel') { state.account = cleanAccount(el.value); await setMeta('account', state.account); return; }
     if (el.dataset?.acct !== undefined) { await renameAccount(el.dataset.acct, el.value); return; }
     if (el.dataset?.impacct !== undefined) { await assignFile(el.dataset.impacct, el.value); return; }
@@ -1698,7 +1643,6 @@ function wire(): void {
   if (state.tab !== 'home') { const v = document.getElementById('view'); if (v && !v.innerHTML.trim()) v.innerHTML = '<div class="card"><p>Loading your history…</p></div>'; }
   try { await load(); } catch (e) { loadError = `The history could not be loaded: ${e instanceof Error ? e.message : String(e)}`; }
   tell(loadError ? `error: ${loadError.slice(0, 160)}` : 'loaded');
-  tellDiagReady();
   // measured again once loaded (2026.12.27 stored this only here and the owner's report had none, so it now goes to the parent too)
   if (framed) setTimeout(() => sendProbe('after-load'), 4000);
   watchThemeTokens((t) => { void themeChanged(t); });

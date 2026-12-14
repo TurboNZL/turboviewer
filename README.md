@@ -26,7 +26,7 @@ ignores that flag, so it needs one *Load unpacked*.
 
 **By hand:** download `turboviewer-<version>-extension.zip` from the [latest release](https://github.com/turbonzl/turboviewer/releases/latest),
 unzip it, open `chrome://extensions` (or `brave://extensions`), turn on Developer mode, *Load unpacked*, pick the folder.
-Firefox: the signed `.xpi` from the same page.
+Firefox is not supported.
 
 **Android:** download `turboviewer-<version>-android.apk` from the latest release and open it ([`docs/guides/PHONE.md`](docs/guides/PHONE.md)).
 

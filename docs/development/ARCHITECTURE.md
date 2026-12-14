@@ -9,7 +9,7 @@ src/core/            pure TypeScript, no DOM, unit tested (vitest, test/*.test.t
   stats.ts           computeStats(): tops, streaks, sessions, calendar... (unknown channels excluded from channel lists)
   filter.ts          Filter (range, min length, kind, source, time of day, weekdays, profile, text)
   insights.ts        computeInsights(): each insight guards its own data requirement
-  takeout.ts         parseTakeout(), dropTakeoutTwins(), takeoutShape()/urlShape() (diagnostics: file shape, no values)
+  takeout.ts         parseTakeout(), dropTakeoutTwins()
   backup.ts          makeBackup / parseBackup / mergeWatches (idempotent by id), seal / unseal (AES-GCM, also the sync payload)
   imports.ts         imported files as groups: recorded, each file, "earlier imports" (LEGACY_ID); hide / remove / profile
   accounts.ts        profiles ("account" in the data): user labels on Watch.account, never read from Google
@@ -17,8 +17,6 @@ src/core/            pure TypeScript, no DOM, unit tested (vitest, test/*.test.t
   parity.ts          sanitised "how is history tracked" report section (shapes + recorded-vs-imported twins)
   feed.ts            parseFeed(): YouTube's page data (home, subscriptions, search, channel) -> our own cards (id, kind, title, channel, length,
                      views, age, thumbnail on i.ytimg.com only); feedInfo() for the report's `feed` measure (counts and renderer names, no text)
-  recipe.ts          the diagnostics recipe: validation, safe printing of results (ENUM_OK, wordKey)
-  diagnostics.ts     the opt-in report (markdown) and its upload to TurboNZL/turbofeedback
   look.ts            Look = captions + page theme + video quality; pageCss() (YouTube recoloured with the engine theme)
   sync.ts            LAN sync codes, addresses and the turboviewer://sync pairing link
   update.ts, zip.ts  release checks and unzip for the extension's updater
@@ -51,7 +49,7 @@ extension/           manifest.json, meta.js (MAIN world: sees the JSON YouTube r
 android/             Java app (plain Views, minSdk 26): MainActivity (dock, two WebViews, PiP, bridges), SettingsScreen (native settings),
                      NativeStore (SQLite), LanSync/LanClient (LAN sync), AdBlock/FilterEngine (from TurboBox), AppUpdater, Policy (pure rules)
 plugins/             store.json (featured list), packaged/ (plugins shipped inside the app, copied from turboengine-extras)
-diagnostics/         recipe.json: what the diagnostics report measures; fetched on demand, never code
+diagnostics/         recipe.json: what the Android app's YouTube-page probes measure (the report that sent them is gone, 2026-12-14; the feedback toolbar plugin's recordings and recipe replace it)
 scripts/             build.mjs (esbuild -> dist/), gen-icons.mjs, sandbox-install.sh, android-check.sh
 test/                vitest unit tests, e2e.mjs (built extension in real Chromium + the real helper), e2e-android.mjs (app web half, bridges faked),
                      helper_test.py, fixtures/synth.mjs (the only source of test data: synthetic)
@@ -82,4 +80,4 @@ docs/                this file, guides/ (user guides), native-plan.md (the clien
 - **`instanceof` does not work across a content script's isolated world.** Use `tagName`.
 
 ## Not built yet
-The rest of the own-UI YouTube client (docs/native-plan.md: own Subscriptions/search/channel pages, player view), Twitch (docs/twitch-plan.md), Shorts that stay loaded between tabs, Firefox verification, a store listing.
+The rest of the own-UI YouTube client (docs/native-plan.md: own Subscriptions/search/channel pages, player view), Twitch (docs/twitch-plan.md), Shorts that stay loaded between tabs, a store listing. Firefox is not supported (dropped 2026-12-14).

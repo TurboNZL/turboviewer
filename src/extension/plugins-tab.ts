@@ -69,7 +69,7 @@ export function mountPluginsTab(el: HTMLElement): () => void {
       <details><summary class="muted">GitHub token for private plugin repositories${token ? ' (set)' : ''}</summary>
         <label class="tv-plugin-token"><input class="input mono" type="password" autocomplete="off" data-plugin-token value="${esc(token)}" placeholder="fine-grained token, Contents: read" aria-label="GitHub token for plugins">
         <span class="muted">Only used to download plugins and the featured list. It stays on this device.</span></label></details>`
-      : `<p class="muted">Browsers only let an extension run code that is inside the extension. To download plugins here, install ${APP.name} with the one-command installer: its updater puts a plugin inside the extension, the same way it installs updates. Until then the plugins below come with ${APP.name}, and new ones arrive with an update.</p>`}
+      : `<p class="muted">Browsers only let an extension run code that is inside the extension. To download plugins here, install ${APP.name} with the one-command installer: its updater puts a plugin inside the extension, the same way it installs updates.</p>`}
       <h3 class="tv-plugin-h">Featured</h3><div data-plugin-store>${featuredHtml()}</div>
     </div>
     <h2>Plugins</h2><div class="card" data-plugin-rows>${rowsHtml(pluginRows())}</div>`;

@@ -7,7 +7,7 @@ export type Edge = 'none' | 'shadow' | 'outline';
 /** The caption settings TurboViewer can override; each has its own switch (round 23, owner: "each option could be toggled for override individually"). */
 export type CaptionKey = 'size' | 'font' | 'edge' | 'color' | 'bg' | 'bgOpacity';
 export const CAPTION_KEYS: CaptionKey[] = ['size', 'font', 'edge', 'color', 'bg', 'bgOpacity'];
-export interface Captions { size: number; color: string; bg: string; bgOpacity: number; edge: Edge; font: string; /** which settings TurboViewer applies; an off one is left to the video (creators colour captions by speaker or size them for emphasis) */ own: Record<CaptionKey, boolean> }
+export interface Captions { size: number; color: string; bg: string; bgOpacity: number; edge: Edge; font: string; /** which settings TurboViewer applies; an off one is left to the video (creators colour captions by speaker or size them for emphasis) */ own: Record<CaptionKey, boolean>; /** 2 = `own` follows the 2026-12-14 rule (off unless the person changed that setting) */ ownV?: 2 }
 const allOwn = (on: boolean): Record<CaptionKey, boolean> => ({ size: on, font: on, edge: on, color: on, bg: on, bgOpacity: on });
 /** The engine theme's colours as #rrggbb, plus the corner radius of controls and cards in px. */
 export interface ThemeTokens { bg: string; surface: string; raised: string; fg: string; muted: string; accent: string; accentFg: string; line: string; ctlR: number; cardR: number; chipR: number; dark: boolean }
@@ -25,12 +25,13 @@ export function pickQuality(want: string, offered: string[]): string | null {
 }
 
 export const CAPTION_SIZES = { min: 50, max: 300, step: 10 } as const;
-export const DEFAULT_CAPTIONS: Captions = { size: 100, color: '#ffffff', bg: '#000000', bgOpacity: 0, edge: 'shadow', font: 'default', own: allOwn(true) };
+export const DEFAULT_CAPTIONS: Captions = { size: 100, color: '#ffffff', bg: '#000000', bgOpacity: 0, edge: 'shadow', font: 'default', own: allOwn(false), ownV: 2 };
 export const DEFAULT_LOOK: Look = { captions: { ...DEFAULT_CAPTIONS }, page: 'app', theme: null, quality: 'auto', ownPlayer: true };
 /** Caption colours offered as swatches (no colour wheel: a native colour input is the OS's control, not the theme's). */
 export const CAPTION_TEXT_COLOURS = ['#ffffff', '#ffff00', '#00ffff', '#00ff00', '#ff79c6', '#000000'];
 export const CAPTION_BG_COLOURS = ['#000000', '#1f1f26', '#ffffff', '#003366', '#4a0033'];
-export const CAPTION_FONTS: [string, string][] = [['default', 'YouTube'], ['sans', 'Sans'], ['serif', 'Serif'], ['mono', 'Mono'], ['monoserif', 'Mono serif'], ['casual', 'Casual'], ['cursive', 'Cursive'], ['smallcaps', 'Small caps']];
+// (owner 2026-12-14) only YouTube, Small caps and Mono: the rest looked bad; a saved one of them reads as YouTube
+export const CAPTION_FONTS: [string, string][] = [['default', 'YouTube'], ['smallcaps', 'Small caps'], ['mono', 'Mono']];
 
 const HEX = /^#[0-9a-f]{6}$/i;
 export const hexOr = (v: unknown, d: string): string => (typeof v === 'string' && HEX.test(v) ? v.toLowerCase() : d);
@@ -52,8 +53,15 @@ export function normalizeLook(raw: unknown): Look {
     edge: c.edge === 'shadow' || c.edge === 'outline' || c.edge === 'none' ? c.edge : DEFAULT_CAPTIONS.edge,
     font: CAPTION_FONTS.some(([v]) => v === c.font) ? c.font! : 'default',
     // older looks had one switch for all ("let each video choose", auto): on meant nothing overridden
-    own: (() => { const o = (c as { own?: unknown }).own, base = allOwn((c as { auto?: unknown }).auto !== true); if (o && typeof o === 'object') for (const k of CAPTION_KEYS) { const v = (o as Record<string, unknown>)[k]; if (typeof v === 'boolean') base[k] = v; } return base; })(),
+    own: allOwn(false), ownV: 2,
   };
+  // (owner 2026-12-14) by default the video controls every caption setting; changing one turns its switch on. Looks saved before this
+  // (no ownV) had every switch on: keep a switch on only where the setting differs from the default, so nothing unasked is overridden.
+  const o = (c as { own?: unknown }).own, v2 = (c as { ownV?: unknown }).ownV === 2;
+  for (const k of CAPTION_KEYS) {
+    const saved = o && typeof o === 'object' ? (o as Record<string, unknown>)[k] : undefined;
+    captions.own[k] = v2 ? saved === true : saved !== false && (c as { auto?: unknown }).auto !== true && captions[k] !== DEFAULT_CAPTIONS[k];
+  }
   return { captions, page: r.page === 'off' ? 'off' : 'app', theme: normalizeTokens(r.theme), quality: QUALITIES.some(([v]) => v === r.quality) ? (r.quality as string) : 'auto', ownPlayer: chosen && typeof r.ownPlayer === 'boolean' ? r.ownPlayer : lookDefaults.ownPlayer, ...(chosen ? { playerChosen: true } : {}) };
 }
 

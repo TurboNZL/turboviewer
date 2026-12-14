@@ -1,4 +1,4 @@
-// Bundles the extension for each browser: dist/extension (Chrome, Brave, Edge) and dist/firefox (desktop and Android), and zips them for releases.
+// Bundles the extension (dist/extension, Chromium browsers: Chrome, Brave, Edge, Helium) and zips it for releases. No Firefox build (owner, 2026-12-14).
 import { build } from 'esbuild';
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -37,23 +37,15 @@ rmSync('dist', { recursive: true, force: true });
   cpSync('extension/native.js', `${out}/native.js`);
 }
 
-/** The two browsers differ only in the manifest: Chrome wants a service worker and ignores Firefox's keys; Firefox wants background scripts (no service workers), its own id, and says it collects no data. */
-function manifestFor(target) {
-  const selfHosted = target === 'firefox-selfhosted';
+/** The manifest with this build's version (a service worker background: Chromium only). */
+function manifestFor() {
   const m = JSON.parse(readFileSync('extension/manifest.json', 'utf8'));
   m.version = version;
-  const gecko = m.browser_specific_settings; delete m.browser_specific_settings;
-  if (target.startsWith('firefox')) {
-    m.permissions = m.permissions.filter((p) => p !== 'nativeMessaging'); // Firefox updates a signed install itself
-    delete m.key; // the fixed Chromium ID; Firefox uses its gecko id
-    m.background = { scripts: ['background.js'] };
-    m.browser_specific_settings = { gecko: { ...gecko.gecko, strict_min_version: '128.0', data_collection_permissions: { required: ['none'] }, ...(selfHosted ? { update_url: 'https://github.com/TurboNZL/turboviewer/releases/latest/download/updates.json' } : {}) }, gecko_android: { strict_min_version: '128.0' } };
-  } else m.background = { service_worker: 'background.js' };
+  m.background = { service_worker: 'background.js' };
   return m;
 }
 
-// firefox: what AMO validates (no update_url is allowed there). firefox-selfhosted: the same plus the update feed, for the signed .xpi a phone installs from a file and then updates itself.
-for (const [target, out] of [['chrome', 'dist/extension'], ['firefox', 'dist/firefox'], ['firefox-selfhosted', 'dist/firefox-selfhosted']]) {
+for (const [target, out] of [['chrome', 'dist/extension']]) {
   mkdirSync(out, { recursive: true });
   await build({ ...common, entryPoints: { background: 'src/extension/background.ts', stats: 'src/extension/stats.ts' }, outdir: out, format: 'iife' });
   await build({ ...common, entryPoints: { content: 'src/extension/content.ts' }, outdir: out, format: 'iife' });
@@ -77,11 +69,11 @@ for (const [target, out] of [['chrome', 'dist/extension'], ['firefox', 'dist/fir
   cpSync('android/app/src/main/assets/adblock.js', `${out}/adblock.js`);
   cpSync('extension/meta.js', `${out}/meta.js`);
   cpSync('extension/icons', `${out}/icons`, { recursive: true });
-  writeFileSync(`${out}/manifest.json`, JSON.stringify(manifestFor(target), null, 2));
+  writeFileSync(`${out}/manifest.json`, JSON.stringify(manifestFor(), null, 2));
   // the install script and the updater helper (Linux, Chromium browsers): see extension/native/install.sh
   if (target === 'chrome') cpSync('extension/native', `${out}/native`, { recursive: true, filter: (p) => !p.includes('__pycache__') });
   if (process.argv.includes('--zip')) {
-    const name = `turboviewer-${version}-${{ chrome: 'extension', firefox: 'firefox', 'firefox-selfhosted': 'firefox-selfhosted' }[target]}.zip`;
+    const name = `turboviewer-${version}-extension.zip`;
     execFileSync('zip', ['-qr', `../${name}`, '.'], { cwd: out });
     console.log(`dist/${name}`);
   }

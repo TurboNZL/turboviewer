@@ -1,7 +1,7 @@
 # Getting started
 
 ## 1. Install the extension
-See the README: download the zip from Releases, unzip, and load it unpacked in Chrome, Brave or Edge (Developer mode on), or temporarily in Firefox.
+See the README: download the zip from Releases, unzip, and load it unpacked in Chrome, Brave, Edge or Helium (Developer mode on). Firefox is not supported.
 
 ## 2. Watch something
 Open YouTube as usual. TurboViewer records each video you watch: how long it was really playing, how far you got, the channel, and whether it was a Short.

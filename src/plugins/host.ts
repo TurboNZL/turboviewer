@@ -34,7 +34,7 @@ export const STORE = { owner: 'TurboNZL', repo: 'turboviewer', path: 'plugins/st
 export const SOURCE_EXAMPLE = 'Author/Repo/Folder, for example TurboNZL/turboengine-extras/Plugins/feedback-toolbar';
 
 /** The folders under `plugins/packaged/` that the build puts in the app (keep in step with scripts/build.mjs). */
-export const PACKAGED = ['feedback-toolbar'];
+export const PACKAGED: string[] = []; // the feedback toolbar left on 2026-12-14 (owner): it is downloaded and updated like any plugin
 
 const inApp = () => !!(globalThis as unknown as { TVNative?: unknown }).TVNative;
 type Ext = { runtime?: { getURL?: (p: string) => string } };

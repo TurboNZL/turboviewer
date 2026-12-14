@@ -11,7 +11,7 @@ import type { Watch } from '../core/model.ts';
  * on the document) and a once-a-second check for navigation, because YouTube changes video without reloading the page. It reads the title
  * and channel from the page and hands finished watches to the background script. It never changes the page and sends nothing anywhere.
  */
-type Api = { runtime: { sendMessage: (m: unknown) => Promise<unknown> | void } };
+type Api = { runtime: { sendMessage: (m: unknown) => Promise<unknown> | void; onMessage?: { addListener: (f: (m: unknown) => void) => void } } };
 const api = ((globalThis as unknown as { browser?: Api }).browser ?? (globalThis as unknown as { chrome: Api }).chrome);
 
 const ID = /^[\w-]{11}$/;
@@ -139,6 +139,7 @@ if (typeof document !== 'undefined' && (globalThis as unknown as { __TV_TEST__?:
   (window as unknown as { __tvSaveQuality?: (q: string) => void }).__tvSaveQuality = (q) => { void Promise.resolve(api.runtime.sendMessage({ type: 'set-quality', q })).catch(() => undefined); };
   void look();
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void look(); });
+  api.runtime.onMessage?.addListener((m) => { if ((m as { type?: string } | null)?.type === 'look-changed') void look(); });
   addMastheadButton(document, () => { void Promise.resolve(api.runtime.sendMessage({ type: 'open-stats' })).catch(() => undefined); });
   Promise.resolve(api.runtime.sendMessage({ type: 'device' })).then((r) => { account = (r as { account?: string } | undefined)?.account ?? ''; start(document, send, (r as { device?: string } | undefined)?.device ?? null); }).catch(() => start(document, send, null));
 }

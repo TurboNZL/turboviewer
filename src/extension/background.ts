@@ -60,6 +60,12 @@ api.runtime.onMessage.addListener((m, _sender, send) => {
   }
   if (msg?.type === 'mirror-soon') { soon(); return false; }
   if (msg?.type === 'look') { getMeta('look', null).then((l) => send(l)); return true; }
+  // Settings saved a new look: every youtube.com tab applies it now (they otherwise read it on load and when the tab comes back)
+  if (msg?.type === 'look-changed') {
+    const tabs = api.tabs as unknown as { query?: (q: { url: string[] }) => Promise<{ id?: number }[]>; sendMessage?: (id: number, m: unknown) => Promise<unknown> };
+    void Promise.resolve(tabs.query?.({ url: ['https://www.youtube.com/*', 'https://m.youtube.com/*'] })).then((list) => { for (const t of list ?? []) if (t.id != null) void Promise.resolve(tabs.sendMessage?.(t.id, { type: 'look-changed' })).catch(() => undefined); }).catch(() => undefined);
+    return false;
+  }
   // the default quality chosen in YouTube's own player menu (quality-menu.ts): only a known level, from a youtube.com page
   if (msg?.type === 'set-quality' && typeof (msg as { q?: unknown }).q === 'string' && QUALITIES.some(([v]) => v === (msg as { q: string }).q)) {
     void getMeta('look', null).then((l) => setMeta('look', { ...normalizeLook(l), quality: (msg as { q: string }).q })).then(() => send(true));

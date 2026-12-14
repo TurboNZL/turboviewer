@@ -34,7 +34,7 @@ export function setBadge(s: UpdateState | null): void {
 export const autoCheckOn = () => getMeta('autoUpdate', true);
 export const lastState = () => getMeta<UpdateState | null>('update', null);
 
-/** Folder picking needs the File System Access API (Chromium browsers). Firefox updates a signed install by itself. */
+/** Folder picking needs the File System Access API (Chromium browsers). */
 export const canUpdateInPlace = () => typeof (globalThis as unknown as { showDirectoryPicker?: unknown }).showDirectoryPicker === 'function';
 
 type DirHandle = Dir & { name?: string; queryPermission?: (o: { mode: string }) => Promise<string>; requestPermission?: (o: { mode: string }) => Promise<string> };

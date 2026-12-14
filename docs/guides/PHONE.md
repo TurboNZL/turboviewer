@@ -35,11 +35,3 @@ The app checks this project's GitHub releases (This App → Updates; one anonymo
 
 ## Not verified yet
 The owner has run the app, so recording, the stats and the update path work. GitHub's build compiles it with Gradle, runs its unit tests and produces the signed APK, and the web half runs in Chromium against faked app bridges. Still unproven on a real device, or known to misbehave (see `CLAUDE.md` "Unresolved owner feedback"): Shorts in picture in picture, channel pictures, the settings page's style picker, LAN pairing, video quality, and also: Google sign-in (popups and `intent://` links are now handled in the app, which is what the report of a stray browser window was about), the single dock and hiding YouTube's bar, picture in picture, caption styling and the page theme (YouTube's colour variables change), startup speed, the diagnostics upload, the mobile-site selectors for title and channel (the recorder falls back to the player's media info), full-screen video, the file chooser and save dialog, and the installer hand-off.
-
-## Firefox for Android (the browser route)
-If you use Firefox, the extension itself works there: install the signed `turboviewer-<version>-firefox.xpi` from the release (Firefox menu → Settings → About Firefox → tap the logo five times → Install extension from file). It needs one-time signing keys, see below. This is optional; the app does not need Firefox.
-
-### Setting up signing (once, by the repository owner)
-1. Sign in at addons.mozilla.org, open the Developer Hub → **Manage API Keys**, and create credentials.
-2. In the GitHub repository → Settings → Secrets and variables → Actions, add `AMO_JWT_ISSUER` and `AMO_JWT_SECRET`.
-3. Push to `main` as usual. The release job signs the build on the unlisted channel and attaches `turboviewer-<version>-firefox.xpi` and `updates.json` (Firefox updates itself from it).

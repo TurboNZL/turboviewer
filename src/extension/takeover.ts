@@ -50,7 +50,7 @@ function start(): void {
   };
 
   // TurboViewer's loading screen for a video or a Short; after a while it offers a reload or YouTube's own page, by the person's choice only
-  let waitEl: HTMLElement | null = null, waitNoteTimer = 0, sendBtn: HTMLButtonElement | null = null, sendNote: HTMLElement | null = null;
+  let waitEl: HTMLElement | null = null, waitNoteTimer = 0;
   const waitScreen = (show: boolean): void => {
     if (!waitEl) {
       waitEl = d.createElement('div'); waitEl.id = 'tv-wait';
@@ -60,29 +60,16 @@ function start(): void {
       again.addEventListener('click', () => location.reload());
       const yt = d.createElement('button'); yt.type = 'button'; yt.textContent = 'Show YouTube’s page';
       yt.addEventListener('click', () => { stages.push('yt chosen'); setMode('off'); });
-      // diagnostics filled in (TurboViewer's page says so): one tap sends a report with what this page measured just now (owner, round 21)
-      sendBtn = d.createElement('button'); sendBtn.type = 'button'; sendBtn.textContent = 'Send diagnostics'; sendBtn.hidden = true;
-      sendBtn.addEventListener('click', () => {
-        if (!frame) return;
-        sendBtn!.disabled = true; sendNote!.textContent = 'Sending…';
-        stages.push('diag sent'); report('send'); // the background keeps this page's view first, then the report is built
-        const f = frame;
-        setTimeout(() => f.contentWindow?.postMessage({ tvDiagSend: 1 }, '*'), 700);
-        setTimeout(() => { if (sendNote!.textContent === 'Sending…') { sendNote!.textContent = 'The report did not answer. Try again.'; sendBtn!.disabled = false; } }, 30_000);
-      });
-      sendNote = d.createElement('small');
-      row.append(again, yt, sendBtn); waitEl.append(spin, msg, row, sendNote);
+      row.append(again, yt); waitEl.append(spin, msg, row);
       root.appendChild(waitEl);
     }
     clearTimeout(waitNoteTimer);
     const [, msg, row] = [...waitEl.children] as HTMLElement[];
-    msg.hidden = true; row.hidden = true; sendNote!.textContent = ''; sendBtn!.disabled = false;
+    msg.hidden = true; row.hidden = true;
     if (show) {
-      // the report is sent by TurboViewer's own page: it has to exist (a video opened straight from an address has none yet); hidden while we wait
       ensureFrame(frameTab || 'home');
       waitNoteTimer = window.setTimeout(() => {
         msg.hidden = false; row.hidden = false; stages.push('slow'); report('slow');
-        frame?.contentWindow?.postMessage({ tvDiagAsk: 1 }, '*');
       }, 12_000);
     }
   };
@@ -172,10 +159,6 @@ function start(): void {
     }
     if ((m as { tvHomeAsk?: unknown }).tvHomeAsk) { frame.contentWindow?.postMessage({ tvHome: home }, '*'); return; } // '' = none seen yet
     if ((m as { tvHomeMore?: unknown }).tvHomeMore) { d.dispatchEvent(new CustomEvent('tv-home-more')); return; }
-    const dg = (m as { tvDiag?: { ready?: unknown } }).tvDiag;
-    if (dg && typeof dg === 'object') { if (sendBtn) sendBtn.hidden = dg.ready !== true; return; }
-    const ds = (m as { tvDiagSent?: { ok?: unknown; msg?: unknown } }).tvDiagSent;
-    if (ds && typeof ds === 'object') { if (sendNote) sendNote.textContent = ds.ok === true ? 'Diagnostics sent. Thank you.' : word(String(ds.msg ?? 'Not sent')).slice(0, 120); if (sendBtn) sendBtn.disabled = ds.ok === true; return; }
     if (Array.isArray(m.tvProbe)) { frameProbe = m.tvProbe.filter((x) => x && typeof x === 'object').slice(0, 24) as Record<string, unknown>[]; return; }
     if (typeof m.tv === 'string') { stage = m.tv.slice(0, 200); stages.push(word(stage).slice(0, 20)); }
   });
