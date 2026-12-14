@@ -115,7 +115,30 @@ function holeAt(r: DOMRect | null): void {
   const l = Math.round(r.left), t = Math.round(r.top), rt2 = Math.round(r.right), b = Math.round(r.bottom);
   backdrop.style.clipPath = `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${l}px ${t}px, ${rt2}px ${t}px, ${rt2}px ${b}px, ${l}px ${b}px, ${l}px ${t}px)`;
 }
-let shortsNudges = 0;
+let shortsNudges = 0, shortsWake = 0, shortsMountedAt = 0;
+/**
+ * (2026-12-14, owner: "the shorts player still doesn't display a short until the first scroll down and then back up") a resize alone did not do it:
+ * YouTube only starts the first reel's player once its scroller has moved. When the Short still has no picture, the scroller is moved a pixel and
+ * back (1.5 s), and if that is not enough either, the Short is stepped down and up with YouTube's own buttons (3.5 s), once per Shorts screen.
+ */
+function wakeFirstShort(v: HTMLVideoElement | null): void {
+  const since = Date.now() - shortsMountedAt;
+  const vr = v?.getBoundingClientRect();
+  const showing = !!v && v.readyState >= 2 && !!vr && vr.width >= 80 && vr.height >= 120;
+  if (showing) { shortsWake = 3; return; }
+  if (shortsWake === 0 && since > 1500) {
+    shortsWake = 1;
+    const sc = document.querySelector<HTMLElement>('#shorts-inner-container, ytd-shorts #shorts-container') ?? document.scrollingElement as HTMLElement | null;
+    if (sc) { const y = sc.scrollTop; sc.scrollTop = y + 2; sc.dispatchEvent(new Event('scroll')); setTimeout(() => { sc.scrollTop = y; sc.dispatchEvent(new Event('scroll')); }, 120); }
+    report(JSON.stringify({ e: 'shorts-wake', how: 'scroll' }));
+  } else if (shortsWake === 1 && since > 3500) {
+    shortsWake = 2;
+    const down = document.querySelector<HTMLElement>('#navigation-button-down button, #navigation-button-down');
+    const up = () => document.querySelector<HTMLElement>('#navigation-button-up button, #navigation-button-up')?.click();
+    if (down) { down.click(); setTimeout(up, 700); }
+    report(JSON.stringify({ e: 'shorts-wake', how: down ? 'step' : 'none' }));
+  }
+}
 function placeShorts(): void {
   if (!frame || mounted !== 'shorts') return;
   const v = activeVideo(document);
@@ -127,6 +150,7 @@ function placeShorts(): void {
     r = box?.getBoundingClientRect();
     if (shortsNudges < 6) { shortsNudges++; window.dispatchEvent(new Event('resize')); }
   }
+  wakeFirstShort(v);
   if (!r || r.width < 80 || r.height < 120) return;
   holeAt(r);
   const s = frame.style;
@@ -141,6 +165,9 @@ const HIDDEN = 'position:fixed;inset:0;width:100%;height:100%;border:0;z-index:-
 const LAYOUT_CSS = 'html.tv-desk-watch,html.tv-desk-watch body,html.tv-desk-shorts,html.tv-desk-shorts body{overflow:hidden!important}'
   + 'html.tv-desk-watch body{visibility:hidden!important}'
   + 'html.tv-desk-watch #movie_player{visibility:visible!important}'
+  // YouTube's own suggestions column and comments are never seen under our screen: not drawn, so their
+  // pictures and lazy loads never start (our screen reads the same data from the page's responses).
+  + 'html.tv-desk-watch ytd-watch-flexy #secondary,html.tv-desk-watch ytd-watch-flexy ytd-comments,html.tv-desk-watch ytd-watch-flexy #chat-container{display:none!important}'
   // a transformed or contained parent would turn the player's fixed place into one relative to that parent (and push it off screen)
   + 'html.tv-desk-watch :has(#movie_player){transform:none!important;filter:none!important;contain:none!important;perspective:none!important;will-change:auto!important}'
   + 'html.tv-desk-watch #movie_player:not(:fullscreen){position:fixed!important;left:var(--tvp-l,0)!important;top:var(--tvp-t,56px)!important;'
@@ -175,12 +202,13 @@ function miniBox(): { l: number; t: number; wd: number; ht: number } {
 function placeMini(): void {
   const b = miniBox(), r = document.documentElement.style;
   r.setProperty('--tvp-l', b.l + 'px'); r.setProperty('--tvp-t', b.t + 'px'); r.setProperty('--tvp-w', b.wd + 'px'); r.setProperty('--tvp-h', b.ht + 'px');
-  if (frame) frame.style.cssText = `position:fixed;left:${b.l}px;top:${b.t}px;width:${b.wd}px;height:${b.ht}px;border:0;border-radius:12px;z-index:2147483650;background:transparent;color-scheme:normal;display:block;visibility:visible`;
+  if (frame) frame.style.cssText = `position:fixed;left:${b.l}px;top:${b.t}px;width:${b.wd}px;height:${b.ht}px;border:0;border-radius:12px;z-index:2147483647;background:transparent;color-scheme:normal;display:block;visibility:visible;pointer-events:auto`;
   try { window.dispatchEvent(new Event('resize')); } catch { /* ignore */ }
 }
 function enterMini(): void {
   if (mounted !== 'watch' || mini) return;
   mini = true; document.documentElement.classList.add('tv-desk-mini');
+  beforeShorts = '/';
   placeMini(); post('__tvWatchMode', 'mini');
   (w.__tvMiniApp as ((on: boolean) => void) | undefined)?.(true);
   report(JSON.stringify({ e: 'mini-enter', how: 'desk' }));
@@ -252,7 +280,7 @@ function mount(kind: Exclude<Kind, null>): void {
   document.documentElement.classList.add(kind === 'watch' ? 'tv-desk-watch' : 'tv-desk-shorts');
   // the screen comes in the way the app's screens do (owner: "page pop in animations like how mobile has it")
   try { f.animate(kind === 'watch' ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0, transform: 'translateY(18px)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2,.85,.3,1)' }); } catch { /* no animation */ }
-  if (kind === 'shorts') { shortsNudges = 0; showBackdrop(true); posTimer = window.setInterval(placeShorts, 250); placeShorts(); if (ready.shorts) post('__tvShortsShown', ''); }
+  if (kind === 'shorts') { shortsNudges = 0; shortsWake = 0; shortsMountedAt = Date.now(); showBackdrop(true); posTimer = window.setInterval(placeShorts, 250); placeShorts(); if (ready.shorts) post('__tvShortsShown', ''); }
   else { try { window.scrollTo(0, 0); } catch { /* ignore */ } layoutPlayer(); lastVideo = ''; videoChanged(); }
 }
 /** Another video in the same screen: its loading cover until the new video's state arrives (the old title and picture never show over the new one). */
@@ -277,7 +305,8 @@ export function desktopOwn(look: Look): void {
   }
   if (!on) return;
   const k = kindOf();
-  if (k !== 'shorts' && !/^\/shorts/.test(location.pathname)) beforeShorts = location.pathname + location.search;
+  // (2026-12-14) with the corner player up, TurboViewer's page is what shows (the address stays /watch): Back from Shorts goes there, not into the video
+  if (k !== 'shorts' && !/^\/shorts/.test(location.pathname)) beforeShorts = mini ? '/' : location.pathname + location.search;
   if (k !== mounted) { if (k) mount(k); else hide(); }
   videoChanged();
 }

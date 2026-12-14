@@ -20,6 +20,9 @@ const w = window as unknown as { __tvDeskWanted?: boolean; __tvDeskReady?: boole
 const CSS = 'html.tv-cover{background:#0f0f0f!important;overflow:hidden!important}html.tv-cover>body{visibility:hidden!important}'
   + 'html>iframe#tv-app{position:fixed;inset:0;width:100%;height:100%;border:0;z-index:2147483600;display:none;background:transparent}'
   + 'html.tv-cover.tv-app>iframe#tv-app{display:block}'
+  // (2026-12-14, owner: the corner player was invisible, only its buttons showed) YouTube's player sits inside YouTube's own stacking layers, so no z-index
+  // lifts it over this frame: the frame gets a hole where the corner player is (desktop-own.ts sets --tvp-*)
+  + 'html.tv-desk-mini>iframe#tv-app{clip-path:polygon(evenodd,0 0,100% 0,100% 100%,0 100%,0 0,var(--tvp-l,0px) var(--tvp-t,0px),calc(var(--tvp-l,0px) + var(--tvp-w,0px)) var(--tvp-t,0px),calc(var(--tvp-l,0px) + var(--tvp-w,0px)) calc(var(--tvp-t,0px) + var(--tvp-h,0px)),var(--tvp-l,0px) calc(var(--tvp-t,0px) + var(--tvp-h,0px)),var(--tvp-l,0px) var(--tvp-t,0px))}'
   // while a video or a Short opens: TurboViewer's own loading screen, never YouTube's page (owner, round 20: "crashes and redirects to youtube.com")
   + 'html>#tv-wait{position:fixed;inset:0;z-index:2147483500;display:none;align-items:center;justify-content:center;flex-direction:column;gap:14px;background:#0f0f0f;color:#eee;font:15px system-ui,sans-serif;visibility:visible}'
   + 'html.tv-cover.tv-wait>#tv-wait{display:flex}#tv-wait i{width:34px;height:34px;border-radius:50%;border:3px solid rgba(255,255,255,.18);border-top-color:#fff;animation:tvspin .8s linear infinite}'

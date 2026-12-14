@@ -75,4 +75,14 @@ public class PolicyTest {
         assertFalse(Policy.isShortsUrl(null));
         assertFalse(Policy.isShortsUrl("not a url %%"));
     }
+
+    @Test
+    public void unusedOnCoveredPage() {
+        assertTrue(Policy.unusedOnCoveredPage("https://i.ytimg.com/vi/abc/hqdefault.jpg?sqp=x", null));
+        assertTrue(Policy.unusedOnCoveredPage("https://yt3.ggpht.com/abc=s88", null));
+        assertTrue(Policy.unusedOnCoveredPage("https://m.youtube.com/youtubei/v1/log_event?alt=json", null));
+        assertFalse(Policy.unusedOnCoveredPage("https://m.youtube.com/youtubei/v1/player?key=x", null));
+        assertFalse(Policy.unusedOnCoveredPage("https://m.youtube.com/api/stats/watchtime?x=1", null));
+        assertFalse(Policy.unusedOnCoveredPage("https://rr1---sn-x.googlevideo.com/videoplayback?x", null));
+    }
 }

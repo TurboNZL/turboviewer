@@ -75,7 +75,9 @@ public class MainActivity extends Activity {
     /** Two YouTube views so a long video and Shorts persist independently (owner: going into Shorts and out again lost the video): `ytMain` is Home, videos and every
      *  other page; `ytShorts` only ever shows Shorts. `yt` is whichever one is in use, so all the code that talks to "the YouTube view" talks to the right one. */
     private WebView ytMain, ytShorts;
-    private String urlMain = "", pathMain = "", urlShorts = "", pathShorts = "";
+    /** (2026-12-14) YouTube's Home behind our Home while a video lives in ytMain (on screen or in the corner): Load more and Refresh use it, so the video is never touched. */
+    private WebView ytFeed;
+    private String urlMain = "", pathMain = "", urlShorts = "", pathShorts = "", urlFeed = "";
     /** Holds the YouTube view; in the corner player it is the small clipped, rounded window that shows the video strip. */
     private FrameLayout ytHost;
     /** True while the video plays in the themed corner player above our own screens (swipe down on the player, or Home tapped during a video). */
@@ -192,9 +194,12 @@ public class MainActivity extends Activity {
 
         ytMain = new WebView(this);
         ytShorts = new WebView(this);
+        ytFeed = new WebView(this);
         yt = ytMain;
         stats = new WebView(this);
         content = new FrameLayout(this);
+        // drawn under everything (YouTube's pages only load their lists when laid out); never shown, never plays
+        content.addView(ytFeed, new FrameLayout.LayoutParams(-1, -1));
         ytHost = new FrameLayout(this);
         ytHost.addView(ytMain, new FrameLayout.LayoutParams(-1, -1));
         content.addView(ytHost, new FrameLayout.LayoutParams(-1, -1));
@@ -430,9 +435,41 @@ public class MainActivity extends Activity {
 
     // ---------------------------------------------------------------- YouTube
 
+    /**
+     * Home's Load more / Refresh while a video lives in the main view (owner 2026-12-14: "make the video play in its own preloaded backend view separate
+     * from the home tab so that both can stay stable and usable"): the background view loads YouTube's Home (its fresh list replaces ours) and then
+     * scrolls its list for more, exactly as the main view did; the video is never touched.
+     */
+    private void refreshCoverFlags() { flagsHome = ownHome(); flagsWatch = ownPlayerOn() && !watchFailed; flagsShorts = ownShortsOn() && !shortsFailed; }
+
+    private void feedFromBackground(boolean reload) {
+        String cur = Uri.parse(urlFeed.isEmpty() ? "about:blank" : urlFeed).getPath();
+        boolean onHome = urlFeed.startsWith("https://m.youtube.com") && (cur == null || cur.isEmpty() || cur.equals("/"));
+        if (reload || !onHome) { feeds.remove("home"); ytFeed.loadUrl(HOME); }
+        else ytFeed.evaluateJavascript("window.__tvFeedMore&&window.__tvFeedMore()", null);
+        addEvent("{\"e\":\"feed-background\",\"reload\":" + (reload || !onHome) + "}");
+    }
+
+    /**
+     * (2026-12-14, owner: "it's still loading in a lot of stuff that we simply don't use") a YouTube page that one of our own screens covers completely:
+     * the background Home, the Shorts view under our Shorts screen, the main view on Home or a video under our own screens. On those, YouTube's
+     * pictures and fonts are never seen (our screens draw their own), so they are not loaded. Every other YouTube page (channels, search) keeps them.
+     */
+    private volatile boolean flagsHome = true, flagsWatch = true, flagsShorts = true;
+    private boolean coveredPage(WebView v) {
+        if (v == ytFeed) return true;
+        if (v == ytShorts) return flagsShorts;
+        if (v != ytMain) return false;
+        String p = pathMain;
+        if (p.isEmpty()) { String u = Uri.parse(urlMain).getPath(); p = u == null ? "" : u; }
+        return (p.equals("/") && flagsHome) || (p.startsWith("/watch") && flagsWatch);
+    }
+
     private void setupYoutube() {
         setupYtView(ytMain);
         setupYtView(ytShorts);
+        setupYtView(ytFeed);
+        ytFeed.getSettings().setMediaPlaybackRequiresUserGesture(true);
         installScripts();
     }
 
@@ -466,13 +503,17 @@ public class MainActivity extends Activity {
                 if (AdBlock.enabled(MainActivity.this) && AdBlock.shouldBlock(r.getUrl().toString(), currentUrl, r.isForMainFrame(), accept)) {
                     return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
                 }
+                if (!r.isForMainFrame() && Policy.unusedOnCoveredPage(r.getUrl().toString(), accept) && coveredPage(v)) {
+                    return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
+                }
                 return null;
             }
 
             @Override
             public void onPageStarted(WebView v, String url, Bitmap icon) {
                 String nu = url == null ? "" : url;
-                if (v == ytMain) {
+                if (v == ytFeed) { urlFeed = nu; }
+                else if (v == ytMain) {
                     urlMain = nu;
                     pathMain = "";
                 } else {
@@ -620,6 +661,7 @@ public class MainActivity extends Activity {
             scriptHandlerShorts.remove();
             scriptHandlerShorts = null;
         }
+        refreshCoverFlags();
         pageScripts = "window.__TV_DEVICE=" + JSONObject.quote(device) + ";window.__TV_ACCOUNT=" + JSONObject.quote(account) + ";window.__TV_LOOK=" + lookJson() + ";window.__TV_RECIPE=" + recipeJson() + ";window.__TV_OWN_SHORTS=" + (ownShortsOn() && !shortsFailed) + ";window.__TV_OWN_WATCH=" + (ownPlayerOn() && !watchFailed) + ";\n" + asset("web/adblock.js") + "\n" + asset("web/meta.js") + "\n" + asset("web/native.js") + "\n" + asset("web/content-android.js");
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             scriptHandler = WebViewCompat.addDocumentStartJavaScript(ytMain, pageScripts, Collections.singleton("https://*.youtube.com"));
@@ -1280,6 +1322,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void nav(String path) {
             if (path == null || path.length() > 200) return;
+            if (owner == ytFeed) return; // the background Home only feeds our Home's list
             if (owner == ytMain) pathMain = path;
             else pathShorts = path;
             // the Shorts view went to YouTube's own Home (a swipe past the first Short, or YouTube's own way out): never show that page (owner, round 22:
@@ -1585,7 +1628,7 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> {
                 // a video in the corner player (or on screen) lives in this view: loading Home would end it. Round 24: Home's automatic "load more"
                 // fired as soon as the corner player showed Home, reloading YouTube's Home and losing the video (owner: "refreshes the home page")
-                if (mini || currentPath.startsWith("/watch") || yt != ytMain) return;
+                if (mini || currentPath.startsWith("/watch") || yt != ytMain) { feedFromBackground(false); return; }
                 String cur = Uri.parse(currentUrl).getPath();
                 // the hidden page moved on (Shorts, a video): bring YouTube's Home back first; its fresh list replaces ours
                 if (cur == null || !cur.equals("/")) { feeds.remove("home"); yt.loadUrl(HOME); }
@@ -1598,7 +1641,7 @@ public class MainActivity extends Activity {
         public void feedReload() {
             runOnUiThread(() -> {
                 // a video in the corner player lives in the same view: loading Home there would end it (owner, round 22: the corner player vanished on Home)
-                if (mini || currentPath.startsWith("/watch") || yt != ytMain) return;
+                if (mini || currentPath.startsWith("/watch") || yt != ytMain) { feedFromBackground(true); return; }
                 feeds.remove("home");
                 yt.loadUrl(HOME);
             });
@@ -1873,6 +1916,7 @@ public class MainActivity extends Activity {
         lanSync.stop();
         ytMain.destroy();
         ytShorts.destroy();
+        ytFeed.destroy();
         stats.destroy();
         super.onDestroy();
     }

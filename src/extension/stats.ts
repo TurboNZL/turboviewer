@@ -48,7 +48,7 @@ const urlTab = new URLSearchParams(location.search).get('tab');
 const state = {
   feed: null as null | { cards: FeedCard[]; more: boolean; at: number },
   feedState: '' as '' | 'loading' | 'empty' | 'failed' | 'permission', feedMsg: '',
-  tab: (TABS.some(([id]) => id === urlTab) || urlTab === 'home' || urlTab === 'you' ? urlTab : 'overview') as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], update: null as UpdateState | null, autoUpdate: true, helper: undefined as HelperInfo | null | undefined, safety: undefined as SafetyCopy | null | undefined, safetyOn: true, persisted: undefined as boolean | undefined, copied: false, updateProblem: '', folder: '', updateMsg: '', updateBusy: false, thumbs: true, channelPics: true, opens: 'youtube' as Opens, appFlags: { ownHome: true, ownShorts: true, webDock: true, ytFallback: false } as Record<string, boolean>, frameProbe: null as { at: number; version: string; probe: Record<string, unknown>[] } | null, previewProbe: null as PreviewProbe | null, deskEvents: [] as Record<string, unknown>[], look: normalizeLook(null) as Look, sync: { address: '', code: '', asking: '', busy: false, msg: '', addrIn: '', codeIn: '', phones: [] as Phone[], finding: false, searched: false, qr: null as null | { link: string; stop: () => void }, pending: null as null | { body: string; code: string; device: string; count: number }, auto: false }, device: 'This browser', account: '', profiles: [] as string[], importAccount: '',
+  tab: (TABS.some(([id]) => id === urlTab) || urlTab === 'home' || urlTab === 'you' ? urlTab : 'overview') as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], update: null as UpdateState | null, autoUpdate: true, helper: undefined as HelperInfo | null | undefined, safety: undefined as SafetyCopy | null | undefined, safetyOn: true, persisted: undefined as boolean | undefined, copied: false, updateProblem: '', folder: '', updateMsg: '', updateBusy: false, thumbs: true, channelPics: true, opens: 'youtube' as Opens, appFlags: { ownHome: true, ownShorts: true, webDock: true, ytFallback: false } as Record<string, boolean>, frameProbe: null as { at: number; version: string; probe: Record<string, unknown>[] } | null, previewProbe: null as PreviewProbe | null, deskEvents: [] as Record<string, unknown>[], look: normalizeLook(null) as Look, sync: { address: '', code: '', asking: '', busy: false, msg: '', addrIn: '', codeIn: '', phones: [] as Phone[], finding: false, searched: false, qr: null as null | { link: string; stop: () => void }, pending: null as null | { body: string; code: string; device: string; count: number }, auto: false, lastAsker: '' }, paired: [] as Peer[], device: 'This browser', account: '', profiles: [] as string[], importAccount: '',
   top: { kind: 'channels' as 'channels' | 'videos', by: 'plays' as 'plays' | 'ms' }, metric: 'auto' as 'auto' | 'plays' | 'ms', historyLimit: 100, notice: null as { kind: 'ok' | 'bad'; text: string } | null,
 };
 
@@ -190,6 +190,7 @@ async function load(): Promise<void> {
   state.all = dropTakeoutTwins(await allWatches());
   await heal();
   state.imports = await getMeta<ImportInfo[]>('imports', []);
+  state.paired = await getMeta<Peer[]>('pairedDevices', []);
   void helperInfo().then(async (h) => {
     state.helper = h;
     // the helper can read the distribution's own name; an untouched default "Linux on X" becomes "Arch Linux on X"
@@ -871,20 +872,33 @@ function opensCard(): string {
 interface SyncNative { syncCode?: (code: string) => void; syncAsking?: () => string; syncAnswer?: (yes: boolean) => void; syncStart?: (sealed: string) => string; syncTake?: () => string | null; syncRunning?: () => boolean; syncStop?: () => void }
 const syncNative = () => (globalThis as unknown as { TVNative?: SyncNative }).TVNative;
 
+/** A device this one has synced with: kept so the person can see, sync again or forget it (meta pairedDevices). */
+interface Peer { name: string; address: string; last: number }
+async function rememberPeer(name: string, address: string): Promise<void> {
+  const nm = (name || 'A device').slice(0, 40), addr = normalizeAddress(address) ?? '';
+  const rest = state.paired.filter((p) => !(addr && p.address === addr) && p.name !== nm);
+  state.paired = [{ name: nm, address: addr, last: Date.now() }, ...rest].slice(0, 12);
+  await setMeta('pairedDevices', state.paired);
+}
+function pairedList(phoneSide: boolean): string {
+  if (!state.paired.length) return '';
+  return `<p><b>Paired devices</b></p><div class="list">${state.paired.map((p, i) => `<div class="row peer"><span><b>${esc(p.name)}</b> <span class="muted">· last synced ${esc(humanDate(p.last))}${p.address ? ` · ${esc(p.address.replace(/^https?:\/\//, ''))}` : ''}</span></span><span class="form">${!phoneSide && p.address ? `<button class="btn" data-peer-sync="${i}">Sync now</button>` : ''}<button class="btn btn-ghost" data-peer-forget="${i}">Forget</button></span></div>`).join('')}</div><p class="muted">Forgetting a device only removes it from this list: nothing synced is taken back, and it has to be accepted again next time.</p><hr>`;
+}
+
 /** LAN sync: the phone shows an address and a code; the computer types them in. Both sides end up with every watch from both. */
 function syncCard(): string {
   const y = state.sync, n = syncNative();
   const msg = y.msg ? `<div class="notice" role="status">${esc(y.msg)}</div>` : '';
   if (n?.syncStart) {
     const on = !!y.code && (n.syncRunning?.() ?? true);
-    return `<h2>Pair devices</h2><div class="card">${on
+    return `<h2>Pair devices</h2><div class="card">${pairedList(true)}${on
       ? `${y.asking ? `<div class="notice" role="alertdialog" aria-label="Pairing request"><p><b>${esc(y.asking)}</b> wants to pair with this phone.</p><div class="form"><button class="btn btn-accent" id="askYes">Accept</button><button class="btn" id="askNo">Decline</button></div></div>` : ''}<p>On the other device, open TurboViewer's <b>Pair devices</b> card and press <b>Start search</b>, or type this address under <b>Pair by address</b>. You'll be asked to accept it here.</p><div class="sync-big"><span class="muted">This phone's address</span><b>${esc(y.address)}</b></div><p class="muted">Keep this screen open. It stops by itself after 10 minutes. Both devices end up with every watch from both.</p><div class="form"><button class="btn" id="syncStop">Stop</button></div>`
       : `<p class="muted">Both devices need to be on the same Wi-Fi. Your history goes straight from this phone to the computer, locked with a code that is made fresh each time; nothing goes through the internet.</p><div class="form"><button class="btn btn-accent" id="syncServe"${y.busy ? ' disabled' : ''}>Let another device pair</button></div>`}${msg}</div>`;
   }
   const helper = canUseHelper() && state.helper !== null;
   const phones = y.phones.length ? `<div class="form">${y.phones.map((p) => `<button class="btn${normalizeAddress(y.addrIn) === normalizeAddress(p.address) ? ' btn-accent' : ''}" data-phone="${esc(p.address)}">${esc(p.name)} · ${esc(p.address)}</button>`).join('')}</div>` : y.searched ? '<p class="muted">Nothing answered. On the phone open Settings → Data and press <b>Let another device pair</b>, then search again. If the two are on different Wi-Fi bands and still nothing shows, pair by the phone\'s address below.</p>' : '';
   const pending = y.pending ? `<div class="notice" role="alertdialog" aria-label="Pairing request"><p><b>${esc(y.pending.device)}</b> wants to pair and sent ${y.pending.count} watch${y.pending.count === 1 ? '' : 'es'}.</p><div class="form"><button class="btn btn-accent" id="pairAccept">Accept</button><button class="btn" id="pairDecline">Decline</button></div></div>` : '';
-  return `<h2>Pair devices</h2><div class="card">${pending}
+  return `<h2>Pair devices</h2><div class="card">${pending}${pairedList(false)}
     ${helper ? `<p><b>Scan with your phone</b></p>${y.qr ? `<div class="sync-qr">${qrSvg(y.qr.link)}</div><p class="muted">Open TurboViewer on the phone (or its camera) and scan this. You will be asked to accept the phone here. The code works for 10 minutes. <button class="btn" id="qrStop">Stop</button></p>` : '<div class="form"><button class="btn btn-accent" id="qrShow">Show a QR to scan</button></div>'}
     <hr><p><b>Pair over Wi-Fi</b></p><p class="muted">On the phone open Settings → Data and press <b>Let another device pair</b>, then search here and pick it. The phone asks you to accept.</p>
     <div class="form"><button class="btn" id="syncFind"${y.finding ? ' disabled' : ''}>${y.finding ? 'Searching…' : 'Start search'}</button></div>${phones}` : '<p class="muted">Install the TurboViewer helper (This extension → Updates) and this card shows a code to scan and can search the network for your phone. Without it, use the manual option below.</p>'}
@@ -920,11 +934,11 @@ async function phoneSyncStart(): Promise<void> {
   syncTimer = window.setInterval(async () => {
     // (round 23) a computer asks to pair: the person accepts here, and only then does it get what it needs (no code to type)
     const asking = n.syncAsking?.() ?? '';
-    if (asking !== y.asking) { y.asking = asking; render(); }
+    if (asking !== y.asking) { if (asking) y.lastAsker = asking; y.asking = asking; render(); }
     if (!(n.syncRunning?.() ?? true)) { clearInterval(syncTimer); Object.assign(y, { code: '', msg: y.msg.startsWith('Synced') ? y.msg : 'Sync stopped after 10 minutes.' }); render(); return; }
     const got = n.syncTake?.();
     if (!got) return;
-    try { const added = await mergeIncoming(await unseal(JSON.parse(got) as Sealed, code)); y.msg = `Synced: ${added} new watch${added === 1 ? '' : 'es'} from the computer. The computer has everything from this phone.`; }
+    try { const added = await mergeIncoming(await unseal(JSON.parse(got) as Sealed, code)); await rememberPeer(y.lastAsker || 'A computer', ''); y.msg = `Synced: ${added} new watch${added === 1 ? '' : 'es'} from the computer. The computer has everything from this phone.`; }
     catch { y.msg = 'Something arrived that this code cannot open, so it was ignored.'; }
     render();
   }, 2000);
@@ -968,7 +982,7 @@ async function showQr(): Promise<void> {
 async function acceptPairing(): Promise<void> {
   const y = state.sync, p = y.pending; if (!p) return;
   y.pending = null;
-  try { const added = await mergeIncoming(await unseal(JSON.parse(p.body) as Sealed, p.code)); y.msg = `Paired with ${p.device}: ${added} new watch${added === 1 ? '' : 'es'}. It has everything from here.`; y.qr?.stop(); y.qr = null; }
+  try { const added = await mergeIncoming(await unseal(JSON.parse(p.body) as Sealed, p.code)); await rememberPeer(p.device, ''); y.msg = `Paired with ${p.device}: ${added} new watch${added === 1 ? '' : 'es'}. It has everything from here.`; y.qr?.stop(); y.qr = null; }
   catch { y.msg = 'That could not be read any more, so nothing was merged.'; }
   render();
 }
@@ -982,6 +996,7 @@ async function pairFromQr(host: string, port: number, rawCode: string): Promise<
   if (!got) { y.msg = 'Could not reach the computer. Check that both are on the same Wi-Fi and the code is still showing on the computer.'; render(); return; }
   try {
     const added = await mergeIncoming(await unseal(JSON.parse(got) as Sealed, code));
+    await rememberPeer('Computer at ' + host, '');
     const put = n.lanRequest(host, port, 'POST', JSON.stringify(await seal(makeBackup(state.all, Date.now(), state.imports), code)));
     y.msg = put ? `Synced: ${added} new watch${added === 1 ? '' : 'es'} from the computer, and the computer now has everything from this phone.` : `Got ${added} new watch${added === 1 ? '' : 'es'} from the computer, but sending this phone's history back failed.`;
   } catch { y.msg = 'The code does not match, or the computer sent something this app cannot read.'; }
@@ -1027,6 +1042,7 @@ async function computerSync(): Promise<void> {
     let incoming: unknown;
     try { incoming = await unseal((await res.json()) as Sealed, code); } catch { throw new Error('The code does not match what the phone shows.'); }
     const added = await mergeIncoming(incoming);
+    await rememberPeer(y.phones.find((f) => normalizeAddress(f.address) === addr)?.name ?? state.paired.find((f) => f.address === addr)?.name ?? addr.replace(/^https?:\/\//, ''), addr);
     y.msg = 'Sending this computer’s history to the phone…'; render();
     const back = await seal(makeBackup(state.all, Date.now(), state.imports), code);
     const put = await fetch(addr + SYNC_PATH, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(back) }).catch(() => null);
@@ -1484,7 +1500,7 @@ function wire(): void {
     if ((e.target as HTMLElement).closest('#feedRetry')) { state.feed = null; void fetchHomeExt(); return; }
     const fb = (e.target as HTMLElement).closest<HTMLElement>('#feedMore,#feedReload');
     if (fb) { if (fb.id === 'feedMore') { const b = fb as HTMLButtonElement; b.textContent = 'Loading…'; b.disabled = true; b.dataset.busy = String(state.feed?.cards.length ?? 0); setTimeout(() => { if (b.disabled) { b.textContent = 'Load more'; b.disabled = false; } }, 8000); if (framed) window.parent.postMessage({ tvHomeMore: 1 }, 'https://www.youtube.com'); else appNative()?.feedMore?.(); } else { state.feed = null; render(); appNative()?.feedReload?.(); } return; }
-    const t = (e.target as HTMLElement).closest<HTMLElement>('#syncFind,#qrShow,#qrStop,#pairAccept,#pairDecline,#askYes,#askNo,[data-phone],#safetyRestore,#syncServe,#syncStop,#syncNow,#updCheck,#updNow,#updCopy,#updRetry,#updApk,#updPick,#updInstall,[data-tab],[data-go],[data-kind],[data-by],[data-metric],[data-del],[data-imp-hide],[data-imp-del],[data-acctdel],#lk-reset-cap,#acctAdd,#more,#export,#exportEnc,#wipe,#clear');
+    const t = (e.target as HTMLElement).closest<HTMLElement>('#syncFind,#qrShow,#qrStop,#pairAccept,#pairDecline,#askYes,#askNo,[data-phone],[data-peer-sync],[data-peer-forget],#safetyRestore,#syncServe,#syncStop,#syncNow,#updCheck,#updNow,#updCopy,#updRetry,#updApk,#updPick,#updInstall,[data-tab],[data-go],[data-kind],[data-by],[data-metric],[data-del],[data-imp-hide],[data-imp-del],[data-acctdel],#lk-reset-cap,#acctAdd,#more,#export,#exportEnc,#wipe,#clear');
     // <body data-tab=…> (set for the CSS) matched [data-tab], so a click on anything unhandled switched to the current tab, scrolled to the top and moved focus (owner: "clicking anything snaps me to the top")
     if (!t || t === document.body || t === document.documentElement) return;
     const d = t.dataset;
@@ -1506,6 +1522,8 @@ function wire(): void {
     if (t.id === 'pairDecline') { state.sync.pending = null; state.sync.msg = 'Declined: nothing was merged.'; render(); return; }
     if (t.id === 'qrStop') { state.sync.qr?.stop(); state.sync.qr = null; state.sync.msg = ''; render(); return; }
     if (d.phone) { state.sync.addrIn = d.phone; await askPair(); return; } // round 23: picking a found device asks it to pair (it used to only fill the address)
+    if (d.peerForget !== undefined) { state.paired.splice(Number(d.peerForget), 1); await setMeta('pairedDevices', state.paired); render(); return; }
+    if (d.peerSync !== undefined) { const p = state.paired[Number(d.peerSync)]; if (p?.address) { state.sync.addrIn = p.address; await askPair(); } return; }
     if (t.id === 'syncServe') { await phoneSyncStart(); return; }
     if (t.id === 'syncStop') { syncNative()?.syncStop?.(); clearInterval(syncTimer); Object.assign(state.sync, { code: '', msg: '' }); render(); return; }
     if (t.id === 'syncNow') { await askPair(); return; }

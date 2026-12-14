@@ -46,6 +46,21 @@ final class Policy {
     }
 
     /** A loggable shape of a link: host plus the path with ids and numbers masked, never the query or any title. */
+    /**
+     * What a YouTube page loads that nobody sees when one of TurboViewer's own screens covers it (2026-12-14): pictures and fonts (our screens draw
+     * their own, from their own view) and YouTube's usage logging. Never the video, its player, its data or the watch-time reports (those keep the
+     * person's YouTube history).
+     */
+    static boolean unusedOnCoveredPage(String url, String accept) {
+        if (url == null) return false;
+        String u = url.toLowerCase(java.util.Locale.ROOT);
+        int q = u.indexOf('?'); String base = q < 0 ? u : u.substring(0, q);
+        if (base.startsWith("https://i.ytimg.com/") || base.startsWith("https://yt3.ggpht.com/") || base.startsWith("https://yt3.googleusercontent.com/")) return true;
+        if (base.startsWith("https://fonts.gstatic.com/") || base.startsWith("https://fonts.googleapis.com/")) return true;
+        if (base.endsWith("/youtubei/v1/log_event") || base.endsWith("/csi_204") || base.endsWith("/generate_204")) return true;
+        return false;
+    }
+
     static String shape(String url) {
         if (url == null) return "";
         int q = url.indexOf('?');
