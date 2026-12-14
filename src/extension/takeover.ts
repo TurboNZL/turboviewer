@@ -144,6 +144,7 @@ function start(): void {
       d.dispatchEvent(new CustomEvent('tv-act', { detail: JSON.stringify({ a: act.a, id: act.id, n: Number(act.n) || 0 }) }));
       return;
     }
+    if (act && act.a === 'notes') { d.dispatchEvent(new CustomEvent('tv-act', { detail: JSON.stringify({ a: 'notes', n: Number(act.n) || 0 }) })); return; }
     if (act && act.a === 'list' && typeof act.id === 'string' && /^[\w-]{2,64}$/.test(act.id)) {
       d.dispatchEvent(new CustomEvent('tv-act', { detail: JSON.stringify({ a: 'list', id: act.id, n: Number(act.n) || 0 }) }));
       return;
@@ -178,9 +179,9 @@ function start(): void {
 
   d.addEventListener('tv-act-done', (e) => {
     try {
-      const r = JSON.parse(String((e as CustomEvent).detail || '{}')) as { n?: number; ok?: boolean; why?: string; cards?: unknown; title?: unknown };
+      const r = JSON.parse(String((e as CustomEvent).detail || '{}')) as { n?: number; ok?: boolean; why?: string; cards?: unknown; title?: unknown; notes?: unknown };
       // a playlist's cards (round 23) go to the frame as they are; the page inside cleans them like Home's
-      frame?.contentWindow?.postMessage({ tvActDone: { n: Number(r.n) || 0, ok: !!r.ok, why: String(r.why ?? '').slice(0, 40), ...(Array.isArray(r.cards) ? { cards: r.cards, title: String(r.title ?? '').slice(0, 120) } : {}) } }, '*');
+      frame?.contentWindow?.postMessage({ tvActDone: { n: Number(r.n) || 0, ok: !!r.ok, why: String(r.why ?? '').slice(0, 40), ...(Array.isArray(r.cards) ? { cards: r.cards, title: String(r.title ?? '').slice(0, 120) } : {}), ...(Array.isArray(r.notes) ? { notes: r.notes.slice(0, 60) } : {}) } }, '*');
     } catch { /* ignore */ }
   });
 

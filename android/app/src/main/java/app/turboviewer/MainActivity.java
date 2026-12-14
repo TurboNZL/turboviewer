@@ -1671,6 +1671,31 @@ public class MainActivity extends Activity {
             });
         }
 
+        /** (2026-12-15, owner: "provide a way to sign in") Google's own sign-in page in YouTube's view, or Twitch's in the Twitch view. */
+        @JavascriptInterface
+        public void signIn(String which) {
+            runOnUiThread(() -> {
+                if ("twitch".equals(which)) { showTwitch("/login"); return; }
+                appScreen = "";
+                if (mini) exitMini();
+                useMainView();
+                yt.evaluateJavascript("window.__tvHold=false", null);
+                openingYoutube = true;
+                try { show(false); } finally { openingYoutube = false; }
+                yt.loadUrl("https://accounts.google.com/ServiceLogin?service=youtube&continue=" + Uri.encode("https://m.youtube.com/"));
+            });
+        }
+
+        /** Whether YouTube's and Twitch's sign-in cookies are there (names only, never the values). */
+        @JavascriptInterface
+        public String signedIn() {
+            android.webkit.CookieManager cm = android.webkit.CookieManager.getInstance();
+            String y = cm.getCookie("https://m.youtube.com"), t = cm.getCookie("https://www.twitch.tv");
+            boolean yt = y != null && (y.contains("SAPISID=") || y.contains("__Secure-3PAPISID="));
+            boolean tw = t != null && t.contains("auth-token=");
+            return "{\"yt\":" + yt + ",\"tw\":" + tw + "}";
+        }
+
         @JavascriptInterface
         public String diagnostics() {
             return diagnosticsJson();

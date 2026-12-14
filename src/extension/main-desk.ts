@@ -7,6 +7,7 @@
  *    stops by itself can be traced in the diagnostics report (owner, round 19: "pausing the desktop player unpauses automatically").
  */
 import { parseFeed } from '../core/feed.ts';
+import { parseNotifications } from '../core/notifications.ts';
 import { startFeeds } from './feed-collect.ts';
 import { sequenceIds } from './shorts-page.ts';
 
@@ -65,6 +66,11 @@ if (!w.__tvMainDesk && location.hostname === 'www.youtube.com') {
     else if (m.a === 'list' && typeof m.id === 'string' && /^[\w-]{2,64}$/.test(m.id)) void signedJson('/youtubei/v1/browse', { browseId: 'VL' + m.id }).then((r) => {
       const p = r.json ? parseFeed(r.json) : null, head = r.json ? listTitle(r.json) : '';
       fire('tv-act-done', JSON.stringify({ n, ok: !!p, why: r.why, cards: p ? p.cards.filter((c) => c.kind !== 'playlist').slice(0, 200) : [], title: head }));
+    });
+    // (2026-12-15, owner: "do notifications") the bell's list, YouTube's own call; 'not signed in' tells the frame to offer sign-in
+    else if (m.a === 'notes') void signedJson('/youtubei/v1/notification/get_notification_menu', { notificationsMenuRequestType: 'NOTIFICATIONS_MENU_REQUEST_TYPE_INBOX' }).then((r) => {
+      const notes = r.json ? parseNotifications(r.json) : [];
+      fire('tv-act-done', JSON.stringify({ n, ok: !!r.json, why: r.why, notes }));
     });
     else if (m.a === 'fb' && typeof m.token === 'string' && /^[A-Za-z0-9_\-=%+/]{20,2000}$/.test(m.token)) void signedCall('/youtubei/v1/feedback', { feedbackTokens: [m.token], isFeedbackTokenUnencrypted: false, shouldMerge: false }).then(done);
   });

@@ -1,4 +1,5 @@
 import { themeSelects, themes, watchThemeTokens } from './appearance.ts';
+import type { Note } from '../core/notifications.ts';
 import { QUALITIES, CAPTION_BG_COLOURS, CAPTION_FONTS, CAPTION_SIZES, CAPTION_TEXT_COLOURS, DEFAULT_CAPTIONS, CAPTION_KEYS, captionFamily, captionShadow, captionVariant, lookDefaults, normalizeLook, rgba, type CaptionKey, type Look, type ThemeTokens } from '../core/look.ts';
 import { DAY, channelUrl, completion, formatDuration, thumbUrl, watchUrl, type Watch } from '../core/model.ts';
 import { fileDate, humanDate, humanDateTime } from '../core/dates.ts';
@@ -293,6 +294,42 @@ function nowWatching(now: number): string {
 }
 
 // ---------- the You screen (the Android app's own page; YouTube's library stays behind its links) ----------
+// ---------- signing in and notifications (2026-12-15, owner: "do notifications, and also provide a way to sign in") ----------
+const YT_SIGNIN = 'https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2F';
+const TW_SIGNIN = 'https://www.twitch.tv/login';
+/** Who is signed in: the app reads its own cookies (TVNative.signedIn); the extension learns it from YouTube's answer to the notifications call. */
+let who: { yt?: boolean; tw?: boolean } = {};
+let notes: { state: '' | 'loading' | 'ok' | 'failed' | 'signin'; items: Note[]; at: number; why: string } = { state: '', items: [], at: 0, why: '' };
+function signedState(): void {
+  try { const j = appNative()?.signedIn?.(); if (j) who = JSON.parse(j) as typeof who; } catch { /* not in the app */ }
+}
+function loadNotes(force = false): void {
+  if (!framed) return; // only inside youtube.com: the call is YouTube's own, made by its page
+  if (!force && (notes.state === 'loading' || (notes.at && Date.now() - notes.at < 5 * 60_000))) return;
+  notes.state = 'loading'; notes.at = Date.now();
+  const n = ++actSeq; actWaiting.set(n, 'notes');
+  window.parent.postMessage({ tvAct: { a: 'notes', n } }, 'https://www.youtube.com');
+}
+function signIn(which: string): void {
+  if (appNative()?.signIn) { appNative()!.signIn!(which); return; }
+  const url = which === 'twitch' ? TW_SIGNIN : YT_SIGNIN;
+  if (which !== 'twitch' && framed) { try { window.top!.location.href = url; return; } catch { /* the browser refused: a new tab */ } }
+  window.open(url, '_blank', 'noopener');
+}
+function accountCard(): string {
+  if (!framed && !appNative()?.signIn) return '';
+  signedState();
+  const yt = who.yt ?? (notes.state === 'signin' ? false : notes.state === 'ok' ? true : undefined);
+  const row = (name: string, id: string, on: boolean | undefined) => `<div class="row acct"><div class="grow"><b>${name}</b><div class="s muted">${on === true ? 'Signed in' : on === false ? 'Not signed in' : 'Sign in to see your own feeds and lists'}</div></div><button class="btn${on ? ' btn-ghost' : ' btn-accent'}" data-signin="${id}">${on ? 'Switch account' : 'Sign in'}</button></div>`;
+  return `<h2>Accounts</h2><div class="card">${row('YouTube', 'youtube', yt)}${row('Twitch', 'twitch', who.tw)}<p class="muted small">You sign in on YouTube’s and Twitch’s own pages. TurboViewer never sees your password.</p></div>`;
+}
+function notesCard(): string {
+  if (!framed) return appNative() ? `<h2>Notifications</h2><div class="card"><button class="btn" data-yt="/feed/notifications">Open YouTube’s notifications</button></div>` : '';
+  loadNotes();
+  const tc = notes.items.map((x) => `<li class="row note${x.read ? '' : ' unread'}">${state.channelPics && x.avatar ? `<img class="avatar avatar-img" loading="lazy" referrerpolicy="no-referrer" src="${esc(x.avatar)}" alt="">` : '<span class="avatar">•</span>'}<div class="grow"><div class="t">${x.path ? `<a href="#" data-yt="${esc(x.path)}">${esc(x.text)}</a>` : esc(x.text)}</div><div class="s">${esc(x.when)}</div></div>${state.thumbs && x.thumb ? `<img class="thumb" loading="lazy" referrerpolicy="no-referrer" src="${esc(x.thumb)}" alt="">` : ''}</li>`).join('');
+  const body = notes.state === 'loading' && !tc ? '<p class="muted">Loading…</p>' : notes.state === 'signin' ? '<p class="muted">Sign in to YouTube to see your notifications.</p>' : notes.state === 'failed' ? `<p class="muted">YouTube did not answer (${esc(notes.why || 'no reason given')}).</p>` : tc ? `<ul class="list">${tc}</ul>` : '<p class="muted">No notifications.</p>';
+  return `<h2>Notifications <button class="btn btn-ghost small" data-notes-reload>Refresh</button></h2><div class="card">${body}</div>`;
+}
 const YOU_LINKS: [string, string, string][] = [
   ['Subscriptions', 'New videos from your channels', '/feed/subscriptions'], ['History', 'What YouTube remembers you watched', '/feed/history'],
   ['Playlists', 'Your own and saved playlists', '/feed/playlists'], ['Watch later', 'Saved for later', '/playlist?list=WL'], ['Liked videos', 'Everything you liked', '/playlist?list=LL'], ['Library on YouTube', 'YouTube’s own You page', '/feed/library'],
@@ -354,9 +391,9 @@ function youView(now: number): string {
   const pic = (w: Watch) => state.thumbs && w.videoId && thumbUrl(w.videoId) ? `<img class="thumb" data-rthumb="${esc(w.videoId)}" loading="lazy" referrerpolicy="no-referrer" src="${esc(tc[w.videoId] || thumbUrl(w.videoId))}" alt="">` : face(w);
   if (state.thumbs) setTimeout(() => void fillRecentThumbs(recent.map((w) => w.videoId).filter((id) => id && thumbUrl(id))), 300);
   const rows = recent.map((w) => `<li class="row">${pic(w)}<div class="grow"><div class="t">${isTwitchId(w.videoId) ? `<a href="${esc(watchUrl(w))}" target="_blank" rel="noreferrer noopener">` : `<a href="#" data-yt="${esc(`/${w.kind === 'short' ? 'shorts/' : 'watch?v='}${w.videoId}`)}">`}${esc(w.title)}</a></div><div class="s">${esc(w.channel)} · ${humanDateTime(w.ts)}</div></div><div class="num">${formatDuration(w.ms)}</div></li>`).join('');
-  return `${searchBar()}<h2>You</h2><div class="you-grid">${links}</div>
+  return `${searchBar()}<h2>You</h2><div class="you-grid">${links}</div>${notesCard()}
   <h2>Today</h2><div class="card"><p><b>${today.length}</b> watches${ms ? ` · <b>${formatDuration(ms)}</b> measured` : ''}</p></div>
-  <h2>Watched recently</h2>${rows ? `<div class="card"><ul class="list">${rows}</ul></div>` : '<p class="muted">Videos you watch in this app appear here, and tapping one opens it again.</p>'}`;
+  <h2>Watched recently</h2>${rows ? `<div class="card"><ul class="list">${rows}</ul></div>` : '<p class="muted">Videos you watch in this app appear here, and tapping one opens it again.</p>'}${accountCard()}`;
 }
 // ---------- the app's own Home (step 2 of docs/native-plan.md): YouTube's Home feed as our own list ----------
 // The YouTube view loads m.youtube.com behind this page; feed-collect.ts reads the cards from the data the page receives and the app hands them
@@ -468,6 +505,13 @@ window.addEventListener('message', (e) => {
       rerenderYou();
     }
     return;
+  }
+  if (d?.tvActDone && was === 'notes' && actWaiting.delete(Number(d.tvActDone.n))) {
+    const r = d.tvActDone as { ok?: boolean; why?: string; notes?: unknown };
+    const why = String(r.why ?? '');
+    if (r.ok) notes = { state: 'ok', items: (Array.isArray(r.notes) ? r.notes : []).filter((x): x is Note => !!x && typeof (x as Note).text === 'string').map((x) => ({ text: String(x.text).slice(0, 300), when: String(x.when ?? '').slice(0, 40), path: /^\/[\w?=&@/%.-]*$/.test(String(x.path ?? '')) ? String(x.path) : '', thumb: /^https:\/\/i\d?\.ytimg\.com\//.test(String(x.thumb ?? '')) ? String(x.thumb) : '', avatar: /^https:\/\/yt3\.(ggpht|googleusercontent)\.com\//.test(String(x.avatar ?? '')) ? String(x.avatar) : '', read: !!x.read })), at: Date.now(), why: '' };
+    else notes = { state: why === 'not signed in' ? 'signin' : 'failed', items: [], at: Date.now(), why };
+    rerenderYou(); return;
   }
   if (d?.tvActDone && (was === 'ni' || was === 'nc') && actWaiting.delete(Number(d.tvActDone.n))) {
     const why = String(d.tvActDone.why ?? '');
@@ -818,7 +862,7 @@ function youtubeLook(): string {
     <p class="muted">Captions show when CC is on in the player. <button class="btn" id="lk-reset-cap">Reset</button></p></div>`;
 }
 
-interface AppNative { feed?: (page: string) => string; feedMore?: () => void; feedReload?: () => void; setRecipe?: (json: string) => boolean; recipeVersion?: () => number; openYoutube?: (path: string) => void; adsBlocked?: () => boolean; setAdsBlocked?: (on: boolean) => void; pipAuto?: () => boolean; setPipAuto?: (on: boolean) => void; setFlag?: (key: string, on: boolean) => void; showKeyboard?: () => void; event?: (json: string) => void; checkShorts?: (idsJson: string) => string; fetchPictures?: (idsJson: string) => string; dockPad?: () => number; loadList?: (id: string) => boolean }
+interface AppNative { feed?: (page: string) => string; feedMore?: () => void; feedReload?: () => void; setRecipe?: (json: string) => boolean; recipeVersion?: () => number; openYoutube?: (path: string) => void; adsBlocked?: () => boolean; setAdsBlocked?: (on: boolean) => void; pipAuto?: () => boolean; setPipAuto?: (on: boolean) => void; setFlag?: (key: string, on: boolean) => void; showKeyboard?: () => void; event?: (json: string) => void; checkShorts?: (idsJson: string) => string; fetchPictures?: (idsJson: string) => string; dockPad?: () => number; loadList?: (id: string) => boolean; signIn?: (which: string) => void; signedIn?: () => string }
 const appNative = () => (globalThis as unknown as { TVNative?: AppNative }).TVNative;
 
 /** Settings that only exist in the Android app (the extension leaves them to the browser). */
@@ -1507,6 +1551,9 @@ function wire(): void {
     const cp = (e.target as HTMLElement).closest<HTMLElement>('[data-chpic]');
     if (cp) void pictureFor(cp.dataset.chpic!); // the link still opens the channel
     if ((e.target as HTMLElement).closest('[data-list-back]')) { list = null; render(); return; }
+    const si = (e.target as HTMLElement).closest<HTMLElement>('[data-signin]');
+    if (si) { signIn(si.dataset.signin!); return; }
+    if ((e.target as HTMLElement).closest('[data-notes-reload]')) { loadNotes(true); render(); return; }
     const yl = (e.target as HTMLElement).closest<HTMLElement>('[data-yt]');
     if (yl) {
       e.preventDefault();
