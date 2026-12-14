@@ -26,6 +26,8 @@ export interface Stats {
   first: { videoId: string; title: string; channel: string } | null;
   topVideos: TopRow[];
   topChannels: TopRow[];
+  /** Twitch: the categories (games) of watches that carry one; empty when none do */
+  topCategories: TopRow[];
   /** milliseconds per hour of the day (exact watches), local time */
   byHour: number[];
   /** watches per weekday, Monday first (all watches) */
@@ -58,7 +60,7 @@ export const channelKey = (w: Pick<Watch, 'channelId' | 'channel'>) => (w.channe
 export function computeStats(all: Watch[], range: Range = {}, o: { minMs?: number; now?: number; topN?: number } = {}): Stats {
   const minMs = o.minMs ?? 0, n = o.topN ?? 50, now = o.now ?? Date.now();
   const rows = select(all, range, minMs).sort((a, b) => a.ts - b.ts);
-  const videos = new Map<string, TopRow>(), channels = new Map<string, TopRow>();
+  const videos = new Map<string, TopRow>(), channels = new Map<string, TopRow>(), cats = new Map<string, TopRow>();
   const byHour = Array<number>(24).fill(0), byWeekday = Array<number>(7).fill(0);
   const clock = Array.from({ length: 7 }, () => Array<number>(24).fill(0));
   const byDay = new Map<string, number>(), playsByDay = new Map<string, number>(), months = new Map<string, { ms: number; plays: number; newChannels: number }>();
@@ -78,6 +80,7 @@ export function computeStats(all: Watch[], range: Range = {}, o: { minMs?: numbe
     const ck = channelKey(w), known = !isUnknownChannel(w.channel);
     if (known) { const c = channels.get(ck) ?? { key: ck, label: w.channel, sub: '', plays: 0, ms: 0, videoId: null, channelId: w.channelId }; c.plays++; c.ms += w.ms; if (!c.channelId && w.channelId) c.channelId = w.channelId; const pic = pics.get(ck); if (pic) c.pic = pic; channels.set(ck, c); }
     kinds[w.kind].plays++; kinds[w.kind].ms += w.ms;
+    if (w.category) { const k = w.category.toLowerCase(), c = cats.get(k) ?? { key: k, label: w.category, sub: '', plays: 0, ms: 0, videoId: null, channelId: null }; c.plays++; c.ms += w.ms; cats.set(k, c); }
     const d = new Date(w.ts), wd = mondayFirst(d), h = d.getHours();
     byHour[h] += w.ms; byWeekday[wd]++; clock[wd][h]++;
     const dk = dayKey(w.ts);
@@ -140,7 +143,7 @@ export function computeStats(all: Watch[], range: Range = {}, o: { minMs?: numbe
     daysActive: playsByDay.size, days: spanDays, avgMsPerDay: spanDays ? ms / spanDays : 0,
     longestStreak: best, currentStreak, streaks, firstTs: first, lastTs: last,
     first: rows[0] ? { videoId: rows[0].videoId, title: rows[0].title, channel: rows[0].channel } : null,
-    topVideos: top(videos, 'plays', n), topChannels: top(channels, 'plays', n),
+    topVideos: top(videos, 'plays', n), topChannels: top(channels, 'plays', n), topCategories: top(cats, 'plays', n),
     byHour, byWeekday, clock, byDay, playsByDay,
     byMonth: [...months.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([month, v]) => ({ month, ...v })),
     kinds, devices: [...devices.entries()].sort((a, b) => b[1] - a[1]).map(([name, plays]) => ({ name, plays })),

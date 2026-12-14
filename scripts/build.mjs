@@ -15,6 +15,7 @@ rmSync('dist', { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
   await build({ ...common, entryPoints: { stats: 'src/extension/stats.ts' }, outdir: out, format: 'iife' });
   await build({ ...common, entryPoints: { 'content-android': 'src/extension/content-android.ts' }, outdir: out, format: 'iife' });
+  await build({ ...common, entryPoints: { 'twitch-android': 'src/extension/twitch-android.ts' }, outdir: out, format: 'iife' }); // the Twitch recorder for the app's Twitch view
   // the dock: the engine's tab bar in a small WebView of its own (dock.ts), so the bar is drawn by the chosen UI style like the rest of the app
   await build({ ...common, entryPoints: { dock: 'src/extension/dock.ts' }, outdir: out, format: 'iife' });
   cpSync('src/extension/dock.html', `${out}/dock.html`);

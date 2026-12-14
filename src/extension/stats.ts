@@ -49,7 +49,7 @@ const state = {
   feed: null as null | { cards: FeedCard[]; more: boolean; at: number },
   feedState: '' as '' | 'loading' | 'empty' | 'failed' | 'permission', feedMsg: '',
   tab: (TABS.some(([id]) => id === urlTab) || urlTab === 'home' || urlTab === 'you' ? urlTab : 'overview') as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], update: null as UpdateState | null, autoUpdate: true, helper: undefined as HelperInfo | null | undefined, safety: undefined as SafetyCopy | null | undefined, safetyOn: true, persisted: undefined as boolean | undefined, copied: false, updateProblem: '', folder: '', updateMsg: '', updateBusy: false, thumbs: true, channelPics: true, opens: 'youtube' as Opens, appFlags: { ownHome: true, ownShorts: true, webDock: true, ytFallback: false } as Record<string, boolean>, frameProbe: null as { at: number; version: string; probe: Record<string, unknown>[] } | null, previewProbe: null as PreviewProbe | null, deskEvents: [] as Record<string, unknown>[], look: normalizeLook(null) as Look, sync: { address: '', code: '', asking: '', busy: false, msg: '', addrIn: '', codeIn: '', phones: [] as Phone[], finding: false, searched: false, qr: null as null | { link: string; stop: () => void }, pending: null as null | { body: string; code: string; device: string; count: number }, auto: false, lastAsker: '' }, paired: [] as Peer[], device: 'This browser', account: '', profiles: [] as string[], importAccount: '',
-  top: { kind: 'channels' as 'channels' | 'videos', by: 'plays' as 'plays' | 'ms' }, metric: 'auto' as 'auto' | 'plays' | 'ms', historyLimit: 100, notice: null as { kind: 'ok' | 'bad'; text: string } | null,
+  top: { kind: 'channels' as 'channels' | 'videos' | 'categories', by: 'plays' as 'plays' | 'ms' }, metric: 'auto' as 'auto' | 'plays' | 'ms', historyLimit: 100, notice: null as { kind: 'ok' | 'bad'; text: string } | null,
 };
 
 /** Finding the Shorts among imported watches (Takeout calls every one a plain video): asks YouTube about each distinct id, a batch at a time. */
@@ -233,11 +233,11 @@ function tiles(s: Stats): string {
   return `<div class="tiles">${t(String(s.plays), 'watches')}${t(s.ms ? formatDuration(s.ms) : '—', 'time watched' + (s.estimatedPlays ? ' (measured)' : ''))}${t(String(s.distinctVideos), 'different videos')}${t(String(s.distinctChannels), 'channels')}${t(`${s.currentStreak} day${s.currentStreak === 1 ? '' : 's'}`, `current streak · best ${s.longestStreak.days}`)}${t(s.avgMsPerDay ? formatDuration(s.avgMsPerDay) : '—', 'per day on average')}</div>`;
 }
 
-function topRows(rows: TopRow[], kind: 'channels' | 'videos', by: 'plays' | 'ms', n = 10): string {
+function topRows(rows: TopRow[], kind: 'channels' | 'videos' | 'categories', by: 'plays' | 'ms', n = 10): string {
   if (!rows.length) return '<p class="muted">Nothing yet.</p>';
   const list = [...rows].sort((a, b) => b[by] - a[by] || b.plays - a.plays).slice(0, n);
   return `<ul class="list">${list.map((r, i) => {
-    const href = kind === 'videos' ? watchUrl({ videoId: r.videoId ?? '', kind: 'video' }) : channelUrl(r.channelId) ?? `https://www.youtube.com/results?search_query=${encodeURIComponent(r.label)}`;
+    const href = kind === 'categories' ? `https://www.twitch.tv/search?term=${encodeURIComponent(r.label)}` : kind === 'videos' ? watchUrl({ videoId: r.videoId ?? '', kind: 'video' }) : channelUrl(r.channelId) ?? `https://www.youtube.com/results?search_query=${encodeURIComponent(r.label)}`;
     const pic = kind === 'channels' && state.channelPics && r.pic ? `<img class="thumb avatar-img" loading="lazy" referrerpolicy="no-referrer" src="${esc(r.pic)}" alt="">` : kind === 'videos' && state.thumbs && r.videoId && thumbUrl(r.videoId) ? `<img class="thumb" loading="lazy" referrerpolicy="no-referrer" src="${thumbUrl(r.videoId)}" alt="">` : `<span class="avatar">${initial(r.label)}</span>`;
     // a channel with no picture yet: opening its page also fetches the picture from that page (owner, round 22)
     const chpic = kind === 'channels' && !r.pic && r.channelId && /^UC[\w-]{22}$/.test(r.channelId) ? ` data-chpic="${esc(r.channelId)}"` : '';
@@ -715,9 +715,9 @@ function overview(s: Stats, now: number): string {
 }
 
 function top(s: Stats): string {
-  const { kind, by } = state.top, rows = kind === 'channels' ? s.topChannels : s.topVideos;
+  const { by } = state.top, kind = state.top.kind === 'categories' && !s.topCategories.length ? 'channels' : state.top.kind, rows = kind === 'channels' ? s.topChannels : kind === 'categories' ? s.topCategories : s.topVideos;
   const sel = (v: string, l: string, cur: string, attr: string) => `<button class="btn${v === cur ? ' btn-accent' : ''}" data-${attr}="${v}">${l}</button>`;
-  return `<div class="form">${sel('channels', 'Channels', kind, 'kind')}${sel('videos', 'Videos', kind, 'kind')}<span class="muted">sorted by</span>${sel('plays', 'Watches', by, 'by')}${sel('ms', 'Time ★', by, 'by')}</div>
+  return `<div class="form">${sel('channels', 'Channels', kind, 'kind')}${sel('videos', 'Videos', kind, 'kind')}${s.topCategories.length ? sel('categories', 'Twitch categories', kind, 'kind') : ''}<span class="muted">sorted by</span>${sel('plays', 'Watches', by, 'by')}${sel('ms', 'Time ★', by, 'by')}</div>
   ${by === 'ms' && s.ms === 0 ? '<div class="notice">Time needs measured watches (from the extension). Imported Takeout history only has when a video was opened, so this sorts by watches until the extension has recorded some.</div>' : ''}
   <div class="card">${topRows(rows, kind, by, 50)}</div>`;
 }
@@ -1529,7 +1529,7 @@ function wire(): void {
     if (t.id === 'syncNow') { await askPair(); return; }
     if (t.id === 'askYes' || t.id === 'askNo') { syncNative()?.syncAnswer?.(t.id === 'askYes'); state.sync.asking = ''; state.sync.msg = t.id === 'askYes' ? 'Accepted. Syncing…' : 'Declined: nothing was shared.'; render(); return; }
     if (d.tab || d.go) { state.tab = (d.tab ?? d.go) as Tab; state.notice = null; render(); jumpTop(); $('view').focus({ preventScroll: true }); if (d.anchor) document.getElementById(d.anchor)?.scrollIntoView({ block: 'start' }); }
-    else if (d.kind) { state.top.kind = d.kind as 'channels' | 'videos'; render(); }
+    else if (d.kind) { state.top.kind = d.kind as 'channels' | 'videos' | 'categories'; render(); }
     else if (d.by) { state.top.by = d.by as 'plays' | 'ms'; render(); }
     else if (d.impHide) {
       if (d.impHide === LEGACY_ID && !state.imports.some((i) => i.id === LEGACY_ID)) state.imports = upsertImport(state.imports, { id: LEGACY_ID, name: 'Earlier imports (file not recorded)', at: 0, kind: 'takeout' });

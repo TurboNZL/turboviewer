@@ -39,3 +39,18 @@ describe('platform filter', () => {
     expect(applyFilter(all, old as typeof DEFAULT_FILTER)).toHaveLength(2);
   });
 });
+
+import { computeStats } from '../src/core/stats.ts';
+describe('Twitch categories', () => {
+  it('counts watches per category, ignoring case and watches with none', () => {
+    const base = { kind: 'live' as const, channel: 'alice', channelId: 'tw:alice', title: 't', length: null, exact: true, source: 'extension' as const, platform: 'twitch' as const };
+    const ws = [
+      { ...base, id: 'a', videoId: 'tw:alice', ts: 1, ms: 60_000, category: 'Chess' },
+      { ...base, id: 'b', videoId: 'tw:alice', ts: 2, ms: 30_000, category: 'chess' },
+      { ...base, id: 'c', videoId: 'tw:bob', ts: 3, ms: 10_000, category: 'Art' },
+      { ...base, id: 'd', videoId: 'tw:bob', ts: 4, ms: 10_000 },
+    ];
+    const s = computeStats(ws as never, {}, { now: 10 });
+    expect(s.topCategories.map((c) => [c.label, c.plays, c.ms])).toEqual([['Chess', 2, 90_000], ['Art', 1, 10_000]]);
+  });
+});

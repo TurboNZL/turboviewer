@@ -2004,6 +2004,19 @@ public class MainActivity extends Activity {
                     return true;
                 }
             });
+            // the Twitch recorder (twitch-android.ts): same watches as the extension's, stored like YouTube's through TVBridge.post
+            twWeb.addJavascriptInterface(new RecorderBridge(twWeb), "TVBridge");
+            final String twScript = "window.__TV_DEVICE=" + JSONObject.quote(metaString("device", "This phone")) + ";window.__TV_ACCOUNT=" + JSONObject.quote(metaString("account", "")) + ";\n" + asset("web/twitch-android.js");
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                WebViewCompat.addDocumentStartJavaScript(twWeb, twScript, Collections.singleton("https://*.twitch.tv"));
+            } else {
+                twWeb.setWebChromeClient(new WebChromeClient() {
+                    @Override
+                    public void onProgressChanged(WebView v, int p) {
+                        if (p >= 30) v.evaluateJavascript(twScript, null); // the script ignores a second start
+                    }
+                });
+            }
             twWeb.setVisibility(View.GONE);
             content.addView(twWeb, new FrameLayout.LayoutParams(-1, -1));
         }
