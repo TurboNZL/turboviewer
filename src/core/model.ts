@@ -1,4 +1,5 @@
 import { isTwitchId, twitchChannelUrl, twitchWatchUrl } from './twitch.ts';
+import { backendDate } from './dates.ts';
 
 /**
  * One watch of one video. The extension records them exactly (`exact: true`, real seconds watched); a Google Takeout import only knows
@@ -49,7 +50,8 @@ export const channelUrl = (channelId: string | null) => (channelId ? (isTwitchId
 /** A YouTube thumbnail address; '' for a Twitch watch (no picture of a past moment of a live stream exists). */
 export const thumbUrl = (videoId: string) => (isTwitchId(videoId) ? '' : `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`);
 
-export const dayKey = (ts: number) => { const d = new Date(ts); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+/** The backend day key, "2026/03/01" (TurboSuite date rule). */
+export const dayKey = (ts: number) => backendDate(ts);
 export const mondayFirst = (d: Date) => (d.getDay() + 6) % 7;
 export const hourLabel = (h: number) => `${h % 12 === 0 ? 12 : h % 12}${h < 12 ? 'am' : 'pm'}`;
 export const formatDuration = (ms: number): string => {

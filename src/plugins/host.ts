@@ -10,12 +10,19 @@
  * inside it: `plugins/packaged/<folder>/` holds the same `plugin.json` and `index.js` a person would download (copied from
  * turboengine-extras by scripts/sync-plugins.mjs), the build puts them in the package, and `loadPackaged()` imports them from
  * the package and lists them as built in. In the Android app downloads also work (its page has no such rule).
+ *
+ * Downloads in the extension go through the updater helper (helper 5+, installed by the one-command installer): the page
+ * downloads the plugin as usual, the helper writes plugin.json and index.js into the extension's own folder
+ * (`plugins/dl/<id>/`), and the page imports it from there like any file of the package (`CODE_STORE` below). Release updates
+ * leave that folder alone. Only works when the running extension is the copy in the helper's folder.
  */
 import * as React from 'react';
 import * as ReactDOM from 'react-dom';
 import { PLUGIN_API, type HostApp, type PluginHost, type PluginManifest, type TurboPlugin } from './api.ts';
 import { listenDebug } from './debug.ts';
 import { manifestProblems } from './pluginsPure.ts';
+import type { PluginCodeStore } from './registry.ts';
+import { helperInfo, helperPluginDrop, helperPluginPut } from '../extension/updater.ts';
 
 /** Plugins shipped inside the app. Filled by `loadPackaged()` before `startPlugins()`. */
 export const BUILT_IN: TurboPlugin[] = [];
@@ -29,8 +36,33 @@ export const SOURCE_EXAMPLE = 'Author/Repo/Folder, for example TurboNZL/turboeng
 /** The folders under `plugins/packaged/` that the build puts in the app (keep in step with scripts/build.mjs). */
 export const PACKAGED = ['feedback-toolbar'];
 
-/** True on the extension's own pages, where only code inside the package may run (no downloads). */
-export const downloadsAllowed = (): boolean => !!(globalThis as unknown as { TVNative?: unknown }).TVNative;
+const inApp = () => !!(globalThis as unknown as { TVNative?: unknown }).TVNative;
+type Ext = { runtime?: { getURL?: (p: string) => string } };
+const ext = (): Ext | undefined => (globalThis as unknown as { chrome?: Ext; browser?: Ext }).chrome ?? (globalThis as unknown as { browser?: Ext }).browser;
+let helperPlugins = false, helperAsked: Promise<boolean> | null = null;
+
+/** The extension asks the updater helper once whether it can put plugins inside the extension (helper 5 or newer). */
+export function checkPluginHelper(): Promise<boolean> {
+  if (inApp() || !ext()?.runtime?.getURL) return Promise.resolve(inApp());
+  helperAsked ??= helperInfo().then((h) => (helperPlugins = !!h && h.helper >= 5)).catch(() => false);
+  return helperAsked;
+}
+
+/** Downloads work in the Android app, and in the extension when the updater helper can put them inside it. */
+export const downloadsAllowed = (): boolean => inApp() || helperPlugins;
+
+const dlPath = (id: string) => `plugins/dl/${id}/index.js`;
+/** In the extension: downloaded plugins live in the extension's own folder, written there by the updater helper. */
+export const CODE_STORE: PluginCodeStore = {
+  active: () => !inApp() && helperPlugins,
+  async keep(manifest, code) {
+    const folder = await helperPluginPut(manifest.id, JSON.stringify(manifest), code);
+    const r = await fetch(ext()!.runtime!.getURL!(dlPath(manifest.id)), { cache: 'no-store' }).catch(() => null);
+    if (!r || !r.ok) throw new Error(`The updater saved it in ${folder}, but this copy of ${APP.name} runs from another folder, so it cannot load it. Install ${APP.name} with the one-command installer (it loads the extension from that folder), then download it again.`);
+  },
+  url: (id, version) => `${ext()!.runtime!.getURL!(dlPath(id))}?v=${encodeURIComponent(version)}`,
+  drop: (id) => helperPluginDrop(id),
+};
 
 /** Extra lines for the look (set by the page: the tab on screen and the last jump the scroll guard undid). */
 const extra: Record<string, string> = {};

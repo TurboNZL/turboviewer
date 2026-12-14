@@ -5,5 +5,5 @@
  */
 export { startPlugins, usePlugins } from '../plugins/registry.ts';
 export { dbg } from '../plugins/debug.ts';
-export { loadPackaged, setLookExtra } from '../plugins/host.ts';
+export { checkPluginHelper, loadPackaged, setLookExtra } from '../plugins/host.ts';
 export { mountPluginsTab } from './plugins-tab.ts';

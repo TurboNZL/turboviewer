@@ -1,4 +1,5 @@
 import { DAY, completion, formatDuration, hourLabel, type Watch } from './model.ts';
+import { backendMonth, monthKeyLabel } from './dates.ts';
 import { channelKey, select, type Range } from './stats.ts';
 
 export interface Insight {
@@ -94,11 +95,11 @@ export function computeInsights(all: Watch[], range: Range = {}, o: { minMs?: nu
   const firsts = [...channels.values()];
   if (firsts.length >= 10) {
     const byMonth = new Map<string, number>();
-    for (const g of firsts) { const d = new Date(g.first); const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; byMonth.set(k, (byMonth.get(k) ?? 0) + 1); }
+    for (const g of firsts) { const k = backendMonth(g.first); byMonth.set(k, (byMonth.get(k) ?? 0) + 1); }
     const [month, count] = [...byMonth.entries()].sort((a, b) => b[1] - a[1])[0];
     const recent = firsts.filter((g) => g.first >= now - 30 * DAY).length;
     out.push({ id: 'discovery', title: 'Rabbit-hole month', value: String(count), needs: 'any',
-      text: `${month} was your big discovery month: ${count} channels you had never watched before. In the last 30 days you met ${plural(recent, 'new channel')}.` });
+      text: `${monthKeyLabel(month)} was your big discovery month: ${count} channels you had never watched before. In the last 30 days you met ${plural(recent, 'new channel')}.` });
   }
 
   // 7. loyalty and concentration

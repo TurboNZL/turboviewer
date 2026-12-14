@@ -4,15 +4,16 @@
  * list from this app's repository; below: every plugin with its switch and an Open button. A plugin's page replaces the list
  * (`?tab=plugins&plugin=<id>`), drawn by the plugin with the app's React into a root of its own.
  *
- * In the browser extension nothing can be downloaded (only code inside the extension may run), so the downloader explains that and
- * the plugins come inside TurboViewer (src/plugins/host.ts `loadPackaged`).
+ * In the browser extension only code inside the extension may run: downloads work there through the updater helper, which puts the
+ * plugin inside the extension's folder (src/plugins/host.ts `CODE_STORE`). Without the helper the downloader explains that, and the
+ * plugins come inside TurboViewer (`loadPackaged`).
  */
 import * as React from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { contextFor, ensureLoaded, installPlugin, pluginById, pluginRows, removePlugin, setPluginOn, usePlugins, type PluginRow } from '../plugins/registry.ts';
 import { parseSource, parseStore, trustedSource, type StoreEntry } from '../plugins/pluginsPure.ts';
 import { getText } from '../plugins/github.ts';
-import { APP, SOURCE_EXAMPLE, STORE, downloadsAllowed, loadPackaged } from '../plugins/host.ts';
+import { APP, SOURCE_EXAMPLE, STORE, checkPluginHelper, downloadsAllowed, loadPackaged } from '../plugins/host.ts';
 import { esc } from './charts.ts';
 
 const TOKEN_KEY = 'turbo.plugins.token';
@@ -68,7 +69,7 @@ export function mountPluginsTab(el: HTMLElement): () => void {
       <details><summary class="muted">GitHub token for private plugin repositories${token ? ' (set)' : ''}</summary>
         <label class="tv-plugin-token"><input class="input mono" type="password" autocomplete="off" data-plugin-token value="${esc(token)}" placeholder="fine-grained token, Contents: read" aria-label="GitHub token for plugins">
         <span class="muted">Only used to download plugins and the featured list. It stays on this device.</span></label></details>`
-      : `<p class="muted">Browsers only let an extension run code that is inside the extension, so plugins can’t be downloaded here. The ones below come with ${APP.name}; new ones arrive with an update. In the Android app you can also download plugins.</p>`}
+      : `<p class="muted">Browsers only let an extension run code that is inside the extension. To download plugins here, install ${APP.name} with the one-command installer: its updater puts a plugin inside the extension, the same way it installs updates. Until then the plugins below come with ${APP.name}, and new ones arrive with an update.</p>`}
       <h3 class="tv-plugin-h">Featured</h3><div data-plugin-store>${featuredHtml()}</div>
     </div>
     <h2>Plugins</h2><div class="card" data-plugin-rows>${rowsHtml(pluginRows())}</div>`;
@@ -153,6 +154,8 @@ export function mountPluginsTab(el: HTMLElement): () => void {
   draw();
   // packaged plugins may still be loading on a cold start
   void loadPackaged().then(() => { if (live && !open) drawRows(); else if (live && open && !root) draw(); });
+  // the updater helper may allow downloads (the answer takes a moment)
+  void checkPluginHelper().then((ok) => { if (ok && live && !open) drawList(); });
 
   return () => { live = false; unsub(); unmountPage(); el.removeEventListener('click', onClick); el.removeEventListener('change', onChange); el.removeEventListener('submit', onSubmit); el.removeEventListener('input', onInput); };
 }

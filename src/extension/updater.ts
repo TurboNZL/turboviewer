@@ -75,6 +75,14 @@ function askHelper(req: { type: string; [k: string]: unknown }, onStep: (m: stri
   });
 }
 
+/** Puts a downloaded plugin inside the extension's folder (helper 5+); resolves with that folder. */
+export async function helperPluginPut(id: string, manifest: string, code: string): Promise<string> {
+  const r = await askHelper({ type: 'plugin-put', id, manifest, code }, () => undefined, 20000);
+  return String(r.folder ?? '');
+}
+/** Removes a downloaded plugin from the extension's folder (helper 5+). */
+export async function helperPluginDrop(id: string): Promise<void> { await askHelper({ type: 'plugin-drop', id }, () => undefined, 10000); }
+
 /** null when the helper is not installed (the browser cannot find it). */
 export async function helperInfo(): Promise<HelperInfo | null> {
   if (!canUseHelper()) return null;

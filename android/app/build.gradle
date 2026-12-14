@@ -18,7 +18,9 @@ android {
     compileSdk 35
 
     defaultConfig {
-        applicationId 'app.turboviewer'
+        // TurboSuite rule: turbonzl.{appname}.android. Changed from app.turboviewer on 2026-12-14 (a new install; history moves by LAN pairing or a backup).
+        // The Java package (namespace) stays app.turboviewer: it is not seen by Android or the user.
+        applicationId 'turbonzl.turboviewer.android'
         minSdk 26
         targetSdk 35
         versionCode versionCodeFor(appVersion)

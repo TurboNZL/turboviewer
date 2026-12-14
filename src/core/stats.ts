@@ -101,8 +101,8 @@ export function computeStats(all: Watch[], range: Range = {}, o: { minMs?: numbe
 
   // streaks of days with at least one watch
   const days = [...playsByDay.keys()].sort();
-  const next = (k: string) => { const [y, m, d] = k.split('-').map(Number); return dayKey(new Date(y, m - 1, d + 1).getTime()); };
-  const prev = (k: string) => { const [y, m, d] = k.split('-').map(Number); return dayKey(new Date(y, m - 1, d - 1).getTime()); };
+  const next = (k: string) => { const [y, m, d] = k.split('/').map(Number); return dayKey(new Date(y, m - 1, d + 1).getTime()); };
+  const prev = (k: string) => { const [y, m, d] = k.split('/').map(Number); return dayKey(new Date(y, m - 1, d - 1).getTime()); };
   let best = { days: 0, from: null as string | null, to: null as string | null }, run = 0, runFrom = '';
   const runs: { days: number; from: string; to: string }[] = [];
   days.forEach((k, i) => {
@@ -185,7 +185,7 @@ export function timeSeries(s: Pick<Stats, 'byDay' | 'playsByDay' | 'firstTs' | '
   const per = new Map<string, number>();
   for (const [k, v] of src) per.set(k.slice(0, 7), (per.get(k.slice(0, 7)) ?? 0) + v);
   for (let y = start.getFullYear(), m = start.getMonth(); y < end.getFullYear() || (y === end.getFullYear() && m <= end.getMonth());) {
-    points.push({ label: `${MONTHS[m]} ${String(y).slice(2)}`, full: `${MONTHS[m]} ${y}`, value: per.get(`${y}-${String(m + 1).padStart(2, '0')}`) ?? 0 });
+    points.push({ label: `${MONTHS[m]} ${String(y).slice(2)}`, full: `${MONTHS[m]} ${y}`, value: per.get(`${y}/${String(m + 1).padStart(2, '0')}`) ?? 0 });
     if (++m > 11) { m = 0; y++; }
   }
   return { unit: 'month', points };

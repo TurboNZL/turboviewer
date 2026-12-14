@@ -54,6 +54,28 @@ class Helper(unittest.TestCase):
         self.assertEqual(h.install(self.folder), ('2026.12.9', True))
         self.assertEqual(h.folder_version(self.folder), '2026.12.9')
 
+    def test_plugins_live_inside_the_extension_and_survive_updates(self):
+        self.serve('2026.12.8')
+        with self.assertRaises(RuntimeError):  # nothing installed yet
+            h.plugin_put(self.folder, 'clock', json.dumps({'id': 'clock'}), 'export default {}')
+        h.install(self.folder)
+        where = h.plugin_put(self.folder, 'clock', json.dumps({'id': 'clock'}), 'export default {}')
+        self.assertEqual(where, os.path.join(self.folder, 'plugins', 'dl', 'clock'))
+        for bad in ('../x', 'Clock', '', 'a/b', '.x', 'x' * 41):
+            with self.assertRaises(RuntimeError):
+                h.plugin_put(self.folder, bad, json.dumps({'id': bad}), 'x')
+        with self.assertRaises(RuntimeError):  # description names another plugin
+            h.plugin_put(self.folder, 'clock', json.dumps({'id': 'other'}), 'x')
+        with self.assertRaises(RuntimeError):
+            h.plugin_put(self.folder, 'clock', json.dumps({'id': 'clock'}), '')
+        self.serve('2026.12.9')
+        h.install(self.folder)  # an update leaves downloaded plugins alone
+        with open(os.path.join(where, 'index.js')) as f:
+            self.assertEqual(f.read(), 'export default {}')
+        h.plugin_drop(self.folder, 'clock')
+        self.assertFalse(os.path.exists(where))
+        h.plugin_drop(self.folder, 'clock')  # twice is fine
+
     def test_refuses_bad_downloads(self):
         os.makedirs(self.folder)
         with open(os.path.join(self.folder, 'manifest.json'), 'w') as f:

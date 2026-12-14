@@ -1,4 +1,5 @@
 import { hourLabel, formatDuration } from '../core/model.ts';
+import { backendDate } from '../core/dates.ts';
 import type { SeriesPoint } from '../core/stats.ts';
 
 export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -44,7 +45,7 @@ export function calendar(playsByDay: Map<string, number>, end: number): string {
     for (let d = 0; d < 7; d++) {
       const day = new Date(start.getFullYear(), start.getMonth(), start.getDate() + w * 7 + d);
       if (day > last) continue;
-      const k = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`, v = playsByDay.get(k) ?? 0;
+      const k = backendDate(day.getTime()), v = playsByDay.get(k) ?? 0;
       cells += `<rect x="${left + w * (cell + gap)}" y="${top + d * (cell + gap)}" width="${cell}" height="${cell}" rx="2" fill="hsl(var(--accent))" fill-opacity="${v ? (0.2 + 0.8 * v / max).toFixed(2) : 0.06}"><title>${day.toDateString()}: ${v} watches</title></rect>`;
     }
     const first = new Date(start.getFullYear(), start.getMonth(), start.getDate() + w * 7);

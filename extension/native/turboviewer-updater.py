@@ -12,7 +12,7 @@ Run by hand:  turboviewer-updater.py --update   (install the latest release now)
 """
 import base64, hashlib, http.server, io, ipaddress, json, os, re, socket, struct, sys, tempfile, threading, time, urllib.request, zipfile
 
-HELPER_VERSION = 4
+HELPER_VERSION = 5
 HOST = 'com.turbonzl.turboviewer'
 REPO = 'TurboNZL/turboviewer'
 API = f'https://api.github.com/repos/{REPO}/releases/latest'
@@ -434,6 +434,51 @@ def browser_name():
     return ''
 
 
+# ---- plugins downloaded on the extension's page ----
+# A browser extension may only run code inside its own folder, so the page downloads a plugin and the helper writes it into
+# <extension>/plugins/dl/<id>/. Release updates never touch that folder (install() writes only the release's own files).
+PLUGIN_ID = re.compile(r'^[a-z0-9][a-z0-9-]{0,39}$')
+PLUGIN_CODE_MAX = 5 * 1024 * 1024
+
+
+def plugin_dir(folder, pid):
+    if not isinstance(pid, str) or not PLUGIN_ID.match(pid):
+        raise RuntimeError('That plugin name is not allowed.')
+    return os.path.join(folder, 'plugins', 'dl', pid)
+
+
+def plugin_put(folder, pid, manifest, code):
+    where = plugin_dir(folder, pid)
+    if not os.path.exists(os.path.join(folder, 'manifest.json')):
+        raise RuntimeError(f'{NAME} is not installed in {folder} yet. Install it with the one-command installer first.')
+    if not isinstance(manifest, str) or len(manifest) > 100_000:
+        raise RuntimeError("The plugin's description is missing or too large.")
+    try:
+        m = json.loads(manifest)
+    except ValueError:
+        raise RuntimeError("The plugin's description is not JSON.")
+    if not isinstance(m, dict) or m.get('id') != pid:
+        raise RuntimeError("The plugin's description names another plugin.")
+    if not isinstance(code, str) or not code or len(code.encode('utf-8')) > PLUGIN_CODE_MAX:
+        raise RuntimeError("The plugin's code is missing or larger than 5 MB.")
+    write_atomic(os.path.join(where, 'index.js'), code.encode('utf-8'))
+    write_atomic(os.path.join(where, 'plugin.json'), manifest.encode('utf-8'))
+    return where
+
+
+def plugin_drop(folder, pid):
+    where = plugin_dir(folder, pid)
+    for name in ('index.js', 'plugin.json'):
+        try:
+            os.unlink(os.path.join(where, name))
+        except FileNotFoundError:
+            pass
+    try:
+        os.rmdir(where)
+    except OSError:
+        pass
+
+
 def serve():
     listener = None
     while True:
@@ -484,6 +529,18 @@ def serve():
                 for i, part in enumerate(parts):
                     send({'type': 'chunk', 'i': i, 'of': len(parts), 'data': part})
                 send({'type': 'fetched', 'chunks': len(parts)})
+            except Exception as e:
+                send({'type': 'error', 'msg': str(e) or e.__class__.__name__})
+        elif kind == 'plugin-put':
+            try:
+                plugin_put(EXT_DIR, msg.get('id'), msg.get('manifest'), msg.get('code'))
+                send({'type': 'plugin-saved', 'id': msg.get('id'), 'folder': EXT_DIR})
+            except Exception as e:
+                send({'type': 'error', 'msg': str(e) or e.__class__.__name__})
+        elif kind == 'plugin-drop':
+            try:
+                plugin_drop(EXT_DIR, msg.get('id'))
+                send({'type': 'plugin-dropped', 'id': msg.get('id')})
             except Exception as e:
                 send({'type': 'error', 'msg': str(e) or e.__class__.__name__})
         else:

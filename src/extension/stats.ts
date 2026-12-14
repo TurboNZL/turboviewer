@@ -1,6 +1,7 @@
 import { themeSelects, themes, watchThemeTokens } from './appearance.ts';
 import { QUALITIES, CAPTION_BG_COLOURS, CAPTION_FONTS, CAPTION_SIZES, CAPTION_TEXT_COLOURS, DEFAULT_CAPTIONS, CAPTION_KEYS, captionFamily, captionShadow, captionVariant, lookDefaults, normalizeLook, rgba, type CaptionKey, type Look, type ThemeTokens } from '../core/look.ts';
 import { DAY, channelUrl, completion, formatDuration, thumbUrl, watchUrl, type Watch } from '../core/model.ts';
+import { fileDate, humanDate, humanDateTime } from '../core/dates.ts';
 import { isTwitchId } from '../core/twitch.ts';
 import { RANGES, computeStats, timeSeries, type Stats, type TopRow } from '../core/stats.ts';
 import { computeInsights } from '../core/insights.ts';
@@ -183,7 +184,7 @@ async function heal(): Promise<number> {
 /** Looks at the safety copy outside the browser; when this history is empty but the copy is not, says so on the first screen. */
 async function refreshSafety(): Promise<void> {
   state.safety = await safetyCopy();
-  if (state.safety && state.safety.count > 0 && state.all.length === 0 && !state.notice) state.notice = { kind: 'bad', text: `This history is empty, but a safety copy outside the browser has ${state.safety.count} watches (saved ${new Date(state.safety.at).toLocaleString()}). Open Data → Safety copy to restore it.` };
+  if (state.safety && state.safety.count > 0 && state.all.length === 0 && !state.notice) state.notice = { kind: 'bad', text: `This history is empty, but a safety copy outside the browser has ${state.safety.count} watches (saved ${humanDateTime(state.safety.at)}). Open Data → Safety copy to restore it.` };
   if (state.tab === 'data' || state.all.length === 0) render();
 }
 
@@ -268,7 +269,7 @@ function helperSteps(rel: { version: string; zipUrl: string | null }): string {
 
 function updatesCard(): string {
   const u = state.update, newer = isUpdate(u), inPlace = canUpdateInPlace();
-  const head = newer ? `<p><b>Version ${esc(u.latest.version)}</b> is available. You have ${esc(currentVersion())}.</p>${u.latest.notes ? `<p class="muted">${esc(u.latest.notes.slice(0, 400))}</p>` : ''}` : `<p>You have the latest version (${esc(currentVersion())}).${u?.checkedAt ? ` <span class="muted">Checked ${new Date(u.checkedAt).toLocaleString()}.</span>` : ''}</p>${u?.error ? `<p class="muted">The last check failed: ${esc(u.error)}</p>` : ''}`;
+  const head = newer ? `<p><b>Version ${esc(u.latest.version)}</b> is available. You have ${esc(currentVersion())}.</p>${u.latest.notes ? `<p class="muted">${esc(u.latest.notes.slice(0, 400))}</p>` : ''}` : `<p>You have the latest version (${esc(currentVersion())}).${u?.checkedAt ? ` <span class="muted">Checked ${humanDateTime(u.checkedAt)}.</span>` : ''}</p>${u?.error ? `<p class="muted">The last check failed: ${esc(u.error)}</p>` : ''}`;
   const app = nativeApp();
   const how = !newer ? '' : app
     ? (u.latest.apkUrl ? `<div class="form"><button class="btn btn-accent" id="updApk"${state.updateBusy ? ' disabled' : ''}>Download and install ${esc(u.latest.version)}</button></div><p class="muted">The app downloads the update from GitHub; Android then asks you to confirm the install. The first time it may ask to allow installs from TurboViewer.</p>` : `<p class="muted">The Android app file is not attached to this release yet. It is added a few minutes after the release appears: tap Check now again shortly.</p>`)
@@ -352,7 +353,7 @@ function youView(now: number): string {
   const tc = state.thumbs ? thumbCache() : {};
   const pic = (w: Watch) => state.thumbs && w.videoId && thumbUrl(w.videoId) ? `<img class="thumb" data-rthumb="${esc(w.videoId)}" loading="lazy" referrerpolicy="no-referrer" src="${esc(tc[w.videoId] || thumbUrl(w.videoId))}" alt="">` : face(w);
   if (state.thumbs) setTimeout(() => void fillRecentThumbs(recent.map((w) => w.videoId).filter((id) => id && thumbUrl(id))), 300);
-  const rows = recent.map((w) => `<li class="row">${pic(w)}<div class="grow"><div class="t">${isTwitchId(w.videoId) ? `<a href="${esc(watchUrl(w))}" target="_blank" rel="noreferrer noopener">` : `<a href="#" data-yt="${esc(`/${w.kind === 'short' ? 'shorts/' : 'watch?v='}${w.videoId}`)}">`}${esc(w.title)}</a></div><div class="s">${esc(w.channel)} · ${new Date(w.ts).toLocaleString()}</div></div><div class="num">${formatDuration(w.ms)}</div></li>`).join('');
+  const rows = recent.map((w) => `<li class="row">${pic(w)}<div class="grow"><div class="t">${isTwitchId(w.videoId) ? `<a href="${esc(watchUrl(w))}" target="_blank" rel="noreferrer noopener">` : `<a href="#" data-yt="${esc(`/${w.kind === 'short' ? 'shorts/' : 'watch?v='}${w.videoId}`)}">`}${esc(w.title)}</a></div><div class="s">${esc(w.channel)} · ${humanDateTime(w.ts)}</div></div><div class="num">${formatDuration(w.ms)}</div></li>`).join('');
   return `${searchBar()}<h2>You</h2><div class="you-grid">${links}</div>
   <h2>Today</h2><div class="card"><p><b>${today.length}</b> watches${ms ? ` · <b>${formatDuration(ms)}</b> measured` : ''}</p></div>
   <h2>Watched recently</h2>${rows ? `<div class="card"><ul class="list">${rows}</ul></div>` : '<p class="muted">Videos you watch in this app appear here, and tapping one opens it again.</p>'}`;
@@ -771,7 +772,7 @@ function history(now: number): string {
   return `${nowWatching(now)}<p class="muted">${rows.length} watches</p><div class="card"><ul class="list">${shown.map((w) => {
     const c = completion(w);
     const pic = state.channelPics && w.avatar ? `<img class="thumb avatar-img" loading="lazy" referrerpolicy="no-referrer" src="${esc(w.avatar)}" alt="">` : state.thumbs && thumbUrl(w.videoId) ? `<img class="thumb" loading="lazy" referrerpolicy="no-referrer" src="${thumbUrl(w.videoId)}" alt="">` : `<span class="avatar">${initial(w.channel)}</span>`;
-    return `<li class="row">${pic}<div class="grow"><div class="t"><a href="${esc(watchUrl(w))}" target="_blank" rel="noreferrer noopener">${esc(w.title)}</a>${isTwitchId(w.videoId) ? '<span class="badge">Twitch</span>' : ''}${w.kind !== 'video' ? `<span class="badge">${w.kind}</span>` : ''}${w.exact ? '' : '<span class="badge" title="From a Takeout import: no watch time">imported</span>'}</div><div class="s">${esc(w.channel)} · ${new Date(w.ts).toLocaleString()}</div></div><div class="num">${w.exact ? `<b>${formatDuration(w.ms)}</b>${c !== null ? `<div class="bar"><i style="width:${Math.round(c * 100)}%"></i></div>` : ''}` : ''}</div><button class="btn" data-del="${esc(w.id)}" title="Delete this watch" aria-label="Delete this watch">✕</button></li>`;
+    return `<li class="row">${pic}<div class="grow"><div class="t"><a href="${esc(watchUrl(w))}" target="_blank" rel="noreferrer noopener">${esc(w.title)}</a>${isTwitchId(w.videoId) ? '<span class="badge">Twitch</span>' : ''}${w.kind !== 'video' ? `<span class="badge">${w.kind}</span>` : ''}${w.exact ? '' : '<span class="badge" title="From a Takeout import: no watch time">imported</span>'}</div><div class="s">${esc(w.channel)} · ${humanDateTime(w.ts)}</div></div><div class="num">${w.exact ? `<b>${formatDuration(w.ms)}</b>${c !== null ? `<div class="bar"><i style="width:${Math.round(c * 100)}%"></i></div>` : ''}` : ''}</div><button class="btn" data-del="${esc(w.id)}" title="Delete this watch" aria-label="Delete this watch">✕</button></li>`;
   }).join('')}</ul></div>${rows.length > shown.length ? `<p><button class="btn" id="more">Show ${Math.min(200, rows.length - shown.length)} more</button></p>` : ''}`;
 }
 
@@ -795,10 +796,10 @@ function shortsCard(): string {
 function sourcesCard(): string {
   const groups = groupImports(state.all, state.imports);
   const profiles = listAccounts(state.all).filter((a) => a.name);
-  const range = (a: number | null, b: number | null) => (a === null || b === null ? '' : `${new Date(a).toLocaleDateString()} – ${new Date(b).toLocaleDateString()}`);
+  const range = (a: number | null, b: number | null) => (a === null || b === null ? '' : `${humanDate(a)} – ${humanDate(b)}`);
   const opt = (v: string, l: string, cur: string) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(l)}</option>`;
   const pick = (g: { id: string; account: string; name: string }) => `<span class="pick"><select class="input" data-impacct="${esc(g.id)}" aria-label="Profile for ${esc(g.name)}">${opt('', 'No profile', g.account)}${profiles.map((p) => opt(p.name, p.name, g.account)).join('')}${g.account && !profiles.some((p) => p.name === g.account) ? opt(g.account, g.account, g.account) : ''}${opt('~new', 'New profile…', '')}</select></span>`;
-  const rows = groups.map((g) => `<div class="row"><div class="grow"><div class="t">${esc(g.name)}${g.hidden ? '<span class="badge">hidden from stats</span>' : ''}</div><div class="s">${g.count} watches${range(g.from, g.to) ? ` · ${range(g.from, g.to)}` : ''}${g.at ? ` · imported ${new Date(g.at).toLocaleDateString()}` : ''}</div></div>${pick(g)}${g.kind === 'recorded' ? '' : `<button class="btn" data-imp-hide="${esc(g.id)}">${g.hidden ? 'Show' : 'Hide'}</button><button class="btn danger" data-imp-del="${esc(g.id)}">Remove</button>`}</div>`).join('');
+  const rows = groups.map((g) => `<div class="row"><div class="grow"><div class="t">${esc(g.name)}${g.hidden ? '<span class="badge">hidden from stats</span>' : ''}</div><div class="s">${g.count} watches${range(g.from, g.to) ? ` · ${range(g.from, g.to)}` : ''}${g.at ? ` · imported ${humanDate(g.at)}` : ''}</div></div>${pick(g)}${g.kind === 'recorded' ? '' : `<button class="btn" data-imp-hide="${esc(g.id)}">${g.hidden ? 'Show' : 'Hide'}</button><button class="btn danger" data-imp-del="${esc(g.id)}">Remove</button>`}</div>`).join('');
   const manage = profiles.map((a) => `<div class="row"><div class="grow"><div class="t">${esc(a.name)}</div><div class="s">${a.count} watches</div></div><input class="input" type="text" maxlength="40" data-acct="${esc(a.name)}" value="${esc(a.name)}" aria-label="Rename profile ${esc(a.name)}"><button class="btn danger" data-acctdel="${esc(a.name)}">Delete</button></div>`).join('');
   return `<h2>Your history</h2><div class="card">${rows || '<p class="muted">No watches yet.</p>'}
     <p class="muted">Every file you import is listed here with the profile it belongs to. <b>Hide</b> leaves a file out of every stat without deleting it; <b>Remove</b> deletes the watches that came from it. A watch that two files both contain belongs to the one imported first. Use the Profile filter on the stats tabs to look at one profile at a time.</p>
@@ -1107,7 +1108,7 @@ function safetyCard(): string {
   const body = !canUseHelper() ? '<p class="muted">This browser has no way to write outside itself, so keep an exported backup.</p>'
     : state.helper === null || sc === null ? '<p class="muted">Install the TurboViewer helper (see This extension → Updates) and your history is also kept in a file outside the browser, refreshed a minute after it changes.</p>'
     : `${sw('safetyOn', state.safetyOn, 'Keep a copy of my history outside the browser', `Written by the helper to ${esc(sc?.folder || '~/.local/share/turboviewer/history')} (readable only by you), a minute after the history changes, with daily copies for two weeks. It never leaves this computer.`)}
-      ${sc ? `<p>${sc.count ? `<b>${sc.count}</b> watches in the copy, saved ${new Date(sc.at).toLocaleString()}.` : 'No copy yet; it is written a minute after the next change.'}</p>${sc.count && state.all.length < sc.count ? `<div class="form"><button class="btn btn-accent" id="safetyRestore">Restore from the safety copy</button></div>` : ''}` : ''}`;
+      ${sc ? `<p>${sc.count ? `<b>${sc.count}</b> watches in the copy, saved ${humanDateTime(sc.at)}.` : 'No copy yet; it is written a minute after the next change.'}</p>${sc.count && state.all.length < sc.count ? `<div class="form"><button class="btn btn-accent" id="safetyRestore">Restore from the safety copy</button></div>` : ''}` : ''}`;
   return `<h2>Safety</h2><div class="card">${body}<p class="muted">Signing out of Google or the browser does not touch this history; it only goes if the extension is removed or the browser's site data for it is cleared${state.persisted ? ' (the browser has been asked to keep it and agreed)' : ''}.</p></div>`;
 }
 
@@ -1242,7 +1243,7 @@ async function startPluginsNow(): Promise<void> {
   } catch { /* storage refused: the plugin starts with its own defaults */ }
   const p = await plugins(); if (!p) return;
   for (const [k, v] of Object.entries(pendingExtra)) p.setLookExtra(k, v);
-  await p.loadPackaged();
+  await Promise.all([p.loadPackaged(), p.checkPluginHelper()]);
   p.startPlugins();
 }
 /** A background refresh must not rebuild the page under someone typing: the box lost focus (diagnostics token, search, notes) and the page jumped (owner, desktop).
@@ -1601,16 +1602,16 @@ function wire(): void {
     else if (d.metric) { state.metric = d.metric as 'plays' | 'ms'; render(); }
     else if (d.del) {
       const w = state.all.find((x) => x.id === d.del);
-      if (!confirm(`Delete this watch?\n\n${w ? `${w.title} · ${w.channel}\n${new Date(w.ts).toLocaleString()}` : ''}\n\nIt is removed from your history on this device. A backup you made earlier still has it.`)) return;
+      if (!confirm(`Delete this watch?\n\n${w ? `${w.title} · ${w.channel}\n${humanDateTime(w.ts)}` : ''}\n\nIt is removed from your history on this device. A backup you made earlier still has it.`)) return;
       await serial(async () => { await removeWatches([d.del!]); state.all = state.all.filter((w) => w.id !== d.del); }); render();
     }
     else if (t.id === 'more') { state.historyLimit += 200; render(); }
     else if (t.id === 'clear') { state.filter = { ...DEFAULT_FILTER, range: state.filter.range, minMs: state.filter.minMs }; await saveFilter(); refreshFilters(); render(); }
-    else if (t.id === 'export') download(`turboviewer-backup-${new Date().toISOString().slice(0, 10)}.json`, makeBackup(state.all, Date.now(), state.imports));
+    else if (t.id === 'export') download(`turboviewer-backup-${fileDate(Date.now())}.json`, makeBackup(state.all, Date.now(), state.imports));
     else if (t.id === 'exportEnc') {
       const pass = ($('pass') as HTMLInputElement).value;
       if (pass.length < 8) return notice('bad', 'Choose a passphrase of at least 8 characters.');
-      download(`turboviewer-backup-${new Date().toISOString().slice(0, 10)}.sealed.json`, await seal(makeBackup(state.all, Date.now(), state.imports), pass));
+      download(`turboviewer-backup-${fileDate(Date.now())}.sealed.json`, await seal(makeBackup(state.all, Date.now(), state.imports), pass));
     } else if (t.id === 'wipe') {
       if (confirm('Delete every stored watch on this device? Export a backup first if you want to keep it.')) { await serial(async () => { await clearWatches(); state.all = []; state.imports = []; await saveImports(); }); notice('ok', 'All history deleted.'); }
     }
