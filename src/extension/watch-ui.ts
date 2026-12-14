@@ -34,7 +34,7 @@ const stage = $('stage'), vid = $('vid'), ctl = $('ctl'), seek = $<HTMLInputElem
 $('back').innerHTML = svg(I.back); $('fwd').innerHTML = svg(I.fwd); $('cc').innerHTML = svg(I.cc); $('full').innerHTML = svg(I.full); $('mx').innerHTML = svg(I.x); $('sheetClose').innerHTML = svg(I.x, 22);
 
 let st: WatchState = { on: false, id: '', t: 0, d: 0, paused: true, muted: false, rate: 1, q: 'auto', qs: [], cc: false, live: false, ended: false };
-let hovering = false, modeSet = false, mode: 'full' | 'mini' | 'fs' = 'full', scrubbing = false, hideAt = 0, hidden = false;
+let hovering = false, modeSet = false, mode: 'full' | 'mini' | 'fs' = 'full', scrubbing = false, scrubAt = 0, hideAt = 0, hidden = false;
 
 function drawPos(p: number): void {
   const x = Math.max(0, Math.min(1, p)) * 100;
@@ -59,6 +59,8 @@ function render(): void {
   $('cur').textContent = clock(st.t); $('dur').textContent = st.live ? 'live' : clock(st.d);
   $('rate').textContent = `${st.rate}×`; $('qual').textContent = QUALITY_NAMES[st.q] ?? 'HD';
   $('cc').classList.toggle('tw-on', st.cc);
+  // (2026-12-15, owner: the bar sometimes stopped following the time) a press on the bar whose release never reached it left `scrubbing` on for good
+  if (scrubbing && Date.now() - scrubAt > 4000) scrubbing = false;
   if (!scrubbing) drawPos(st.d && !st.live ? st.t / st.d : 0);
   if (isDesk()) { // (round 23, owner) on a computer the controls show whenever the mouse is over the video, paused or playing, and a click never changes that
     const h = !hovering && !st.paused && !scrubbing && mode !== 'mini'; if (h !== hidden) setHidden(h); return;
@@ -70,6 +72,7 @@ function setMode(m: 'full' | 'mini' | 'fs'): void {
   const changed = m !== mode || !modeSet; modeSet = true; // the app sends the mode with every state update: only a real change may show the controls again (they never hid while playing)
   mode = m; stage.classList.toggle('tw-mini-mode', m === 'mini'); stage.classList.toggle('tw-fs-mode', m === 'fs'); $('full').innerHTML = svg(m === 'fs' ? I.unfull : I.full); document.documentElement.classList.toggle('tw-mini-doc', m === 'mini'); $('mini').hidden = m !== 'mini'; ctl.hidden = m === 'mini';
   if (m !== 'mini' && changed) wake();
+  placeMiniButtons();
 }
 const w = window as unknown as { __tvWatchLoading?: (id: string) => void; __tvWatchState?: (j: string) => void; __tvWatchMode?: (m: string) => void; __tvTheme?: () => void };
 w.__tvWatchState = (json) => {
@@ -77,8 +80,21 @@ w.__tvWatchState = (json) => {
   try { n = JSON.parse(json) as WatchState & { top?: number; h?: number; left?: number; w?: number }; } catch { return; }
   if (loadingFor && n.id === loadingFor) endLoading();
   stage.classList.toggle('tw-nostate', !n.on); // no video yet (or a moment without one): cover YouTube's page instead of letting it show
-  st = n; place(n.top, n.h, n.left, n.w); render();
+  st = n; geo = n; place(n.top, n.h, n.left, n.w); render(); placeMiniButtons();
 };
+/** The corner player's two buttons sit on the corners of the PICTURE, not of the window: a letterboxed or shifted picture left them off its corners
+ *  (owner, 2026-12-15: play/pause and close offset down and right). pic is the picture's box in YouTube's page, vw that page's width. */
+let geo: { top?: number; left?: number; pic?: number[]; vw?: number } = {};
+function placeMiniButtons(): void {
+  const box = $('mini').style, p = geo.pic;
+  if (mode !== 'mini' || !p || p.length !== 4 || !(p[2] > 20) || !(p[3] > 20)) { if (box.left) box.cssText = ''; return; }
+  const desk = isDesk(), k = desk ? 1 : innerWidth / Math.max(1, geo.vw || innerWidth);
+  const ox = desk ? (geo.left ?? 0) : 0, oy = desk ? (geo.top ?? 0) : 0;
+  const l = Math.max(0, (p[0] - ox) * k), t = Math.max(0, (p[1] - oy) * k);
+  const wd = Math.min(innerWidth - l, p[2] * k), ht = Math.min(innerHeight - t, p[3] * k);
+  if (wd < 60 || ht < 40) { box.cssText = ''; return; }
+  box.cssText = `left:${Math.round(l)}px;top:${Math.round(t)}px;width:${Math.round(wd)}px;height:${Math.round(ht)}px;right:auto;bottom:auto`;
+}
 // A video is being opened (from Home, or an up-next card): cover YouTube's own page, which shows through until the video's data arrives (owner: "youtube's page shines through").
 let loadingFor = '', loadTimer = 0;
 function endLoading(): void { loadingFor = ''; stage.classList.remove('tw-loading'); clearTimeout(loadTimer); }
@@ -147,10 +163,12 @@ press('qual', () => openQuality()); press('cc', () => cmd({ a: 'cc' }));
 press('full', () => cmd({ a: 'full' })); press('mx', () => cmd({ a: 'close' }));
 
 // ---- the position bar ----
-seek.addEventListener('pointerdown', () => { if (!st.d || st.live) return; scrubbing = true; wake(); });
-seek.addEventListener('input', () => { if (!st.d || st.live) return; scrubbing = true; const p = Number(seek.value) / 1000; seek.style.setProperty('--p', p * 100 + '%'); $('cur').textContent = clock(p * st.d); wake(); });
+seek.addEventListener('pointerdown', () => { if (!st.d || st.live) return; scrubbing = true; scrubAt = Date.now(); wake(); });
+seek.addEventListener('input', () => { if (!st.d || st.live) return; scrubbing = true; scrubAt = Date.now(); const p = Number(seek.value) / 1000; seek.style.setProperty('--p', p * 100 + '%'); $('cur').textContent = clock(p * st.d); wake(); });
 const endScrub = () => { if (!scrubbing) return; scrubbing = false; const p = Number(seek.value) / 1000; st.t = p * st.d; cmd({ a: 'seek', t: Math.round(st.t * 10) / 10 }); };
 seek.addEventListener('change', endScrub); seek.addEventListener('pointerup', endScrub); seek.addEventListener('pointercancel', endScrub);
+// a mouse let go outside the bar sends its release to the window, not to the bar
+window.addEventListener('pointerup', endScrub); window.addEventListener('pointercancel', endScrub); window.addEventListener('blur', endScrub);
 setInterval(render, 500); // the controls hide by themselves
 
 

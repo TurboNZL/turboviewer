@@ -9,7 +9,11 @@ interface Native { getWatches(): string; putWatches(json: string): void; removeW
 const native = (): Native | null => (globalThis as unknown as { TVNative?: Native }).TVNative ?? null;
 
 /** The extension's own IndexedDB. The background script writes watches; the stats page reads and imports. Same origin, same database. */
-const NAME = 'turboviewer', VERSION = 1;
+const NAME = 'turboviewer', VERSION = 2;
+/** Twitch watches are kept in a store of their own (owner, 2026-12-15: YouTube and Twitch stats are joined only on screen, never in storage); the list the
+ *  page works with is both stores together. */
+const TW = 'twitch';
+const twitchOne = (w: Watch): boolean => w.platform === 'twitch' || (typeof w.videoId === 'string' && w.videoId.startsWith('tw:'));
 
 function open(): Promise<IDBDatabase> {
   return new Promise((res, rej) => {
@@ -18,6 +22,13 @@ function open(): Promise<IDBDatabase> {
       const db = r.result;
       if (!db.objectStoreNames.contains('watches')) db.createObjectStore('watches', { keyPath: 'id' }).createIndex('ts', 'ts');
       if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta');
+      if (!db.objectStoreNames.contains(TW)) {
+        db.createObjectStore(TW, { keyPath: 'id' }).createIndex('ts', 'ts');
+        // Twitch watches recorded before version 2 move out of the YouTube store
+        const tx = r.transaction; const from = tx?.objectStore('watches'), to = tx?.objectStore(TW);
+        const cur = from?.openCursor();
+        if (cur && to) cur.onsuccess = () => { const c = cur.result; if (!c) return; const w = c.value as Watch; if (twitchOne(w)) { to.put(w); c.delete(); } c.continue(); };
+      }
     };
     r.onsuccess = () => res(r.result);
     r.onerror = () => rej(r.error);
@@ -57,8 +68,8 @@ export async function putWatches(ws: Watch[]): Promise<void> {
   const r = remote(); if (r) return r('putWatches', [ws]);
   if (!ws.length) return;
   const n = native(); if (n) { n.putWatches(JSON.stringify(ws)); return; }
-  const db = await open(), t = db.transaction('watches', 'readwrite'), s = t.objectStore('watches');
-  for (const w of ws) s.put(w);
+  const db = await open(), t = db.transaction(['watches', TW], 'readwrite'), s = t.objectStore('watches'), tw = t.objectStore(TW);
+  for (const w of ws) (twitchOne(w) ? tw : s).put(w);
   await done(t); db.close();
 }
 
@@ -76,25 +87,26 @@ export async function allWatches(): Promise<Watch[]> {
     return out;
   }
   const n = native(); if (n) return (JSON.parse(n.getWatches() || '[]') as Watch[]).sort((a, b) => a.ts - b.ts);
-  const db = await open();
-  const out = await req(db.transaction('watches').objectStore('watches').index('ts').getAll() as IDBRequest<Watch[]>);
+  const db = await open(), t = db.transaction(['watches', TW]);
+  const yt = await req(t.objectStore('watches').index('ts').getAll() as IDBRequest<Watch[]>);
+  const tw = await req(t.objectStore(TW).index('ts').getAll() as IDBRequest<Watch[]>);
   db.close();
-  return out;
+  return tw.length ? [...yt, ...tw].sort((a, b) => a.ts - b.ts) : yt;
 }
 
 export async function removeWatches(ids: string[]): Promise<void> {
   const r = remote(); if (r) return r('removeWatches', [ids]);
   const n = native(); if (n) { n.removeWatches(JSON.stringify(ids)); return; }
-  const db = await open(), t = db.transaction('watches', 'readwrite');
-  for (const id of ids) t.objectStore('watches').delete(id);
+  const db = await open(), t = db.transaction(['watches', TW], 'readwrite');
+  for (const id of ids) { t.objectStore('watches').delete(id); t.objectStore(TW).delete(id); }
   await done(t); db.close();
 }
 
 export async function clearWatches(): Promise<void> {
   const r = remote(); if (r) return r('clearWatches', []);
   const n = native(); if (n) { n.clearWatches(); return; }
-  const db = await open(), t = db.transaction('watches', 'readwrite');
-  t.objectStore('watches').clear();
+  const db = await open(), t = db.transaction(['watches', TW], 'readwrite');
+  t.objectStore('watches').clear(); t.objectStore(TW).clear();
   await done(t); db.close();
 }
 

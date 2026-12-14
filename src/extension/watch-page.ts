@@ -6,7 +6,7 @@
  */
 import type { Look } from '../core/look.ts';
 import { pickQuality } from '../core/look.ts';
-import { activeVideo } from './active-video.ts';
+import { playerVideo } from './active-video.ts';
 import { playerCall, playerInfo, ytCfg } from './player-api.ts';
 import { findCommentsToken, parseComments, safePicture } from '../core/comments.ts';
 
@@ -23,15 +23,19 @@ const idOf = (doc: Document) => /[?&]v=([\w-]{6,20})/.exec(doc.defaultView?.loca
 
 /** The state the screen draws (numbers, flags and quality names only). */
 export function watchState(doc: Document): Record<string, unknown> {
-  const v = activeVideo(doc), a = playerOf(doc) as HTMLElement | null;
+  const v = playerVideo(doc), a = playerOf(doc) as HTMLElement | null;
   if (!v) return { on: false };
   const pi = playerInfo(doc);
   // the region is YouTube's PLAYER box, not the <video> (YouTube sizes the video to the picture's own shape and letterboxes it in the player: a wide video is shorter than 16:9)
   const box = a ?? v, r = box.getBoundingClientRect();
+  // the picture itself inside the <video> (drawn to fit, so a wide or tall video leaves bars): the corner player puts its buttons on its corners
+  const vr = v.getBoundingClientRect(); let px = vr.left, py = vr.top, pw = vr.width, ph = vr.height;
+  if (v.videoWidth > 0 && v.videoHeight > 0 && pw > 0 && ph > 0) { const s = Math.min(pw / v.videoWidth, ph / v.videoHeight), cw = v.videoWidth * s, ch = v.videoHeight * s; px += (pw - cw) / 2; py += (ph - ch) / 2; pw = cw; ph = ch; }
   return {
     on: true, id: idOf(doc), t: Math.round(v.currentTime * 10) / 10, d: Number.isFinite(v.duration) ? Math.round(v.duration * 10) / 10 : 0, live: !Number.isFinite(v.duration),
     paused: v.paused, ended: v.ended, muted: v.muted || v.volume === 0, rate: v.playbackRate, q: pi.q || 'auto', qs: pi.qs,
     cc: pi.cc, top: Math.round(r.top), left: Math.round(r.left), w: Math.round(r.width), h: Math.round(r.height),
+    pic: [Math.round(px), Math.round(py), Math.round(pw), Math.round(ph)], vw: doc.defaultView?.innerWidth ?? 0,
   };
 }
 
@@ -93,7 +97,7 @@ export function runWatchCommand(doc: Document, c: { a?: string; t?: number; d?: 
   if (c.a === 'comments') { void comments?.(typeof c.token === 'string' ? c.token : '', typeof c.rk === 'string' && /^r\d{1,5}$/.test(c.rk) ? c.rk : ''); return; }
   if (c.a === 'channel') { const m = meta(doc, idOf(doc)); if (m.channelId && /^UC[\w-]{20,24}$/.test(m.channelId)) w.location.assign('/channel/' + m.channelId); return; }
   if (c.a === 'open') { const p = c.path; if (typeof p === 'string' && /^\/(watch\?v=[\w-]{6,20}|shorts\/[\w-]{6,20})$/.test(p)) { const g = (w as unknown as { __tvGo?: (p: string) => void }).__tvGo; g ? g(p) : w.location.assign(p); } return; }
-  const v = activeVideo(doc); if (!v) return;
+  const v = playerVideo(doc); if (!v) return;
   const num = (x: unknown, lo: number, hi: number) => (typeof x === 'number' && Number.isFinite(x) ? Math.max(lo, Math.min(hi, x)) : NaN);
   switch (c.a) {
     case 'toggle': {
@@ -136,7 +140,7 @@ function pass(doc: Document): void {
   if (!want) { if (wasOn) { wasOn = false; last = ''; try { w.TVBridge?.watch?.('{"on":false}'); } catch { /* the app is gone */ } } return; }
   // YouTube starts a video muted in the app's WebView ("tap to unmute") and sets the mute again from its own state: ask its player (unMute) as well as the element, and
   // keep trying for the first seconds of each video, unless the person muted this video themselves
-  const vid = activeVideo(doc), id = idOf(doc);
+  const vid = playerVideo(doc), id = idOf(doc);
   if (id !== unmuteId) { unmuteId = id; unmuteTries = 0; }
   // (round 24) an ad that got past the blocking (the data pruning and the request rules): muted, run to its end, skipped as soon as it can be
   const adPlaying = !!doc.querySelector('.html5-video-player.ad-showing, #movie_player.ad-showing');

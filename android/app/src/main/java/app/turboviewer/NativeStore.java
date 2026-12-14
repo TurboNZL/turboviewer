@@ -16,7 +16,7 @@ import org.json.JSONObject;
  */
 final class NativeStore extends SQLiteOpenHelper {
     NativeStore(Context c) {
-        super(c.getApplicationContext(), "turboviewer.db", null, 1);
+        super(c.getApplicationContext(), "turboviewer.db", null, 2);
     }
 
     @Override
@@ -24,11 +24,28 @@ final class NativeStore extends SQLiteOpenHelper {
         db.execSQL("CREATE TABLE watches (id TEXT PRIMARY KEY, ts INTEGER NOT NULL, json TEXT NOT NULL)");
         db.execSQL("CREATE INDEX watches_ts ON watches (ts)");
         db.execSQL("CREATE TABLE meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)");
+        makeTwitch(db);
+    }
+
+    /** Twitch watches live in a table of their own (owner, 2026-12-15: YouTube and Twitch stats are joined only on screen, never in storage). */
+    private static void makeTwitch(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS twitch_watches (id TEXT PRIMARY KEY, ts INTEGER NOT NULL, json TEXT NOT NULL)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS twitch_watches_ts ON twitch_watches (ts)");
     }
 
     @Override
     public void onUpgrade(SQLiteDatabase db, int from, int to) {
-        // version 1 is the only one so far
+        if (from < 2) {
+            makeTwitch(db);
+            // Twitch watches recorded before version 2 move out of the YouTube table
+            String twitch = "json LIKE '%\"platform\":\"twitch\"%' OR json LIKE '%\"videoId\":\"tw:%'";
+            db.execSQL("INSERT OR REPLACE INTO twitch_watches (id, ts, json) SELECT id, ts, json FROM watches WHERE " + twitch);
+            db.execSQL("DELETE FROM watches WHERE " + twitch);
+        }
+    }
+
+    static boolean isTwitch(JSONObject o) {
+        return "twitch".equals(o.optString("platform")) || o.optString("videoId").startsWith("tw:");
     }
 
     /** One watch from the recorder. Returns false for anything that is not a watch record. */
@@ -37,7 +54,7 @@ final class NativeStore extends SQLiteOpenHelper {
             JSONObject o = new JSONObject(json);
             String id = o.getString("id");
             if (id.isEmpty() || id.length() > 200 || json.length() > 20_000) return false;
-            put(getWritableDatabase(), id, o.getLong("ts"), json);
+            put(getWritableDatabase(), id, o.getLong("ts"), json, isTwitch(o));
             return true;
         } catch (Exception e) {
             return false;
@@ -55,7 +72,7 @@ final class NativeStore extends SQLiteOpenHelper {
                 for (int i = 0; i < a.length(); i++) {
                     JSONObject o = a.optJSONObject(i);
                     if (o == null || !o.has("id") || !o.has("ts")) continue;
-                    put(db, o.getString("id"), o.getLong("ts"), o.toString());
+                    put(db, o.getString("id"), o.getLong("ts"), o.toString(), isTwitch(o));
                     n++;
                 }
                 db.setTransactionSuccessful();
@@ -68,18 +85,18 @@ final class NativeStore extends SQLiteOpenHelper {
         return n;
     }
 
-    private static void put(SQLiteDatabase db, String id, long ts, String json) {
+    private static void put(SQLiteDatabase db, String id, long ts, String json, boolean twitch) {
         ContentValues v = new ContentValues();
         v.put("id", id);
         v.put("ts", ts);
         v.put("json", json);
-        db.insertWithOnConflict("watches", null, v, SQLiteDatabase.CONFLICT_REPLACE);
+        db.insertWithOnConflict(twitch ? "twitch_watches" : "watches", null, v, SQLiteDatabase.CONFLICT_REPLACE);
     }
 
     /** Every watch as one JSON array text, oldest first. */
     synchronized String allJson() {
         StringBuilder sb = new StringBuilder("[");
-        try (Cursor c = getReadableDatabase().rawQuery("SELECT json FROM watches ORDER BY ts", null)) {
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT json, ts FROM watches UNION ALL SELECT json, ts FROM twitch_watches ORDER BY ts", null)) {
             boolean first = true;
             while (c.moveToNext()) {
                 if (!first) sb.append(',');
@@ -96,7 +113,10 @@ final class NativeStore extends SQLiteOpenHelper {
             SQLiteDatabase db = getWritableDatabase();
             db.beginTransaction();
             try {
-                for (int i = 0; i < a.length(); i++) db.delete("watches", "id = ?", new String[]{a.getString(i)});
+                for (int i = 0; i < a.length(); i++) {
+                    db.delete("watches", "id = ?", new String[]{a.getString(i)});
+                    db.delete("twitch_watches", "id = ?", new String[]{a.getString(i)});
+                }
                 db.setTransactionSuccessful();
             } finally {
                 db.endTransaction();
@@ -108,6 +128,7 @@ final class NativeStore extends SQLiteOpenHelper {
 
     synchronized void clear() {
         getWritableDatabase().delete("watches", null, null);
+        getWritableDatabase().delete("twitch_watches", null, null);
     }
 
     /** The stored JSON text for a setting, or "" when there is none. */

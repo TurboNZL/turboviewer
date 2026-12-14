@@ -17,3 +17,12 @@ export function activeVideo(doc: Document = document): HTMLVideoElement | null {
   }
   return best;
 }
+
+/** The video inside YouTube's own player on a watch page. A watch page can hold other <video> elements too (a Home card's inline preview, an ad slot)
+ *  and the one covering most of the window is not always the one playing the watch page's video (owner, 2026-12-15: the bar stopped following the time). */
+export function playerVideo(doc: Document = document): HTMLVideoElement | null {
+  const inPlayer = [...doc.querySelectorAll('#movie_player video, .html5-video-player video')] as HTMLVideoElement[];
+  const live = inPlayer.filter((v) => !!(v.currentSrc || v.src));
+  const pick = live.find((v) => !v.paused && !v.ended) ?? live.find((v) => v.readyState > 0) ?? live[0];
+  return pick ?? activeVideo(doc);
+}

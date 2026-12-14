@@ -30,13 +30,15 @@ describe('platform filter', () => {
   const w = (id: string, platform?: 'twitch'): Watch => ({ id, ts: 1, ms: 60_000, exact: true, videoId: id, title: 't', channel: 'c', channelId: null, kind: 'video', length: null, reached: null, source: 'extension', device: null, ...(platform ? { platform } : {}) });
   const all = [w('abcdefghijk'), w('tw:someone', 'twitch')];
   it('keeps both, YouTube only (no field) or Twitch only', () => {
-    expect(applyFilter(all, DEFAULT_FILTER)).toHaveLength(2);
+    expect(applyFilter(all, { ...DEFAULT_FILTER, platform: 'all' })).toHaveLength(2);
     expect(applyFilter(all, { ...DEFAULT_FILTER, platform: 'youtube' }).map((x) => x.id)).toEqual(['abcdefghijk']);
     expect(applyFilter(all, { ...DEFAULT_FILTER, platform: 'twitch' }).map((x) => x.id)).toEqual(['tw:someone']);
     expect(isTwitch(all[1]!)).toBe(true);
-    // a filter saved before the platform existed still shows everything
-    const old = { ...DEFAULT_FILTER, kind: 'video' as const } as Partial<typeof DEFAULT_FILTER>; delete old.platform;
-    expect(applyFilter(all, old as typeof DEFAULT_FILTER)).toHaveLength(2);
+    // YouTube alone unless both are chosen (owner: joined only when asked), also for a filter saved before the platform existed
+    expect(applyFilter(all, DEFAULT_FILTER).map((x) => x.id)).toEqual(['abcdefghijk']);
+    const old = { ...DEFAULT_FILTER, kind: 'all' as const } as Partial<typeof DEFAULT_FILTER>; delete old.platform;
+    expect(applyFilter(all, old as typeof DEFAULT_FILTER)).toHaveLength(1);
+    expect(applyFilter(all, { ...DEFAULT_FILTER, platform: 'all' })).toHaveLength(2);
   });
 });
 

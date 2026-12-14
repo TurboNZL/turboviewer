@@ -363,6 +363,13 @@ public class MainActivity extends Activity {
         }
         if (mini) exitMini();
         pauseYoutube();
+        // (2026-12-15, owner: long video > Shorts > Home > expand the corner player > Shorts showed the long video above the Short) the corner player had
+        // brought the main view's host to the front, above the Shorts view; the main view is hidden while the Shorts show and the Shorts view goes back on top
+        ytMain.setVisibility(View.INVISIBLE);
+        ytShorts.bringToFront();
+        shortsWeb.bringToFront();
+        watchWeb.bringToFront();
+        stats.bringToFront();
         yt = ytShorts;
         currentUrl = urlShorts;
         currentPath = pathShorts;
@@ -1072,6 +1079,7 @@ public class MainActivity extends Activity {
         yt.setScaleX(1f);
         yt.setScaleY(1f);
         yt.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
+        ytShorts.bringToFront(); // the corner player had put the main view's host above the Shorts view (2026-12-15)
         shortsWeb.bringToFront(); // the YouTube view goes back under our own screens
         watchWeb.bringToFront();
         stats.bringToFront();
