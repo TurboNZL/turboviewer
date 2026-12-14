@@ -1,8 +1,8 @@
 {
   "id": "feedback",
   "name": "Feedback toolbar",
-  "description": "Draw and write notes on the app and send them to a private repository; mark whether the work on each note is really done.",
-  "version": "2.0.0",
+  "description": "Draw and write notes on the app, record what a page does, and mark whether the work on each note is really done.",
+  "version": "2.1.0",
   "api": 2,
   "author": "TurboNZL",
   "entry": "index.js"

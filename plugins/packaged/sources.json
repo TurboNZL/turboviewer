@@ -1,6 +1,10 @@
 {
   "about": "Plugins that ship inside TurboViewer (an extension may only run code from its own package). Copied unchanged from TurboNZL/turboengine-extras by scripts/sync-plugins.mjs; edit them there, never here.",
   "plugins": [
-    { "folder": "feedback-toolbar", "path": "Plugins/feedback-toolbar", "ref": "ef05d16" }
+    {
+      "folder": "feedback-toolbar",
+      "path": "Plugins/feedback-toolbar",
+      "ref": "ea34dcc"
+    }
   ]
 }
