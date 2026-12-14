@@ -21,13 +21,13 @@ const pic = (u: unknown): string => (typeof u === 'string' && /^https:\/\/static
 const str = (v: unknown, n: number): string => (typeof v === 'string' ? v.slice(0, n) : '');
 
 /** The answer as rows: yours first (live ones on top, then the rest), then Twitch's own list without channels already in yours. */
+const row = (u: Record<string, unknown> | undefined, s: Record<string, unknown> | null | undefined): LiveRow | null => {
+  const login = str(u?.login, 25).toLowerCase();
+  if (!LOGIN.test(login)) return null;
+  return { login, name: str(u?.displayName, 40) || login, title: str(s?.title, 200), game: str((s?.game as { name?: unknown } | null)?.name, 80), viewers: typeof s?.viewersCount === 'number' ? s.viewersCount : 0, live: !!s, pic: pic(u?.profileImageURL), preview: pic(s?.previewImageURL) };
+};
 export function parseLive(j: unknown): { mine: LiveRow[]; top: LiveRow[] } {
   const d = (j as { data?: { users?: unknown[]; streams?: { edges?: { node?: unknown }[] } } } | null)?.data;
-  const row = (u: Record<string, unknown> | undefined, s: Record<string, unknown> | null | undefined): LiveRow | null => {
-    const login = str(u?.login, 25).toLowerCase();
-    if (!LOGIN.test(login)) return null;
-    return { login, name: str(u?.displayName, 40) || login, title: str(s?.title, 200), game: str((s?.game as { name?: unknown } | null)?.name, 80), viewers: typeof s?.viewersCount === 'number' ? s.viewersCount : 0, live: !!s, pic: pic(u?.profileImageURL), preview: pic(s?.previewImageURL) };
-  };
   const mine = (Array.isArray(d?.users) ? d!.users : []).map((u) => row(u as Record<string, unknown>, (u as { stream?: Record<string, unknown> | null } | null)?.stream)).filter((x): x is LiveRow => !!x)
     .sort((a, b) => Number(b.live) - Number(a.live) || b.viewers - a.viewers);
   const have = new Set(mine.map((m) => m.login));
@@ -64,4 +64,13 @@ export function liveNow(j: unknown): LiveNow[] {
 export function freshLive(now: LiveNow[], before: string[]): { fresh: LiveNow[]; keys: string[] } {
   const had = new Set(before), keys = now.map((l) => `${l.login}:${l.id}`);
   return { fresh: now.filter((l) => !had.has(`${l.login}:${l.id}`)), keys };
+}
+
+/** The channels the signed-in person follows (the app asks with their own Twitch sign-in, MainActivity.twitchFollows), live ones first.
+ *  null when the answer is not a follows list (signed out, or Twitch refused). */
+export function parseFollows(j: unknown): LiveRow[] | null {
+  const edges = (j as { data?: { currentUser?: { follows?: { edges?: unknown[] } } | null } } | null)?.data?.currentUser?.follows?.edges;
+  if (!Array.isArray(edges)) return null;
+  return edges.map((e) => { const n = (e as { node?: Record<string, unknown> } | null)?.node; return row(n, n?.stream as Record<string, unknown> | null | undefined); })
+    .filter((x): x is LiveRow => !!x).sort((a, b) => Number(b.live) - Number(a.live) || b.viewers - a.viewers);
 }

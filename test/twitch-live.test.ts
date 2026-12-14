@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { freshLive, liveNow, liveQuery, parseLive, watchedLogins } from '../src/core/twitch-live.ts';
+import { freshLive, liveNow, parseFollows, liveQuery, parseLive, watchedLogins } from '../src/core/twitch-live.ts';
 
 describe('twitch live', () => {
   it('asks only for real logins', () => {
@@ -47,5 +47,14 @@ describe('go-live alerts', () => {
     expect(freshLive(now, ['alice:123']).fresh).toEqual([]);
     expect(freshLive(now, ['alice:100']).fresh.map((l) => l.id)).toEqual(['123']);
     expect(freshLive(now, []).keys).toEqual(['alice:123']);
+  });
+});
+
+describe('followed channels', () => {
+  it('reads the follows list, live ones first', () => {
+    const j = { data: { currentUser: { follows: { edges: [{ node: { login: 'bob', displayName: 'Bob', stream: null } }, { node: { login: 'alice', stream: { title: 't', viewersCount: 5 } } }, { node: { login: 'Not Valid' } }] } } } };
+    expect(parseFollows(j)?.map((r) => [r.login, r.live])).toEqual([['alice', true], ['bob', false]]);
+    expect(parseFollows({ data: { currentUser: null } })).toBeNull();
+    expect(parseFollows(null)).toBeNull();
   });
 });

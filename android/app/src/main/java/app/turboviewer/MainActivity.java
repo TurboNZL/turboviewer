@@ -1776,6 +1776,15 @@ public class MainActivity extends Activity {
             });
         }
 
+        /** (2026-12-15) The Twitch channels the person follows, asked with their own twitch.tv sign-in from the app's Twitch view. The token never reaches
+         *  the page; the query is fixed here (read only). {"signedOut":true} when there is no sign-in, "" when Twitch did not answer. */
+        @JavascriptInterface
+        public String twitchFollows() {
+            String tok = TwitchAlerts.twitchToken();
+            if (tok == null) return "{\"signedOut\":true}";
+            return TwitchAlerts.gql(TwitchAlerts.FOLLOWS, tok);
+        }
+
         /** Whether YouTube's and Twitch's sign-in cookies are there (names only, never the values). */
         @JavascriptInterface
         public String signedIn() {

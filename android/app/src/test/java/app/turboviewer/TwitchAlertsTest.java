@@ -36,4 +36,13 @@ public class TwitchAlertsTest {
         assertEquals(1, TwitchAlerts.fresh(live, new HashSet<>(Arrays.asList("alice:100"))).size());
         assertTrue(TwitchAlerts.parse("not json").isEmpty());
     }
+
+    @Test
+    public void readsFollowedLogins() {
+        String body = "{\"data\":{\"currentUser\":{\"follows\":{\"edges\":[{\"node\":{\"login\":\"alice\"}},{\"node\":{\"login\":\"Bad One\"}}]}}}}";
+        assertEquals(1, TwitchAlerts.followsOf(body).size());
+        assertEquals("alice", TwitchAlerts.followsOf(body).get(0).login);
+        assertTrue(TwitchAlerts.followsOf("{\"data\":{\"currentUser\":null}}").isEmpty());
+        assertTrue(TwitchAlerts.FOLLOWS.startsWith("{\"query\":\"query {") && !TwitchAlerts.FOLLOWS.contains("mutation"));
+    }
 }

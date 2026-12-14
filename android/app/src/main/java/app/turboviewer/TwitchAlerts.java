@@ -71,6 +71,22 @@ public final class TwitchAlerts extends JobService {
         Live(String login, String name, String streamId, String title, String game) { this.login = login; this.name = name; this.streamId = streamId; this.title = title; this.game = game; }
     }
 
+    /** Every followed channel (live or not) from the FOLLOWS answer; only the login is used. */
+    static List<Live> followsOf(String body) {
+        List<Live> out = new ArrayList<>();
+        try {
+            JSONArray e = new JSONObject(body).getJSONObject("data").getJSONObject("currentUser").getJSONObject("follows").getJSONArray("edges");
+            for (int i = 0; i < e.length(); i++) {
+                JSONObject n = e.optJSONObject(i) == null ? null : e.optJSONObject(i).optJSONObject("node");
+                String login = n == null ? "" : n.optString("login");
+                if (login.matches("[a-z0-9_]{2,25}")) out.add(new Live(login, login, "", "", ""));
+            }
+        } catch (Exception x) {
+            // signed out, or not a follows list
+        }
+        return out;
+    }
+
     static List<Live> parse(String body) {
         List<Live> out = new ArrayList<>();
         try {
@@ -129,6 +145,12 @@ public final class TwitchAlerts extends JobService {
         SharedPreferences sp = Prefs.sp(c);
         if (!sp.getBoolean("twAlerts", false)) return;
         List<String> logins = cleanLogins(sp.getString("twAlertLogins", ""));
+        try { // signed in to Twitch in the app: the channels followed there count too
+            String tok = twitchToken();
+            if (tok != null) for (Live f : followsOf(gql(FOLLOWS, tok))) if (!logins.contains(f.login) && logins.size() < 100) logins.add(f.login);
+        } catch (Exception e) {
+            // the cookie store is not reachable from this process state: the history's channels alone
+        }
         if (logins.isEmpty()) return;
         String body = post(query(logins));
         if (body.isEmpty()) return;
@@ -143,6 +165,11 @@ public final class TwitchAlerts extends JobService {
     }
 
     private static String post(String body) {
+        return gql(body, null);
+    }
+
+    /** One read-only call to Twitch's public GraphQL; with `oauth`, as the signed-in person (their twitch.tv sign-in, never shown to any page). */
+    static String gql(String body, String oauth) {
         if (body.isEmpty()) return "";
         java.net.HttpURLConnection h = null;
         try {
@@ -150,6 +177,7 @@ public final class TwitchAlerts extends JobService {
             h.setConnectTimeout(10000); h.setReadTimeout(10000); h.setDoOutput(true); h.setRequestMethod("POST");
             h.setRequestProperty("Client-ID", "kimne78kx3ncx6brgo4mv6wki5h1ko");
             h.setRequestProperty("Content-Type", "text/plain;charset=UTF-8");
+            if (oauth != null) h.setRequestProperty("Authorization", "OAuth " + oauth);
             h.getOutputStream().write(body.getBytes(java.nio.charset.StandardCharsets.UTF_8));
             if (h.getResponseCode() != 200) return "";
             java.io.InputStream in = h.getInputStream();
@@ -163,6 +191,25 @@ public final class TwitchAlerts extends JobService {
             if (h != null) h.disconnect();
         }
     }
+
+    /** The twitch.tv sign-in token from the app's own Twitch view (cookie auth-token), or null. */
+    static String twitchToken() {
+        android.webkit.CookieManager cm = android.webkit.CookieManager.getInstance();
+        for (String host : new String[]{"https://www.twitch.tv", "https://m.twitch.tv"}) {
+            String all = cm.getCookie(host);
+            if (all == null) continue;
+            for (String part : all.split(";")) {
+                String p = part.trim();
+                if (p.startsWith("auth-token=")) {
+                    String v = p.substring(11);
+                    if (v.matches("[A-Za-z0-9]{20,64}")) return v;
+                }
+            }
+        }
+        return null;
+    }
+
+    static final String FOLLOWS = "{\"query\":\"query { currentUser { login follows(first: 100) { edges { node { login displayName profileImageURL(width: 70) stream { id title viewersCount previewImageURL(width: 320, height: 180) game { name } } } } } } }\"}";
 
     static void ensureChannel(Context c) {
         NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);

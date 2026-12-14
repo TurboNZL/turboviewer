@@ -1,5 +1,5 @@
 import { themeSelects, themes, watchThemeTokens } from './appearance.ts';
-import { TWITCH_CLIENT_ID, TWITCH_GQL, liveQuery, parseLive, watchedLogins } from '../core/twitch-live.ts';
+import { TWITCH_CLIENT_ID, TWITCH_GQL, liveQuery, parseFollows, parseLive, watchedLogins } from '../core/twitch-live.ts';
 import type { LiveRow } from '../core/twitch-live.ts';
 import type { Note } from '../core/notifications.ts';
 import { QUALITIES, CAPTION_BG_COLOURS, CAPTION_FONTS, CAPTION_SIZES, CAPTION_TEXT_COLOURS, DEFAULT_CAPTIONS, CAPTION_KEYS, captionFamily, captionShadow, captionVariant, lookDefaults, normalizeLook, rgba, type CaptionKey, type Look, type ThemeTokens } from '../core/look.ts';
@@ -891,7 +891,7 @@ function youtubeLook(): string {
     <p class="muted">Captions show when CC is on in the player. <button class="btn" id="lk-reset-cap">Reset</button></p></div>`;
 }
 
-interface AppNative { twitchAlerts?: (json: string) => void; twitchAlertsState?: () => string; feed?: (page: string) => string; feedMore?: () => void; feedReload?: () => void; setRecipe?: (json: string) => boolean; recipeVersion?: () => number; openYoutube?: (path: string) => void; adsBlocked?: () => boolean; setAdsBlocked?: (on: boolean) => void; pipAuto?: () => boolean; setPipAuto?: (on: boolean) => void; setFlag?: (key: string, on: boolean) => void; showKeyboard?: () => void; event?: (json: string) => void; checkShorts?: (idsJson: string) => string; fetchPictures?: (idsJson: string) => string; dockPad?: () => number; loadList?: (id: string) => boolean; signIn?: (which: string) => void; loadSearch?: (q: string) => boolean; twitchGql?: (body: string) => string; openTwitch?: (path: string) => void; signedIn?: () => string }
+interface AppNative { twitchAlerts?: (json: string) => void; twitchFollows?: () => string; twitchAlertsState?: () => string; feed?: (page: string) => string; feedMore?: () => void; feedReload?: () => void; setRecipe?: (json: string) => boolean; recipeVersion?: () => number; openYoutube?: (path: string) => void; adsBlocked?: () => boolean; setAdsBlocked?: (on: boolean) => void; pipAuto?: () => boolean; setPipAuto?: (on: boolean) => void; setFlag?: (key: string, on: boolean) => void; showKeyboard?: () => void; event?: (json: string) => void; checkShorts?: (idsJson: string) => string; fetchPictures?: (idsJson: string) => string; dockPad?: () => number; loadList?: (id: string) => boolean; signIn?: (which: string) => void; loadSearch?: (q: string) => boolean; twitchGql?: (body: string) => string; openTwitch?: (path: string) => void; signedIn?: () => string }
 const appNative = () => (globalThis as unknown as { TVNative?: AppNative }).TVNative;
 
 /** Settings that only exist in the Android app (the extension leaves them to the browser). */
@@ -929,7 +929,7 @@ function twitchTab(): string {
 
 /** What the Twitch entry opens for now: the shell only (owner: "so I can put the app entries on my home screen and see something"). */
 // (2026-12-15) who is live: the Twitch channels in your own history, then what Twitch shows everyone (core/twitch-live.ts)
-let twLive: { state: '' | 'loading' | 'ok' | 'failed'; mine: LiveRow[]; top: LiveRow[]; at: number; why: string } = { state: '', mine: [], top: [], at: 0, why: '' };
+let twLive: { state: '' | 'loading' | 'ok' | 'failed'; mine: LiveRow[]; top: LiveRow[]; at: number; why: string; follows?: LiveRow[] | null; signedOut?: boolean } = { state: '', mine: [], top: [], at: 0, why: '' };
 async function twGql(body: string): Promise<unknown> {
   const nat = appNative();
   if (nat?.twitchGql) { const t = nat.twitchGql(body); if (!t) throw new Error('no answer'); return JSON.parse(t); }
@@ -963,7 +963,10 @@ function loadTwLive(force = false): void {
   if (twLive.state === 'loading' || (!force && twLive.at && Date.now() - twLive.at < 2 * 60_000)) return;
   twLive = { ...twLive, state: 'loading', at: Date.now() };
   setTimeout(() => {
-    twGql(liveQuery(watchedLogins(state.all).slice(0, 60), 12)).then((j) => { const r = parseLive(j); twLive = { state: 'ok', mine: r.mine, top: r.top, at: Date.now(), why: '' }; if (twAlertsOn) keepAlertLogins(); },
+    // the app also asks for the channels followed on Twitch, with the app's own Twitch sign-in (the token stays in the app)
+    const nat = appNative(); let follows: LiveRow[] | null = null, signedOut = false;
+    if (nat?.twitchFollows) { try { const t = nat.twitchFollows(); const j = t ? JSON.parse(t) as { signedOut?: boolean } : null; signedOut = !!j?.signedOut; follows = j && !signedOut ? parseFollows(j) : null; } catch { follows = null; } }
+    twGql(liveQuery(watchedLogins(state.all).slice(0, 60), 12)).then((j) => { const r = parseLive(j); twLive = { state: 'ok', mine: r.mine, top: r.top, at: Date.now(), why: '', follows, signedOut }; if (twAlertsOn) keepAlertLogins(); },
       (e) => { twLive = { ...twLive, state: 'failed', why: String((e as Error)?.message ?? e).slice(0, 60) }; })
       .finally(() => { if (state.tab === 'tw') render(); });
   }, 0);
@@ -979,14 +982,17 @@ function liveRowHtml(r: LiveRow): string {
 }
 function twitchLiveCard(): string {
   loadTwLive();
-  const l = twLive, mine = l.mine.filter((r) => r.live).concat(l.mine.filter((r) => !r.live).slice(0, 8));
+  const l = twLive, fl = l.follows ?? [], followed = new Set(fl.map((r) => r.login));
+  const mine = l.mine.filter((r) => !followed.has(r.login)), mineShown = mine.filter((r) => r.live).concat(mine.filter((r) => !r.live).slice(0, 8));
+  const follows = fl.length ? `<h3>Channels you follow</h3><ul class="list">${fl.filter((r) => r.live).concat(fl.filter((r) => !r.live).slice(0, 12)).map(liveRowHtml).join('')}</ul>`
+    : l.signedOut ? '<p class="muted small">Sign in to Twitch under You to see the channels you follow here.</p>' : '';
   const body = l.state === 'loading' && !l.mine.length && !l.top.length ? '<p class="muted">Loading…</p>'
     : l.state === 'failed' ? `<p class="muted">Twitch did not answer (${esc(l.why)}).</p>`
-    : `${mine.length ? `<h3>Channels you watch</h3><ul class="list">${mine.map(liveRowHtml).join('')}</ul>` : '<p class="muted">Channels you watch on Twitch show here, live ones first.</p>'}${l.top.length ? `<h3>Live now on Twitch</h3><ul class="list">${l.top.map(liveRowHtml).join('')}</ul>` : ''}`;
+    : `${follows}${mineShown.length ? `<h3>${fl.length ? 'Other channels you watch' : 'Channels you watch'}</h3><ul class="list">${mineShown.map(liveRowHtml).join('')}</ul>` : fl.length ? '' : '<p class="muted">Channels you watch on Twitch show here, live ones first.</p>'}${l.top.length ? `<h3>Live now on Twitch</h3><ul class="list">${l.top.map(liveRowHtml).join('')}</ul>` : ''}`;
   readTwAlerts();
-  const alerts = sw('twAlerts', !!twAlertsOn, 'Tell me when a channel I watch goes live', appNative() ? 'TurboViewer checks every 15 minutes, also while it is closed.' : 'TurboViewer checks every 5 minutes while the browser is open.')
+  const alerts = sw('twAlerts', !!twAlertsOn, 'Tell me when a channel I watch goes live', appNative() ? 'TurboViewer checks every 15 minutes, also while it is closed, for the channels you watch and, when you are signed in to Twitch here, the ones you follow.' : 'TurboViewer checks every 5 minutes while the browser is open.')
     + (twAlertsOn && !twAlertsAllowed ? '<p class="muted small">Notifications are switched off for TurboViewer in Android\'s settings, so no alert can show.</p>' : '');
-  return `<div class="card"><h2>Live <button class="btn btn-ghost small" data-twlive-reload>Refresh</button></h2>${alerts}${body}<p class="muted small">Asked from Twitch without signing in: TurboViewer sends the names of the Twitch channels in your history, nothing else.</p></div>`;
+  return `<div class="card"><h2>Live <button class="btn btn-ghost small" data-twlive-reload>Refresh</button></h2>${alerts}${body}<p class="muted small">${appNative()?.twitchFollows ? 'TurboViewer sends Twitch the names of the Twitch channels in your history. When you are signed in to Twitch here, it also asks Twitch for the channels you follow, as you; your sign-in stays in the app.' : 'Asked from Twitch without signing in: TurboViewer sends the names of the Twitch channels in your history, nothing else.'}</p></div>`;
 }
 function twitchHome(): string {
   const c = state.twChat;
