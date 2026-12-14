@@ -8,7 +8,7 @@ export const TWITCH_CLIENT_ID = 'kimne78kx3ncx6brgo4mv6wki5h1ko';
 export interface LiveRow { login: string; name: string; title: string; game: string; viewers: number; live: boolean; pic: string; preview: string }
 
 const LOGIN = /^[a-z0-9_]{2,25}$/;
-const FIELDS = 'login displayName profileImageURL(width: 70) stream { title viewersCount previewImageURL(width: 320, height: 180) game { name } }';
+const FIELDS = 'login displayName profileImageURL(width: 70) stream { id title viewersCount previewImageURL(width: 320, height: 180) game { name } }';
 
 /** The request body for these channels (logins checked, 100 at most) and, when `top`, the streams Twitch shows everyone. */
 export function liveQuery(logins: string[], top = 0): string {
@@ -45,4 +45,23 @@ export function watchedLogins(watches: { platform?: string; videoId?: string | n
     if (LOGIN.test(l)) count.set(l, (count.get(l) ?? 0) + 1 + (w.ms ?? 0) / 3.6e6);
   }
   return [...count.entries()].sort((a, b) => b[1] - a[1]).map(([l]) => l);
+}
+
+/** Go-live alerts (2026-12-15): the streams live now among `users` in an answer to liveQuery, each with its stream id. */
+export interface LiveNow { login: string; name: string; id: string; title: string; game: string }
+export function liveNow(j: unknown): LiveNow[] {
+  const users = (j as { data?: { users?: unknown[] } } | null)?.data?.users;
+  if (!Array.isArray(users)) return [];
+  const out: LiveNow[] = [];
+  for (const u of users as ({ login?: unknown; displayName?: unknown; stream?: { id?: unknown; title?: unknown; game?: { name?: unknown } | null } | null } | null)[]) {
+    const login = str(u?.login, 25).toLowerCase(), id = str(u?.stream?.id, 30);
+    if (!LOGIN.test(login) || !/^\d+$/.test(id)) continue;
+    out.push({ login, name: str(u?.displayName, 40) || login, id, title: str(u?.stream?.title, 140), game: str(u?.stream?.game?.name, 60) });
+  }
+  return out;
+}
+/** Which of `now` were not live at the last check (`before` holds login:streamId keys), and the keys to keep for the next check. */
+export function freshLive(now: LiveNow[], before: string[]): { fresh: LiveNow[]; keys: string[] } {
+  const had = new Set(before), keys = now.map((l) => `${l.login}:${l.id}`);
+  return { fresh: now.filter((l) => !had.has(`${l.login}:${l.id}`)), keys };
 }

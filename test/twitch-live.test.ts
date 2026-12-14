@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { liveQuery, parseLive, watchedLogins } from '../src/core/twitch-live.ts';
+import { freshLive, liveNow, liveQuery, parseLive, watchedLogins } from '../src/core/twitch-live.ts';
 
 describe('twitch live', () => {
   it('asks only for real logins', () => {
@@ -27,5 +27,25 @@ describe('twitch live', () => {
       { platform: 'twitch', videoId: 'tw:v12345', channelId: 'tw:alice_1', ms: 7.2e6 },
       { videoId: 'abcdefghijk', channelId: 'UCx' },
     ])).toEqual(['alice_1', 'bob']);
+  });
+});
+
+describe('go-live alerts', () => {
+  const j = { data: { users: [
+    { login: 'alice', displayName: 'Alice', stream: { id: '123', title: 'hello', game: { name: 'Chess' } } },
+    { login: 'bob', displayName: 'Bob', stream: null },
+    { login: 'Bad Name', stream: { id: '9' } },
+    { login: 'carol', stream: { id: 'not-a-number' } },
+  ] } };
+  it('reads live streams with their ids only', () => {
+    expect(liveNow(j)).toEqual([{ login: 'alice', name: 'Alice', id: '123', title: 'hello', game: 'Chess' }]);
+    expect(liveNow(null)).toEqual([]);
+  });
+  it('announces a stream once, and a new stream of the same channel again', () => {
+    const now = liveNow(j);
+    expect(freshLive(now, []).fresh.map((l) => l.login)).toEqual(['alice']);
+    expect(freshLive(now, ['alice:123']).fresh).toEqual([]);
+    expect(freshLive(now, ['alice:100']).fresh.map((l) => l.id)).toEqual(['123']);
+    expect(freshLive(now, []).keys).toEqual(['alice:123']);
   });
 });

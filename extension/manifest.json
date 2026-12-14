@@ -94,6 +94,7 @@
   "permissions": [
     "declarativeNetRequest",
     "alarms",
+    "notifications",
     "unlimitedStorage",
     "nativeMessaging",
     "contextMenus"

@@ -3,6 +3,7 @@ import { makeBackup } from '../core/backup.ts';
 import { autoCheckOn, checkInstalled, checkNow, lastState, setBadge, writeSafetyCopy } from './updater.ts';
 import type { Watch } from '../core/model.ts';
 import { QUALITIES, normalizeLook } from '../core/look.ts';
+import { TWITCH_CLIENT_ID, TWITCH_GQL, freshLive, liveNow, liveQuery } from '../core/twitch-live.ts';
 
 /** Writes the watches the content script sends, and opens the stats page from the toolbar button. Nothing leaves the browser. */
 type Ctx = { tabId?: number; windowId?: number };
@@ -21,6 +22,28 @@ async function mirrorNow(): Promise<void> {
   await writeSafetyCopy(JSON.stringify(makeBackup(watches, Date.now(), await getMeta('imports', []))));
 }
 api.alarms?.create('mirror-hourly', { periodInMinutes: 60, delayInMinutes: 10 });
+
+// (2026-12-15) Twitch go-live alerts, switched on from the Twitch screen (meta twAlerts {on, logins}): every 5 minutes Twitch's public GraphQL is asked
+// which of those channels are live, and a stream that was not live at the last check gets one notification. Nothing but the channel names is sent.
+type Notes = { create: (id: string, o: Record<string, unknown>) => void; onClicked: { addListener: (f: (id: string) => void) => void }; clear: (id: string) => void };
+const notes = (globalThis as unknown as { chrome?: { notifications?: Notes } }).chrome?.notifications;
+async function twitchAlertsNow(): Promise<void> {
+  const cfg = await getMeta<{ on?: boolean; logins?: string[] }>('twAlerts', {});
+  if (!cfg.on || !Array.isArray(cfg.logins) || !cfg.logins.length || !notes) return;
+  const r = await fetch(TWITCH_GQL, { method: 'POST', headers: { 'Client-ID': TWITCH_CLIENT_ID, 'Content-Type': 'text/plain;charset=UTF-8' }, body: liveQuery(cfg.logins, 0), credentials: 'omit' });
+  if (!r.ok) return;
+  const now = liveNow(await r.json());
+  const before = await getMeta<string[] | null>('twAlertLive', null);
+  const { fresh, keys } = freshLive(now, before ?? []);
+  await setMeta('twAlertLive', keys);
+  if (before === null) return; // the first check after turning alerts on only learns who is live already
+  for (const l of fresh) notes.create(`tw-live:${l.login}`, { type: 'basic', iconUrl: api.runtime.getURL('icons/icon-128.png'), title: `${l.name} is live`, message: [l.title, l.game].filter(Boolean).join(' · ') || 'Live now', priority: 0 });
+}
+notes?.onClicked.addListener((id) => {
+  const m = /^tw-live:([a-z0-9_]{2,25})$/.exec(id);
+  if (m) { api.tabs.create({ url: `https://www.twitch.tv/${m[1]}` }); notes.clear(id); }
+});
+api.alarms?.create('tw-live', { periodInMinutes: 5, delayInMinutes: 1 });
 
 // (2026-12-15, owner's list: block what is never seen, desktop too) While TurboViewer's own screens cover a youtube.com tab, the pictures, fonts and logging
 // that YouTube's covered page asks for are dropped for that tab alone (session rules with tabIds). Our own pages ask from the extension's origin, so
@@ -136,6 +159,6 @@ if (menus) {
 // Updates: a check every 12 hours (when switched on in Data > Updates) puts an arrow on the toolbar button when a newer release exists.
 api.alarms?.create('update-check', { periodInMinutes: 720, delayInMinutes: 5 });
 // Installing is always your choice: the Update now button in "This extension" (no automatic installs).
-api.alarms?.onAlarm.addListener(async (a) => { if (a.name === 'update-check' && (await autoCheckOn())) await checkNow(); if (a.name === 'mirror' || a.name === 'mirror-hourly') await mirrorNow().catch(() => undefined); });
+api.alarms?.onAlarm.addListener(async (a) => { if (a.name === 'update-check' && (await autoCheckOn())) await checkNow(); if (a.name === 'mirror' || a.name === 'mirror-hourly') await mirrorNow().catch(() => undefined); if (a.name === 'tw-live') await twitchAlertsNow().catch(() => undefined); });
 void checkInstalled();
 lastState().then(setBadge);

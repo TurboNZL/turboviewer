@@ -891,7 +891,7 @@ function youtubeLook(): string {
     <p class="muted">Captions show when CC is on in the player. <button class="btn" id="lk-reset-cap">Reset</button></p></div>`;
 }
 
-interface AppNative { feed?: (page: string) => string; feedMore?: () => void; feedReload?: () => void; setRecipe?: (json: string) => boolean; recipeVersion?: () => number; openYoutube?: (path: string) => void; adsBlocked?: () => boolean; setAdsBlocked?: (on: boolean) => void; pipAuto?: () => boolean; setPipAuto?: (on: boolean) => void; setFlag?: (key: string, on: boolean) => void; showKeyboard?: () => void; event?: (json: string) => void; checkShorts?: (idsJson: string) => string; fetchPictures?: (idsJson: string) => string; dockPad?: () => number; loadList?: (id: string) => boolean; signIn?: (which: string) => void; loadSearch?: (q: string) => boolean; twitchGql?: (body: string) => string; openTwitch?: (path: string) => void; signedIn?: () => string }
+interface AppNative { twitchAlerts?: (json: string) => void; twitchAlertsState?: () => string; feed?: (page: string) => string; feedMore?: () => void; feedReload?: () => void; setRecipe?: (json: string) => boolean; recipeVersion?: () => number; openYoutube?: (path: string) => void; adsBlocked?: () => boolean; setAdsBlocked?: (on: boolean) => void; pipAuto?: () => boolean; setPipAuto?: (on: boolean) => void; setFlag?: (key: string, on: boolean) => void; showKeyboard?: () => void; event?: (json: string) => void; checkShorts?: (idsJson: string) => string; fetchPictures?: (idsJson: string) => string; dockPad?: () => number; loadList?: (id: string) => boolean; signIn?: (which: string) => void; loadSearch?: (q: string) => boolean; twitchGql?: (body: string) => string; openTwitch?: (path: string) => void; signedIn?: () => string }
 const appNative = () => (globalThis as unknown as { TVNative?: AppNative }).TVNative;
 
 /** Settings that only exist in the Android app (the extension leaves them to the browser). */
@@ -937,11 +937,33 @@ async function twGql(body: string): Promise<unknown> {
   if (!r.ok) throw new Error(`refused ${r.status}`);
   return r.json();
 }
+/** Go-live alerts (2026-12-15): the phone runs a job every 15 minutes (TwitchAlerts.java), the extension an alarm every 5 (background.ts). Both
+ *  get only the logins of the Twitch channels in the history (60 most watched). */
+let twAlertsOn: boolean | null = null, twAlertsAllowed = true;
+function readTwAlerts(): void {
+  if (twAlertsOn !== null) return;
+  const nat = appNative();
+  if (nat?.twitchAlertsState) { try { const o = JSON.parse(nat.twitchAlertsState()) as { on?: boolean; allowed?: boolean }; twAlertsOn = !!o.on; twAlertsAllowed = o.allowed !== false; } catch { twAlertsOn = false; } return; }
+  twAlertsOn = false;
+  void getMeta<{ on?: boolean }>('twAlerts', {}).then((c) => { twAlertsOn = !!c.on; if (state.tab === 'tw') render(); });
+}
+async function setTwAlerts(on: boolean): Promise<void> {
+  twAlertsOn = on;
+  const logins = watchedLogins(state.all).slice(0, 60), nat = appNative();
+  if (nat?.twitchAlerts) { nat.twitchAlerts(JSON.stringify({ on, logins })); setTimeout(() => { twAlertsOn = null; readTwAlerts(); if (state.tab === 'tw') render(); }, 4000); }
+  else { await setMeta('twAlerts', { on, logins }); if (on) await setMeta('twAlertLive', null); }
+  render();
+}
+/** Alerts that are on follow the history: channels watched since they were switched on join the list. */
+function keepAlertLogins(): void {
+  const logins = watchedLogins(state.all).slice(0, 60), nat = appNative();
+  if (nat?.twitchAlerts) nat.twitchAlerts(JSON.stringify({ on: true, logins })); else void setMeta('twAlerts', { on: true, logins });
+}
 function loadTwLive(force = false): void {
   if (twLive.state === 'loading' || (!force && twLive.at && Date.now() - twLive.at < 2 * 60_000)) return;
   twLive = { ...twLive, state: 'loading', at: Date.now() };
   setTimeout(() => {
-    twGql(liveQuery(watchedLogins(state.all).slice(0, 60), 12)).then((j) => { const r = parseLive(j); twLive = { state: 'ok', mine: r.mine, top: r.top, at: Date.now(), why: '' }; },
+    twGql(liveQuery(watchedLogins(state.all).slice(0, 60), 12)).then((j) => { const r = parseLive(j); twLive = { state: 'ok', mine: r.mine, top: r.top, at: Date.now(), why: '' }; if (twAlertsOn) keepAlertLogins(); },
       (e) => { twLive = { ...twLive, state: 'failed', why: String((e as Error)?.message ?? e).slice(0, 60) }; })
       .finally(() => { if (state.tab === 'tw') render(); });
   }, 0);
@@ -961,7 +983,10 @@ function twitchLiveCard(): string {
   const body = l.state === 'loading' && !l.mine.length && !l.top.length ? '<p class="muted">Loading…</p>'
     : l.state === 'failed' ? `<p class="muted">Twitch did not answer (${esc(l.why)}).</p>`
     : `${mine.length ? `<h3>Channels you watch</h3><ul class="list">${mine.map(liveRowHtml).join('')}</ul>` : '<p class="muted">Channels you watch on Twitch show here, live ones first.</p>'}${l.top.length ? `<h3>Live now on Twitch</h3><ul class="list">${l.top.map(liveRowHtml).join('')}</ul>` : ''}`;
-  return `<div class="card"><h2>Live <button class="btn btn-ghost small" data-twlive-reload>Refresh</button></h2>${body}<p class="muted small">Asked from Twitch without signing in: TurboViewer sends the names of the Twitch channels in your history, nothing else.</p></div>`;
+  readTwAlerts();
+  const alerts = sw('twAlerts', !!twAlertsOn, 'Tell me when a channel I watch goes live', appNative() ? 'TurboViewer checks every 15 minutes, also while it is closed.' : 'TurboViewer checks every 5 minutes while the browser is open.')
+    + (twAlertsOn && !twAlertsAllowed ? '<p class="muted small">Notifications are switched off for TurboViewer in Android\'s settings, so no alert can show.</p>' : '');
+  return `<div class="card"><h2>Live <button class="btn btn-ghost small" data-twlive-reload>Refresh</button></h2>${alerts}${body}<p class="muted small">Asked from Twitch without signing in: TurboViewer sends the names of the Twitch channels in your history, nothing else.</p></div>`;
 }
 function twitchHome(): string {
   const c = state.twChat;
@@ -1542,6 +1567,7 @@ async function toggled(id: string, on: boolean): Promise<void> {
   else if (id === 'thumbs') { state.thumbs = on; await setMeta('thumbs', on); }
   else if (id === 'entry-youtube' || id === 'entry-twitch') (globalThis as unknown as { TVNative?: { setEntry?: (n: string, on: boolean) => void } }).TVNative?.setEntry?.(id.slice(6), on);
   else if (id === 'safetyOn') { state.safetyOn = on; await setMeta('safetyCopy', on); }
+  else if (id === 'twAlerts') await setTwAlerts(on);
   else if (id.startsWith('flag-')) { const k = id.slice(5); if (k in state.appFlags) { state.appFlags[k] = on; await setMeta(k, on); appNative()?.setFlag?.(k, on); } }
   else if (id === 'pipOn') appNative()?.setPipAuto?.(on);
   else if (id === 'adsOn') appNative()?.setAdsBlocked?.(on);

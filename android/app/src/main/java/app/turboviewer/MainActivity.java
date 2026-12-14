@@ -284,6 +284,8 @@ public class MainActivity extends Activity {
         if (!deep && ownHome()) { statsStartTab = "home"; showHome(false); }
         String entry = entryOf(getIntent()); // (round 23) TurboViewer's own entry opens Settings, the Twitch entry its screen
         if (!deep && (entry.equals("settings") || entry.equals("twitch"))) { statsStartTab = entry.equals("settings") ? "app" : null; openEntry(entry); }
+        String alertTw = twitchAlertPath(getIntent()); // a go-live notification opens that channel in the Twitch view
+        if (!deep && alertTw != null) showTwitch(alertTw);
         // The stats page is only needed when it is opened (or a little after the first page is up), so it does not compete with YouTube at start.
         yt.postDelayed(this::loadStatsOnce, 6000);
         // the Shorts tab loads with the app (owner: no wait when Shorts is tapped a moment after start)
@@ -431,6 +433,8 @@ public class MainActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         if (intent != null && handlePairing(intent.getData())) return;
+        String alertTw = twitchAlertPath(intent);
+        if (alertTw != null) { showTwitch(alertTw); return; }
         String entry = entryOf(intent);
         if (intent != null && intent.getData() == null && !entry.isEmpty()) { openEntry(entry); return; }
         Uri u = intent == null ? null : intent.getData();
@@ -1713,6 +1717,43 @@ public class MainActivity extends Activity {
             }
         }
 
+        /** (2026-12-15) Go-live alerts: {"on":bool,"logins":[...]} from the Twitch screen. On asks Android for the notification permission (13+) the first time. */
+        @JavascriptInterface
+        public void twitchAlerts(String json) {
+            if (json == null || json.length() > 6000) return;
+            try {
+                JSONObject o = new JSONObject(json);
+                boolean on = o.optBoolean("on", false);
+                JSONArray a = o.optJSONArray("logins");
+                StringBuilder csv = new StringBuilder();
+                for (int i = 0; a != null && i < a.length(); i++) csv.append(i == 0 ? "" : ",").append(a.optString(i));
+                String clean = String.join(",", TwitchAlerts.cleanLogins(csv.toString()));
+                android.content.SharedPreferences sp = Prefs.sp(MainActivity.this);
+                boolean was = sp.getBoolean("twAlerts", false);
+                android.content.SharedPreferences.Editor ed = sp.edit().putBoolean("twAlerts", on).putString("twAlertLogins", clean);
+                if (on && !was) ed.remove("twAlertLive"); // the first check after turning it on only learns who is live already
+                ed.apply();
+                runOnUiThread(() -> {
+                    TwitchAlerts.schedule(MainActivity.this, on);
+                    if (on) {
+                        TwitchAlerts.ensureChannel(MainActivity.this);
+                        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 41);
+                    }
+                });
+            } catch (Exception e) {
+                // not the shape asked for
+            }
+        }
+
+        /** {"on":bool,"allowed":bool}: whether alerts are on and whether Android lets the app post notifications. */
+        @JavascriptInterface
+        public String twitchAlertsState() {
+            boolean allowed = Build.VERSION.SDK_INT < 33 || checkSelfPermission("android.permission.POST_NOTIFICATIONS") == android.content.pm.PackageManager.PERMISSION_GRANTED;
+            android.app.NotificationManager nm = (android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            if (nm != null && !nm.areNotificationsEnabled()) allowed = false;
+            return "{\"on\":" + Prefs.sp(MainActivity.this).getBoolean("twAlerts", false) + ",\"allowed\":" + allowed + "}";
+        }
+
         /** Opens a Twitch path (a channel from the Live list) in the app's Twitch view. */
         @JavascriptInterface
         public void openTwitch(String path) {
@@ -2020,6 +2061,12 @@ public class MainActivity extends Activity {
     }
 
     /** (round 23) Which home-screen entry started the app: the YouTube and Twitch aliases, or TurboViewer's own (Settings). */
+    /** The channel a go-live notification (TwitchAlerts) points at, or null. */
+    private static String twitchAlertPath(Intent i) {
+        String p = i == null ? null : i.getStringExtra(TwitchAlerts.EXTRA);
+        return p != null && p.matches("/[a-z0-9_]{2,25}") ? p : null;
+    }
+
     private String entryOf(Intent i) {
         if (i == null || i.getComponent() == null || !Intent.ACTION_MAIN.equals(i.getAction())) return "";
         String c = i.getComponent().getClassName();
