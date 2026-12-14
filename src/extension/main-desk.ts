@@ -30,14 +30,33 @@ if (!w.__tvMainDesk && location.hostname === 'www.youtube.com') {
 
   // Home too (round 22, owner: "I got no recommendations even though I'm logged in"): the page under TurboViewer's Home is youtube.com/ itself, signed in,
   // so its own suggestions are taken from it instead of a second request from the extension (which some browsers send without the sign-in)
-  startFeeds(window, (page, json) => { if (page === 'watch') fire('tv-feed', json); else if (page === 'home') fire('tv-home', json); return true; });
-  document.addEventListener('tv-home-more', () => { try { (w as { __tvFeedMore?: () => boolean }).__tvFeedMore?.(); } catch { /* ignore */ } });
+  let homeJson = '', homeToken = '', moreBusy = false;
+  startFeeds(window, (page, json) => { if (page === 'watch') fire('tv-feed', json); else if (page === 'home') { homeJson = json; fire('tv-home', json); } return true; });
+  // (2026-12-15) Load more while a video plays (the corner player): YouTube's Home is not the page underneath then, so the next part is asked for with
+  // the last continuation token Home gave, through YouTube's own browse call, and added to the cards the frame already has
+  document.addEventListener('tv-home-more', () => {
+    try {
+      if (location.pathname === '/' || !homeToken || !homeJson) { (w as { __tvFeedMore?: () => boolean }).__tvFeedMore?.(); return; }
+      if (moreBusy) return; moreBusy = true;
+      void signedJson('/youtubei/v1/browse', { continuation: homeToken }, true).then((r) => {
+        moreBusy = false;
+        const p = r.json ? parseFeed(r.json) : null;
+        homeToken = r.json ? lastToken(r.json) : '';
+        if (!p || !p.cards.length) return;
+        const o = JSON.parse(homeJson) as { cards?: { id?: string }[]; more?: boolean };
+        const have = new Set((o.cards ?? []).map((c) => c.id));
+        o.cards = [...(o.cards ?? []), ...p.cards.filter((c) => !have.has(c.id))]; o.more = !!homeToken;
+        homeJson = JSON.stringify(o); fire('tv-home', homeJson);
+      });
+    } catch { moreBusy = false; }
+  });
   // Only the watch page's lists are wanted here: every other response YouTube parses (Home, the guide, settings in storage) is let through untouched,
   // so this world does no extra work on them (round 20: the desktop page was slower to start with every parsed object walked).
   const feedSeen = (w as { __tvFeedSeen?: (o: unknown, s: string) => void }).__tvFeedSeen;
   if (feedSeen) (w as { __tvFeedSeen?: (o: unknown, s: string) => void }).__tvFeedSeen = (o, s) => {
     const x = o as { contents?: { twoColumnWatchNextResults?: unknown }; onResponseReceivedEndpoints?: unknown } | null;
     const id = (x as { endpoint?: { browseEndpoint?: { browseId?: unknown } } } | null)?.endpoint?.browseEndpoint?.browseId;
+    if (location.pathname === '/' || id === 'FEwhat_to_watch') { const t = lastToken(o); if (t) homeToken = t; }
     if (/^\/(watch|$)/.test(location.pathname) || x?.contents?.twoColumnWatchNextResults || id === 'FEwhat_to_watch') feedSeen(o, s);
   };
 
@@ -84,6 +103,20 @@ if (!w.__tvMainDesk && location.hostname === 'www.youtube.com') {
   const P = HTMLMediaElement.prototype, play = P.play, pause = P.pause;
   P.play = function (this: HTMLMediaElement) { mark('data-tv-lastplay'); return play.call(this); };
   P.pause = function (this: HTMLMediaElement) { mark('data-tv-lastpause'); return pause.call(this); };
+}
+
+/** The last "load more" token in a feed response (continuationItemRenderer > continuationEndpoint > continuationCommand > token), or ''. */
+function lastToken(j: unknown): string {
+  let out = '', budget = 20000;
+  const walk = (v: unknown): void => {
+    if (!v || typeof v !== 'object' || --budget < 0) return;
+    if (Array.isArray(v)) { for (const x of v) walk(x); return; }
+    const t = (v as { continuationItemRenderer?: { continuationEndpoint?: { continuationCommand?: { token?: unknown } } } }).continuationItemRenderer?.continuationEndpoint?.continuationCommand?.token;
+    if (typeof t === 'string' && /^[\w%=-]{10,2000}$/.test(t)) out = t;
+    for (const x of Object.values(v)) walk(x);
+  };
+  walk(j);
+  return out;
 }
 
 /** A playlist page's own title (its header), or ''. */
