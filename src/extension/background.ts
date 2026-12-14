@@ -22,7 +22,29 @@ async function mirrorNow(): Promise<void> {
 }
 api.alarms?.create('mirror-hourly', { periodInMinutes: 60, delayInMinutes: 10 });
 
+// (2026-12-15, owner's list: block what is never seen, desktop too) While TurboViewer's own screens cover a youtube.com tab, the pictures, fonts and logging
+// that YouTube's covered page asks for are dropped for that tab alone (session rules with tabIds). Our own pages ask from the extension's origin, so
+// they are never matched; YouTube's player and video streams are never matched either. The rules go when YouTube's page shows again or the tab closes.
+type Dnr = { updateSessionRules: (o: { removeRuleIds?: number[]; addRules?: unknown[] }) => Promise<void> };
+const dnr = (globalThis as unknown as { chrome?: { declarativeNetRequest?: Dnr } }).chrome?.declarativeNetRequest;
+const coverIds = (tab: number) => [1_000_000 + tab * 2, 1_000_001 + tab * 2];
+async function coverTab(tab: number, on: boolean): Promise<void> {
+  if (!dnr || !Number.isInteger(tab) || tab < 0 || tab > 500_000_000) return;
+  const [a, b] = coverIds(tab);
+  const addRules = on ? [
+    { id: a, priority: 2, action: { type: 'block' }, condition: { tabIds: [tab], initiatorDomains: ['youtube.com'], requestDomains: ['i.ytimg.com', 'i1.ytimg.com', 'i9.ytimg.com', 'yt3.ggpht.com', 'yt3.googleusercontent.com', 'fonts.gstatic.com', 'fonts.googleapis.com'], resourceTypes: ['image', 'font', 'stylesheet'] } },
+    { id: b, priority: 2, action: { type: 'block' }, condition: { tabIds: [tab], initiatorDomains: ['youtube.com'], regexFilter: '^https://www\\.youtube\\.com/(youtubei/v1/log_event|csi_204|generate_204)', resourceTypes: ['xmlhttprequest', 'ping', 'image', 'other'] } },
+  ] : [];
+  try { await dnr.updateSessionRules({ removeRuleIds: [a, b], addRules }); } catch { /* an older browser: nothing blocked */ }
+}
+(api as unknown as { tabs: { onRemoved?: { addListener: (f: (id: number) => void) => void } } }).tabs.onRemoved?.addListener((id) => void coverTab(id, false));
+
 api.runtime.onMessage.addListener((m, _sender, send) => {
+  if ((m as { type?: string })?.type === 'cover') {
+    const sender = _sender as { url?: string; tab?: { id?: number } };
+    if (!sender?.url?.startsWith('https://www.youtube.com/') || typeof sender.tab?.id !== 'number') { send({ ok: false }); return false; }
+    void coverTab(sender.tab.id, !!(m as { on?: unknown }).on); send({ ok: true }); return false;
+  }
   const msg = m as { type?: string; watch?: Watch };
   if (msg?.type === 'watch' && msg.watch) {
     putWatches([msg.watch]).then(() => { soon(); changed(); send({ ok: true }); }, (e) => send({ ok: false, error: String(e) }));

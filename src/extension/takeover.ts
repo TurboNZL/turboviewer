@@ -77,6 +77,15 @@ function start(): void {
     }
   };
 
+  // (2026-12-15) tell the background while our screens cover the page, so it drops the pictures and logging nobody sees (session rules for this tab)
+  let coverSent: boolean | null = null;
+  const reportCover = (): void => {
+    const on = mode !== 'off' || root.classList.contains('tv-desk-watch') || root.classList.contains('tv-desk-shorts');
+    if (on === coverSent) return; coverSent = on;
+    try { Promise.resolve(api.runtime.sendMessage?.({ type: 'cover', on })).catch(() => { coverSent = null; }); } catch { coverSent = null; }
+  };
+  new MutationObserver(reportCover).observe(root, { attributes: true, attributeFilter: ['class'] });
+
   let miniOn = false;
   const setMode = (m: typeof mode): void => {
     if (m === mode || (miniOn && m !== 'app')) return; // (round 23) the corner player keeps TurboViewer's page up until it is expanded or closed
