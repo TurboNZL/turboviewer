@@ -596,6 +596,40 @@ if (framed && !hosted) { // the iframe form only: hosted, the toolbar is on this
     if (path !== lastLift) { lastLift = path; toHost({ tvLift: path }); }
   }, 400);
 }
+// (2026-12-15, owner: "The toolbar 2.2.0 doesnt draw on top of everything on mobile") in the app this page is hidden or under the YouTube and
+// Twitch views on the video, Shorts and Twitch screens. The page tells the app where the toolbar plugin's boxes are; while they exist and another
+// screen shows, the app keeps this view above everything, see-through, and asks for only the toolbar to be drawn (`__tvLift`, html.tv-lifted).
+// Touches outside the boxes go to the views below, so only boxes that take touches are sent.
+if (!inExtension()) {
+  const native = (globalThis as unknown as { TVNative?: { lift?: (json: string) => void } }).TVNative;
+  const isTool = (el: Element) => /(^|\s)t?fb-/.test(typeof el.className === 'string' ? el.className : '');
+  let lastBoxes = '';
+  const style = document.createElement('style');
+  style.textContent = 'html.tv-lifted,html.tv-lifted body{background:transparent!important;background-image:none!important}'
+    + 'html.tv-lifted body::before,html.tv-lifted body::after{display:none!important}'
+    + 'html.tv-lifted body *{visibility:hidden!important}'
+    + 'html.tv-lifted [class*="fb-"],html.tv-lifted [class*="fb-"] *{visibility:visible!important}';
+  document.head.appendChild(style);
+  (window as unknown as { __tvLift?: (on: boolean) => void }).__tvLift = (on) => document.documentElement.classList.toggle('tv-lifted', !!on);
+  if (native?.lift) setInterval(() => {
+    const fixed = new Set<HTMLElement>();
+    for (const el of document.querySelectorAll<HTMLElement>('[class*="fb-"]')) {
+      if (!isTool(el)) continue;
+      const cs = getComputedStyle(el);
+      if (cs.position === 'fixed' && cs.pointerEvents !== 'none' && cs.display !== 'none') fixed.add(el);
+    }
+    const boxes: number[][] = [];
+    for (const el of fixed) {
+      let up = el.parentElement, inner = false;
+      while (up && !inner) { inner = fixed.has(up); up = up.parentElement; }
+      if (inner) continue; // inside a toolbar box already counted
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) boxes.push([Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]);
+    }
+    const json = JSON.stringify(boxes.slice(0, 40));
+    if (json !== lastBoxes) { lastBoxes = json; native.lift!(json); }
+  }, 400);
+}
 onHost((data) => {
   const d = data as { tvActDone?: { n?: number; ok?: boolean; why?: string }; tvQueued?: number } | null;
   const was = d?.tvActDone ? actWaiting.get(Number(d.tvActDone.n)) : undefined;

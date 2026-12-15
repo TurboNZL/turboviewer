@@ -249,7 +249,19 @@ public class MainActivity extends Activity {
         ytShorts = new WebView(this);
         ytFeed = new WebView(this);
         yt = ytMain;
-        stats = new WebView(this);
+        stats = new WebView(this) {
+            /** While lifted (only the feedback toolbar is drawn, over the video or Shorts), a touch outside the toolbar's boxes goes to the views below. */
+            private boolean passing = false;
+            @Override
+            public boolean dispatchTouchEvent(android.view.MotionEvent e) {
+                if (!lifted) { passing = false; return super.dispatchTouchEvent(e); }
+                int a = e.getActionMasked();
+                if (a == android.view.MotionEvent.ACTION_DOWN) passing = !inLift(e.getX(), e.getY());
+                boolean pass = passing;
+                if (a == android.view.MotionEvent.ACTION_UP || a == android.view.MotionEvent.ACTION_CANCEL) passing = false;
+                return pass ? false : super.dispatchTouchEvent(e);
+            }
+        };
         content = new FrameLayout(this);
         // drawn under everything (YouTube's pages only load their lists when laid out); never shown, never plays
         content.addView(ytFeed, new FrameLayout.LayoutParams(-1, -1));
@@ -1603,6 +1615,34 @@ public class MainActivity extends Activity {
         });
     }
 
+    /** True while the stats page is the screen the person is on (our Home, You, Stats, Settings). */
+    private boolean statsWanted = true; // the view starts drawn
+    /** (2026-12-15, owner: "The toolbar 2.2.0 doesnt draw on top of everything on mobile") the feedback toolbar plugin draws in the stats page,
+     * which is GONE or under the YouTube and Twitch views on the video, Shorts and Twitch screens. When the page reports toolbar boxes, the stats
+     * view stays drawn above every sibling with a see-through background and only the toolbar shown (html.tv-lifted); touches outside the boxes
+     * pass through. Boxes are in view pixels: [left, top, right, bottom] four at a time. */
+    private float[] liftBoxes = new float[0];
+    private boolean lifted = false;
+
+    private boolean inLift(float x, float y) {
+        float[] b = liftBoxes;
+        for (int i = 0; i + 3 < b.length; i += 4) if (x >= b[i] && y >= b[i + 1] && x <= b[i + 2] && y <= b[i + 3]) return true;
+        return false;
+    }
+
+    private void applyLift() {
+        boolean lift = !statsWanted && liftBoxes.length > 0;
+        if (lift != lifted) {
+            lifted = lift;
+            stats.setBackgroundColor(lift ? android.graphics.Color.TRANSPARENT : pageBg);
+            stats.evaluateJavascript("window.__tvLift&&window.__tvLift(" + lift + ")", null);
+            addEvent("{\"e\":\"toolbar-lift\",\"on\":" + lift + "}");
+        }
+        stats.setOutlineProvider(null); // no shadow from the raised view
+        stats.setTranslationZ(lift ? 60f : 0f);
+        stats.setVisibility(statsWanted || lift ? View.VISIBLE : View.GONE);
+    }
+
     /** What the stats page may call. It is only ever given our own files (the page cannot navigate anywhere else with this object). */
     private final class StatsBridge {
         /** (round 23) Which home-screen entries are on: {"youtube":bool,"twitch":bool}. */
@@ -1620,6 +1660,26 @@ public class MainActivity extends Activity {
                     new android.content.ComponentName(MainActivity.this, MainActivity.class.getPackage().getName() + "." + alias),
                     on ? android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED : android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
                     android.content.pm.PackageManager.DONT_KILL_APP);
+        }
+
+        /** The feedback toolbar's boxes in CSS px, [[l,t,w,h],...] ([] when it shows nothing), for the lift above the video screens. */
+        @JavascriptInterface
+        public void lift(String json) {
+            float[] b;
+            try {
+                org.json.JSONArray a = new org.json.JSONArray(json);
+                int n = Math.min(a.length(), 40);
+                float d = getResources().getDisplayMetrics().density;
+                b = new float[n * 4];
+                for (int i = 0; i < n; i++) {
+                    org.json.JSONArray r = a.getJSONArray(i);
+                    float l = (float) r.getDouble(0) * d, t = (float) r.getDouble(1) * d;
+                    b[i * 4] = l - 4 * d; b[i * 4 + 1] = t - 4 * d;
+                    b[i * 4 + 2] = l + (float) r.getDouble(2) * d + 4 * d; b[i * 4 + 3] = t + (float) r.getDouble(3) * d + 4 * d;
+                }
+            } catch (Exception e) { b = new float[0]; }
+            final float[] boxes = b;
+            runOnUiThread(() -> { liftBoxes = boxes; applyLift(); });
         }
 
         /** CSS px of the page's bottom that the floating dock covers (Liquid Glass), 0 when the dock sits below the page. */
@@ -2124,11 +2184,11 @@ public class MainActivity extends Activity {
             customCallback = null;
             getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
             applyDockTheme();
-        } else if (yt == ytShorts && stats.getVisibility() != View.VISIBLE) {
+        } else if (yt == ytShorts && !statsWanted) {
             showHome(false); // Shorts is its own view: Back leaves it for Home (the long video, if any, waits in the corner player)
-        } else if (stats.getVisibility() == View.VISIBLE && appScreen.equals("home")) {
+        } else if (statsWanted && appScreen.equals("home")) {
             super.onBackPressed(); // our Home is the start, as YouTube's Home was
-        } else if (stats.getVisibility() == View.VISIBLE) {
+        } else if (statsWanted) {
             show(false);
         } else if (fromOwnHome && ownHome() && backGoesHome()) {
             yt.goBack();
@@ -2270,7 +2330,8 @@ public class MainActivity extends Activity {
             content.addView(twWeb, new FrameLayout.LayoutParams(-1, -1));
         }
         show(true);
-        stats.setVisibility(View.GONE);
+        statsWanted = false;
+        applyLift();
         appScreen = path.equals("/") ? "tw-home" : path.endsWith("following") ? "tw-following" : "tw-browse";
         twWeb.setVisibility(View.VISIBLE);
         twWeb.bringToFront();
@@ -2314,7 +2375,8 @@ public class MainActivity extends Activity {
         showingStats = showStats;
         if (!showStats) appScreen = "";
         if (showStats) loadStatsOnce();
-        stats.setVisibility(showStats ? View.VISIBLE : View.GONE);
+        statsWanted = showStats;
+        applyLift();
         yt.setVisibility(showStats && !mini ? View.GONE : View.VISIBLE);
         highlight(showStats ? null : Uri.parse(currentUrl).getPath());
         if (showStats) tellStats();
@@ -2642,7 +2704,7 @@ public class MainActivity extends Activity {
         }
         bar.setBackgroundColor(barBg);
         if (dockWeb != null) dockWeb.setBackgroundColor(dockOverlay ? android.graphics.Color.TRANSPARENT : pageBg);
-        stats.setBackgroundColor(pageBg);
+        stats.setBackgroundColor(lifted ? android.graphics.Color.TRANSPARENT : pageBg);
         content.setBackgroundColor(pageBg);
         highlight(showingStats ? null : lastHighlight);
     }
