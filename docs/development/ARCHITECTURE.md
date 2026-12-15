@@ -73,6 +73,13 @@ docs/                this file, guides/ (user guides), native-plan.md (the clien
 - **Own Home (preview, Settings switch `ownHome`, off by default).** The Home tab shows the stats page's Home screen while `yt` loads YouTube's Home hidden behind it. `feed-collect.ts` in `yt` turns the data into cards and calls `TVBridge.feed(page, json)`; `MainActivity` keeps the latest list per page and pokes `window.__tvFeed` on the stats page, which pulls it with `TVNative.feed('home')`. Load more scrolls the hidden page to YouTube's continuation (`feedMore`); a tap opens the video in the YouTube view, and Back returns to our Home.
 - **History** lives in `NativeStore` (SQLite). The page calls `window.__tvChanged()` / `__tvReload()` when it changes.
 
+## The phone app on the same model (2026-12-15)
+- The player and Shorts screens are inside YouTube's own document in `ytMain` / `ytShorts` (`src/extension/own-android.ts`, `own-android-prep.ts`, built to `web/own-android.js`, injected at document start after the recorder). They are shadow roots under `<html>` (`#tv-watch-host`, `#tv-shorts-host`) running the same `watch-ui.ts` / `shorts-ui.ts` as the desktop, themed by the engine (`ui-mirror.ts` copies its tokens and sheets in).
+- YouTube's real `<video>` is moved into the screen and put back when the screen leaves, in PiP, or when YouTube asks for it.
+- Screen to page: direct calls (`__tvWatchCmd`, `__tvShortsCmd`). Page to screen: `__tvLocalUi`. Screen to app: `TVBridge.uiReady/uiCmd/uiShare`.
+- The overlay WebViews (`watchWeb`, `shortsWeb`) are only the fallback now.
+- Home, You, Stats and Settings stay in the stats WebView: a WebView has no isolated world, so YouTube's scripts could reach anything in its document, and `TVNative` with the history must never be there.
+
 ## The extension on youtube.com (desktop rebuild, 2026-12-15)
 One page, not a stack of frames. youtube.com loads as normal (it is the sign-in and the data source), but `host.ts` hides its `<body>` entirely
 (fixed, `visibility:hidden`, no pointer events; YouTube's own regions such as the masthead, guide, browse pages, comments are `display:none`) and

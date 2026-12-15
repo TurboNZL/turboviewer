@@ -6,17 +6,19 @@
 import { uiRoot } from './ui-root.ts';
 /** (2026-12-15) On a computer the screens are shadow roots inside youtube.com's own document (app.ts); the iframe form below is kept only for pages opened that way. */
 const hosted = (): boolean => !!(window as unknown as { __tvUiHosts?: unknown }).__tvUiHosts;
-export const isDesk = (): boolean => hosted() || (/[?&]desk=1\b/.test(location.search) && window.parent !== window);
+/** (2026-12-15) the Android app's YouTube view hosts the screens the same way (own-android.ts), but it is a phone: no computer layout, keys or mouse */
+export const androidDoc = (): boolean => !!(window as unknown as { __tvAndroidDoc?: boolean }).__tvAndroidDoc;
+export const isDesk = (): boolean => (hosted() && !androidDoc()) || (/[?&]desk=1\b/.test(location.search) && window.parent !== window);
 
 export function installDeskBridge(name: 'TVWatch' | 'TVShorts'): void {
-  if (!isDesk()) return;
+  if (!isDesk() && !(hosted() && androidDoc())) return;
   const kind = name === 'TVWatch' ? 'watch' : 'shorts';
   if (hosted()) {
     // the same window as desktop-own.ts (content.js): the screen's commands are a plain call, and its calls arrive as plain calls on window.__tv…
     const ui = uiRoot(kind);
-    ui.root.classList.add('tw-desk');
+    if (!androidDoc()) ui.root.classList.add('tw-desk');
     const to = (o: Record<string, unknown>) => { try { (window as unknown as { __tvDeskUi?: (k: string, o: Record<string, unknown>) => void }).__tvDeskUi?.(kind, o); } catch (e) { console.warn('[TurboViewer]', e); } };
-    (window as unknown as Record<string, unknown>)[name] = { cmd: (j: string) => to({ t: 'cmd', j }), ready: () => { const r = ((window as unknown as { __tvUiReady?: Record<string, boolean> }).__tvUiReady ??= {}); r[kind] = true; to({ t: 'ready' }); }, appearance: () => '', share: (id: string) => copyLink(id, ui.body) };
+    (window as unknown as Record<string, unknown>)[name] = { cmd: (j: string) => to({ t: 'cmd', j }), ready: () => { const r = ((window as unknown as { __tvUiReady?: Record<string, boolean> }).__tvUiReady ??= {}); r[kind] = true; to({ t: 'ready' }); }, appearance: () => '', share: (id: string) => { if (androidDoc()) to({ t: 'share', id }); else copyLink(id, ui.body); } };
     return;
   }
   document.documentElement.classList.add('tw-desk');

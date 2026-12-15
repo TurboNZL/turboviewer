@@ -4,7 +4,8 @@
  * <video> (desktop-own.ts moves it into their `video` slot). Then it fills in the few extension calls a content script does not have (the updater
  * helper, reload, the badge, permissions), each passed to the background.
  */
-import { scopeCss, scopeDocCss } from './css-scope.ts';
+import { scopeCss } from './css-scope.ts';
+import { mirrorEngine } from './ui-mirror.ts';
 import type { UiHost } from './ui-root.ts';
 
 declare const __STATS_BODY__: string, __WATCH_BODY__: string, __SHORTS_BODY__: string, __WATCH_CSS__: string, __SHORTS_CSS__: string;
@@ -123,38 +124,7 @@ w.__tvUiHosts = hosts;
 // The engine (run by the stats page) puts its tokens and data-* attributes on <html> and its style sheets in <head>. Inside a shadow root `html` is
 // `.tv-root`, so the attributes and tokens are copied onto each `.tv-root` and the sheets are copied in, scoped. The document's copy is scoped to our
 // body too (the engine's own sheet is switched off), so YouTube's own pages look as YouTube made them when they show.
-const mirrorRoot = (): void => {
-  const tokens = Array.from({ length: html.style.length }, (_x, i) => html.style.item(i)).filter((p) => p.startsWith('--')).map((p) => `${p}:${html.style.getPropertyValue(p)}`).join(';');
-  for (const h of Object.values(hosts)) {
-    for (const a of [...h.root.attributes]) if (a.name.startsWith('data-') && !html.hasAttribute(a.name)) h.root.removeAttribute(a.name);
-    for (const a of [...html.attributes]) if (a.name.startsWith('data-') && !a.name.startsWith('data-tv-')) h.root.setAttribute(a.name, a.value);
-    if (h.root.dataset.tvTokens !== tokens) { h.root.dataset.tvTokens = tokens; h.root.style.cssText = tokens; }
-  }
-};
-new MutationObserver(mirrorRoot).observe(html, { attributes: true });
-mirrorRoot();
-
-const THEME_IDS = ['turbothemes-css', 'turbothemes-packs-css'];
-const copies = new Map<string, string>();
-const mirrorSheets = (): void => {
-  for (const id of THEME_IDS) {
-    const el = d.head?.querySelector<HTMLStyleElement>(`style#${id}`);
-    const raw = el?.textContent ?? '';
-    if (el && el.media !== 'not all') el.media = 'not all';
-    if (copies.get(id) === raw) continue;
-    copies.set(id, raw);
-    let doc = d.getElementById(`${id}-doc`) as HTMLStyleElement | null;
-    if (!doc) { doc = d.createElement('style'); doc.id = `${id}-doc`; (d.head ?? html).appendChild(doc); }
-    doc.textContent = raw ? scopeDocCss(raw) : '';
-    for (const h of Object.values(hosts)) {
-      let s = h.shadow.querySelector<HTMLStyleElement>(`style[data-tv-sheet="${id}"]`);
-      if (!s) { s = d.createElement('style'); s.dataset.tvSheet = id; h.shadow.insertBefore(s, h.shadow.firstChild!.nextSibling); }
-      s.textContent = raw ? scopeCss(raw) : '';
-    }
-  }
-};
-if (d.head) new MutationObserver(mirrorSheets).observe(d.head, { childList: true, subtree: true, characterData: true });
-mirrorSheets();
+mirrorEngine(Object.values(hosts), true);
 
 // ---- extension calls a content script does not have, passed to the background ----------------------------------------------------------------------
 try {

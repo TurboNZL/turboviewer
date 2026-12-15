@@ -28,6 +28,16 @@ rmSync('dist', { recursive: true, force: true });
   await build({ ...common, entryPoints: { 'watch-ui': 'src/extension/watch-ui.ts' }, outdir: out, format: 'iife' });
   cpSync('src/extension/watch-ui.html', `${out}/watch-ui.html`);
   writeFileSync(`${out}/watch-ui.css`, `${readFileSync('node_modules/turbothemes/dist/base.css', 'utf8')}\n${readFileSync('src/extension/watch-ui-page.css', 'utf8')}`);
+  // (2026-12-15, the phone on the desktop model) the player and Shorts screens inside YouTube's own document in the app's YouTube view, with YouTube's
+  // real <video> moved into them (own-android.ts); the overlay pages above stay as the fallback. Runs only in m.youtube.com's top frame, when the app says so.
+  {
+    const bodyOf = (f) => { const h = readFileSync(f, 'utf8'); const b = h.slice(h.indexOf('>', h.indexOf('<body')) + 1, h.lastIndexOf('</body>')); return b.replace(/<script\b[^>]*>\s*<\/script>/g, '').trim(); };
+    const base = readFileSync('node_modules/turbothemes/dist/base.css', 'utf8');
+    await build({ ...common, entryPoints: { 'own-android': 'src/extension/own-android.ts' }, outdir: out, format: 'iife',
+      banner: { js: "if (window.top === window && location.hostname === 'm.youtube.com' && window.__TV_OWN_DOC && !window.__tvOwnDocRan) { window.__tvOwnDocRan = true;" }, footer: { js: '}' },
+      define: { ...common.define, __WATCH_BODY__: JSON.stringify(bodyOf('src/extension/watch-ui.html')), __SHORTS_BODY__: JSON.stringify(bodyOf('src/extension/shorts-ui.html')),
+        __WATCH_CSS__: JSON.stringify(`${base}\n${readFileSync('src/extension/watch-ui-page.css', 'utf8')}`), __SHORTS_CSS__: JSON.stringify(`${base}\n${readFileSync('src/extension/shorts-ui-page.css', 'utf8')}`) } });
+  }
   cpSync('src/extension/stats.html', `${out}/stats.html`);
   cpSync('plugins/packaged', `${out}/plugins`, { recursive: true, filter: (p) => !p.endsWith('sources.json') }); // plugins that ship inside the app (src/plugins/host.ts)
   await build({ ...common, entryPoints: { plugins: 'src/extension/plugins-boot.ts' }, outdir: out, format: 'esm' }); // the plugin system and React, loaded by stats.js after it draws

@@ -61,6 +61,13 @@ final class Policy {
         return false;
     }
 
+    /** YouTube's pictures (thumbnails, channel pictures): our own screens inside YouTube's document need them. */
+    static boolean isPicture(String url) {
+        if (url == null) return false;
+        String u = url.toLowerCase(java.util.Locale.ROOT);
+        return u.startsWith("https://i.ytimg.com/") || u.startsWith("https://yt3.ggpht.com/") || u.startsWith("https://yt3.googleusercontent.com/");
+    }
+
     static String shape(String url) {
         if (url == null) return "";
         int q = url.indexOf('?');
