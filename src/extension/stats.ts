@@ -630,6 +630,8 @@ if (!inExtension()) {
     if (json !== lastBoxes) { lastBoxes = json; native.lift!(json); }
   }, 400);
 }
+// (2026-12-16, the phone rebuild) the player and Shorts screens live in this page in the app (app-android.ts): the app shows YouTube's video under them
+if (!inExtension()) { const s = document.createElement('script'); s.src = 'app-android.js'; document.head.appendChild(s); }
 onHost((data) => {
   const d = data as { tvActDone?: { n?: number; ok?: boolean; why?: string }; tvQueued?: number } | null;
   const was = d?.tvActDone ? actWaiting.get(Number(d.tvActDone.n)) : undefined;

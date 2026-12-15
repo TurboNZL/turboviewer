@@ -139,7 +139,7 @@ export function startShortsPage(w: W, report: (e: Ev) => void): void {
     const now = Date.now();
     if (key !== last || now - lastSent > 450) { last = key; lastSent = now; send(st); }
   };
-  const send = (st: unknown) => { try { { const a = JSON.stringify(st); (w as unknown as { __tvLocalUi?: Record<string, (j: string) => void> }).__tvLocalUi?.shorts?.(a); w.TVBridge?.shorts?.(a); } } catch { /* the bridge comes later */ } };
+  const send = (st: unknown) => { try { { const a = JSON.stringify(st); w.TVBridge?.shorts?.(a); } } catch { /* the bridge comes later */ } };
   w.setInterval(publish, 250);
   // On a computer (desktop-own.ts sets __tvDeskShorts): a Short that stops by itself while it starts, or as TurboViewer's screen appears over it, is started
   // again, at most twice per Short, and what paused it goes in the report (owner, round 19: "when it does load the shorts stop playing").
@@ -224,7 +224,7 @@ export function startShortsPage(w: W, report: (e: Ev) => void): void {
     if (!r.ok) throw new Error('http ' + r.status);
     return JSON.parse(await r.text());
   };
-  const sendComments = (o: unknown) => { try { { const a = JSON.stringify(o); (w as unknown as { __tvLocalUi?: Record<string, (j: string) => void> }).__tvLocalUi?.shortsComments?.(a); w.TVBridge?.shortsComments?.(a); } } catch { /* ignore */ } };
+  const sendComments = (o: unknown) => { try { { const a = JSON.stringify(o); w.TVBridge?.shortsComments?.(a); } } catch { /* ignore */ } };
   const comments = async (id: string, token: string) => {
     const started = Date.now();
     try {

@@ -71,7 +71,7 @@ function commentsFor(w: W, doc: Document) {
     if (!r.ok) throw new Error('http ' + r.status);
     return JSON.parse(await r.text());
   };
-  const send = (o: unknown) => { try { { const a = JSON.stringify(o); (w as unknown as { __tvLocalUi?: Record<string, (j: string) => void> }).__tvLocalUi?.watchComments?.(a); w.TVBridge?.watchComments?.(a); } } catch { /* ignore */ } };
+  const send = (o: unknown) => { try { { const a = JSON.stringify(o); w.TVBridge?.watchComments?.(a); } } catch { /* ignore */ } };
   const ev = (o: Record<string, string | number | boolean>) => { try { w.TVBridge?.event?.(JSON.stringify(o)); } catch { /* ignore */ } };
   return async (token: string, rk = '') => {
     const id = idOf(doc), started = Date.now();
@@ -138,7 +138,7 @@ function pass(doc: Document): void {
   const want = !!curLook?.ownPlayer && onWatch(doc);
   // in full screen YouTube's own controls are the only ones on screen (our screen is a separate view under it), so they come back there
   root.classList.toggle('tv-own-player', want && !doc.fullscreenElement);
-  if (!want) { if (wasOn) { wasOn = false; last = ''; try { { const a = '{"on":false}'; (w as unknown as { __tvLocalUi?: Record<string, (j: string) => void> }).__tvLocalUi?.watch?.(a); w.TVBridge?.watch?.(a); } } catch { /* the app is gone */ } } return; }
+  if (!want) { if (wasOn) { wasOn = false; last = ''; try { { const a = '{"on":false}'; w.TVBridge?.watch?.(a); } } catch { /* the app is gone */ } } return; }
   // YouTube starts a video muted in the app's WebView ("tap to unmute") and sets the mute again from its own state: ask its player (unMute) as well as the element, and
   // keep trying for the first seconds of each video, unless the person muted this video themselves
   const vid = playerVideo(doc), id = idOf(doc);
@@ -183,9 +183,9 @@ function pass(doc: Document): void {
     if (r.top < -20 && doc.defaultView) doc.defaultView.scrollTo(0, 0);
   }
   const j = JSON.stringify(watchState(doc));
-  if (j !== last) { last = j; wasOn = true; try { { const a = j; (w as unknown as { __tvLocalUi?: Record<string, (j: string) => void> }).__tvLocalUi?.watch?.(a); w.TVBridge?.watch?.(a); } } catch { /* the app is gone */ } }
+  if (j !== last) { last = j; wasOn = true; try { { const a = j; w.TVBridge?.watch?.(a); } } catch { /* the app is gone */ } }
   const info = JSON.stringify(watchInfo(doc));
-  if (info !== infoLast && idOf(doc)) { infoLast = info; try { { const a = info; (w as unknown as { __tvLocalUi?: Record<string, (j: string) => void> }).__tvLocalUi?.watchInfo?.(a); w.TVBridge?.watchInfo?.(a); } } catch { /* the app is gone */ } }
+  if (info !== infoLast && idOf(doc)) { infoLast = info; try { { const a = info; w.TVBridge?.watchInfo?.(a); } } catch { /* the app is gone */ } }
 }
 
 /** Start or stop reporting for this page according to the look (cheap and idempotent). */

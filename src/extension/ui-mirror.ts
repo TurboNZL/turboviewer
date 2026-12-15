@@ -10,7 +10,8 @@ import type { UiHost } from './ui-root.ts';
 
 const THEME_IDS = ['turbothemes-css', 'turbothemes-packs-css'];
 
-export function mirrorEngine(hosts: UiHost[], docCopy: boolean): void {
+/** `keepDoc` (the Android app's stats page, 2026-12-16): the document's own sheets stay on, the page itself wears them. */
+export function mirrorEngine(hosts: UiHost[], docCopy: boolean, keepDoc = false): void {
   const d = document, html = d.documentElement;
   const mirrorRoot = (): void => {
     const tokens = Array.from({ length: html.style.length }, (_x, i) => html.style.item(i)).filter((p) => p.startsWith('--')).map((p) => `${p}:${html.style.getPropertyValue(p)}`).join(';');
@@ -28,7 +29,7 @@ export function mirrorEngine(hosts: UiHost[], docCopy: boolean): void {
     for (const id of THEME_IDS) {
       const el = d.head?.querySelector<HTMLStyleElement>(`style#${id}`) ?? d.querySelector<HTMLStyleElement>(`style#${id}`);
       const raw = el?.textContent ?? '';
-      if (el && el.media !== 'not all') el.media = 'not all';
+      if (el && !keepDoc && el.media !== 'not all') el.media = 'not all';
       if (copies.get(id) === raw) continue;
       copies.set(id, raw);
       if (docCopy) {

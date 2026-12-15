@@ -28,13 +28,13 @@ rmSync('dist', { recursive: true, force: true });
   await build({ ...common, entryPoints: { 'watch-ui': 'src/extension/watch-ui.ts' }, outdir: out, format: 'iife' });
   cpSync('src/extension/watch-ui.html', `${out}/watch-ui.html`);
   writeFileSync(`${out}/watch-ui.css`, `${readFileSync('node_modules/turbothemes/dist/base.css', 'utf8')}\n${readFileSync('src/extension/watch-ui-page.css', 'utf8')}`);
-  // (2026-12-15, the phone on the desktop model) the player and Shorts screens inside YouTube's own document in the app's YouTube view, with YouTube's
-  // real <video> moved into them (own-android.ts); the overlay pages above stay as the fallback. Runs only in m.youtube.com's top frame, when the app says so.
+  // (2026-12-16, the phone rebuild) the player and Shorts screens inside the app's own page (the stats page loads app-android.js), over a YouTube view that
+  // shows only its video; the overlay pages above stay as the fallback while these never say ready.
   {
     const bodyOf = (f) => { const h = readFileSync(f, 'utf8'); const b = h.slice(h.indexOf('>', h.indexOf('<body')) + 1, h.lastIndexOf('</body>')); return b.replace(/<script\b[^>]*>\s*<\/script>/g, '').trim(); };
     const base = readFileSync('node_modules/turbothemes/dist/base.css', 'utf8');
-    await build({ ...common, entryPoints: { 'own-android': 'src/extension/own-android.ts' }, outdir: out, format: 'iife',
-      banner: { js: "if (window.top === window && location.hostname === 'm.youtube.com' && window.__TV_OWN_DOC && !window.__tvOwnDocRan) { window.__tvOwnDocRan = true;" }, footer: { js: '}' },
+    await build({ ...common, entryPoints: { 'app-android': 'src/extension/app-android.ts' }, outdir: out, format: 'iife',
+      banner: { js: "if (window.TVNative && !window.__tvAppAndroidRan) { window.__tvAppAndroidRan = true;" }, footer: { js: '}' },
       define: { ...common.define, __WATCH_BODY__: JSON.stringify(bodyOf('src/extension/watch-ui.html')), __SHORTS_BODY__: JSON.stringify(bodyOf('src/extension/shorts-ui.html')),
         __WATCH_CSS__: JSON.stringify(`${base}\n${readFileSync('src/extension/watch-ui-page.css', 'utf8')}`), __SHORTS_CSS__: JSON.stringify(`${base}\n${readFileSync('src/extension/shorts-ui-page.css', 'utf8')}`) } });
   }

@@ -6,7 +6,7 @@
 import { uiRoot } from './ui-root.ts';
 /** (2026-12-15) On a computer the screens are shadow roots inside youtube.com's own document (app.ts); the iframe form below is kept only for pages opened that way. */
 const hosted = (): boolean => !!(window as unknown as { __tvUiHosts?: unknown }).__tvUiHosts;
-/** (2026-12-15) the Android app's YouTube view hosts the screens the same way (own-android.ts), but it is a phone: no computer layout, keys or mouse */
+/** (2026-12-15) the Android app's YouTube view hosted the screens in its own document (2026-12-15); since 2026-12-16 the stats page hosts them (app-android.ts), but it is a phone: no computer layout, keys or mouse */
 export const androidDoc = (): boolean => !!(window as unknown as { __tvAndroidDoc?: boolean }).__tvAndroidDoc;
 export const isDesk = (): boolean => (hosted() && !androidDoc()) || (/[?&]desk=1\b/.test(location.search) && window.parent !== window);
 

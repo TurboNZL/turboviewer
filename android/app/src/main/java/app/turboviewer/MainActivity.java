@@ -88,6 +88,7 @@ public class MainActivity extends Activity {
     private void setOwnFull(boolean on, boolean lock) {
         if (on == ownFull) return;
         ownFull = on;
+        applyLift(); // the player-only layout gives way to full screen's (and comes back after it)
         if (on) {
             if (lock) setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
             getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
@@ -113,43 +114,41 @@ public class MainActivity extends Activity {
     private boolean shortsReady, shortsFailed;
     /** TurboViewer's own video player screen (watch-ui.html in a see-through WebView over the video), fed by the YouTube page (watch-page.ts). */
     private WebView watchWeb;
-    private boolean watchReady, watchFailed, watchOn;
-    /** (2026-12-15, the phone on the desktop model) the player / Shorts screen inside YouTube's own document is up in the main / Shorts view (own-android.ts):
-     *  then the overlay WebViews (watchWeb, shortsWeb) stay hidden and the screens are reached through the YouTube view itself. */
-    private volatile boolean docWatch, docShorts;
+    private boolean watchReady, watchFailed, watchOn, watchPaused;
+    /** (2026-12-16, the phone rebuild) the player / Shorts screen inside the stats page (app-android.ts) has said it is ready: then the overlay WebViews
+     *  (watchWeb, shortsWeb, kept only as the fallback) stay hidden, the stats page is drawn see-through over the YouTube view, and the YouTube view shows only its video. */
+    private volatile boolean statsWatch, statsShorts;
     private String docMode = "";
 
     /** A call for the player screen: into the main YouTube view when the screen lives in its document, else into the overlay page. */
     private void toWatch(String js) {
-        if (docWatch) ytMain.evaluateJavascript(js, null);
+        if (statsWatch) stats.evaluateJavascript(js, null);
         else if (watchWeb != null && watchReady) watchWeb.evaluateJavascript(js, null);
     }
 
     private void toShorts(String js) {
-        if (docShorts) ytShorts.evaluateJavascript(js, null);
+        if (statsShorts) stats.evaluateJavascript(js, null);
         else if (shortsWeb != null && shortsReady) shortsWeb.evaluateJavascript(js, null);
     }
 
     private boolean watchUp() {
-        return watchReady || docWatch;
+        return watchReady || statsWatch;
     }
 
     private boolean shortsUp() {
-        return shortsReady || docShorts;
+        return shortsReady || statsShorts;
     }
 
     /** The appearance the settings page chose, for the screens inside YouTube's document. */
     private void docTheme() {
-        String js = "window.__TV_APPEARANCE=" + JSONObject.quote(store.getMeta("appearance")) + ";window.__tvDocTheme&&__tvDocTheme()";
-        if (ytMain != null) ytMain.evaluateJavascript(js, null);
-        if (ytShorts != null) ytShorts.evaluateJavascript(js, null);
+        // (2026-12-16) the screens live in the stats page and wear its own engine look: nothing to hand on
     }
 
-    /** The screen in a YouTube view's document said it is ready (own-android.ts sends it again now and then: a ready from the last document is dropped on a new one). */
+    /** The screen in the stats page said it is ready (app-android.ts). */
     private void onDocReady(WebView owner, String kind) {
         if (watchFailed && kind.equals("watch") || shortsFailed && kind.equals("shorts")) return;
-        if (owner == ytMain && kind.equals("watch") && !docWatch) {
-            docWatch = true;
+        if (kind.equals("watch") && !statsWatch) {
+            statsWatch = true;
             docMode = "";
             toWatch("window.__tvDockPad&&__tvDockPad(" + dockPadCss + ")");
             toWatch("window.__tvWatchFlags&&__tvWatchFlags(" + JSONObject.quote("{\"thumbs\":" + !"false".equals(store.getMeta("thumbs").trim()) + ",\"pics\":" + !"false".equals(store.getMeta("channelPics").trim()) + "}") + ")");
@@ -158,8 +157,8 @@ public class MainActivity extends Activity {
             docTheme();
             mark("watchDoc");
             updateWatchUi();
-        } else if (owner == ytShorts && kind.equals("shorts") && !docShorts) {
-            docShorts = true;
+        } else if (kind.equals("shorts") && !statsShorts) {
+            statsShorts = true;
             toShorts("window.__tvDockPad&&__tvDockPad(" + dockPadCss + ")");
             docTheme();
             evalBoth("window.__tvOwnShorts&&__tvOwnShorts(" + ownShortsOn() + ")");
@@ -254,7 +253,7 @@ public class MainActivity extends Activity {
             private boolean passing = false;
             @Override
             public boolean dispatchTouchEvent(android.view.MotionEvent e) {
-                if (!lifted) { passing = false; return super.dispatchTouchEvent(e); }
+                if (!toolbarOnly) { passing = false; return super.dispatchTouchEvent(e); }
                 int a = e.getActionMasked();
                 if (a == android.view.MotionEvent.ACTION_DOWN) passing = !inLift(e.getX(), e.getY());
                 boolean pass = passing;
@@ -533,7 +532,7 @@ public class MainActivity extends Activity {
      */
     private volatile boolean flagsHome = true, flagsWatch = true, flagsShorts = true;
     private boolean docUi(WebView v) {
-        return v == ytMain ? docWatch : v == ytShorts && docShorts;
+        return false; // (2026-12-16) the screens are in our own page again: YouTube's page under them is covered, only its video shows
     }
 
     private boolean coveredPage(WebView v) {
@@ -597,11 +596,10 @@ public class MainActivity extends Activity {
                 else if (v == ytMain) {
                     urlMain = nu;
                     pathMain = "";
-                    docWatch = false; // a new document: its screen says ready again (own-android.ts)
+                    soloSent = false; // a new document: the player-only layout is asked for again
                 } else {
                     urlShorts = nu;
                     pathShorts = "";
-                    docShorts = false;
                     // loaded at start and not shown yet: YouTube must not start the Short (native.js pauses any play while this is set)
                     if (shortsPreloading) v.evaluateJavascript("window.__tvPreload=true;window.__tvHold=true", null);
                 }
@@ -745,7 +743,7 @@ public class MainActivity extends Activity {
             scriptHandlerShorts = null;
         }
         refreshCoverFlags();
-        pageScripts = "window.__TV_DEVICE=" + JSONObject.quote(device) + ";window.__TV_ACCOUNT=" + JSONObject.quote(account) + ";window.__TV_LOOK=" + lookJson() + ";window.__TV_RECIPE=" + recipeJson() + ";window.__TV_OWN_SHORTS=" + (ownShortsOn() && !shortsFailed) + ";window.__TV_OWN_WATCH=" + (ownPlayerOn() && !watchFailed) + ";window.__TV_OWN_DOC=true;window.__TV_APPEARANCE=" + JSONObject.quote(store.getMeta("appearance")) + ";\n" + asset("web/adblock.js") + "\n" + asset("web/meta.js") + "\n" + asset("web/native.js") + "\n" + asset("web/content-android.js") + "\n" + asset("web/own-android.js");
+        pageScripts = "window.__TV_DEVICE=" + JSONObject.quote(device) + ";window.__TV_ACCOUNT=" + JSONObject.quote(account) + ";window.__TV_LOOK=" + lookJson() + ";window.__TV_RECIPE=" + recipeJson() + ";window.__TV_OWN_SHORTS=" + (ownShortsOn() && !shortsFailed) + ";window.__TV_OWN_WATCH=" + (ownPlayerOn() && !watchFailed) + ";window.__TV_APPEARANCE=" + JSONObject.quote(store.getMeta("appearance")) + ";\n" + asset("web/adblock.js") + "\n" + asset("web/meta.js") + "\n" + asset("web/native.js") + "\n" + asset("web/content-android.js");
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             scriptHandler = WebViewCompat.addDocumentStartJavaScript(ytMain, pageScripts, Collections.singleton("https://*.youtube.com"));
             scriptHandlerShorts = WebViewCompat.addDocumentStartJavaScript(ytShorts, pageScripts, Collections.singleton("https://*.youtube.com"));
@@ -854,7 +852,7 @@ public class MainActivity extends Activity {
     }
 
     private void watchGiveUp() {
-        if (docWatch) return; // the screen in YouTube's own document is up: the overlay page is not needed
+        if (statsWatch) return; // the screen in YouTube's own document is up: the overlay page is not needed
         if (watchRetries < 4 || !ytFallbackOn()) { // owner: rather than showing YouTube's own page, try our screen again (for good unless the fallback switch is on)
             watchRetries++;
             watchReady = false;
@@ -877,8 +875,8 @@ public class MainActivity extends Activity {
         final String id = m.group(1);
         watchLoadingId = id;
         watchOn = false;
-        if (docWatch) ytMain.evaluateJavascript("window.__tvDocLoading&&__tvDocLoading(" + JSONObject.quote(id) + ")", null);
-        else watchWeb.evaluateJavascript("window.__tvWatchLoading&&__tvWatchLoading(" + JSONObject.quote(id) + ")", null);
+        toWatch("window.__tvWatchLoading&&__tvWatchLoading(" + JSONObject.quote(id) + ")");
+        updateWatchUi();
         ui.postDelayed(() -> {
             if (id.equals(watchLoadingId)) {
                 watchLoadingId = "";
@@ -891,6 +889,7 @@ public class MainActivity extends Activity {
         try {
             JSONObject o = new JSONObject(json);
             watchOn = o.optBoolean("on", false);
+            watchPaused = o.optBoolean("paused", watchPaused);
             if (!watchLoadingId.isEmpty() && watchOn && watchLoadingId.equals(o.optString("id"))) watchLoadingId = "";
             if (watchOn) {
                 watchTop = o.optInt("top", 0);
@@ -899,22 +898,24 @@ public class MainActivity extends Activity {
         } catch (Exception e) {
             return;
         }
-        if (watchReady && !docWatch) watchWeb.evaluateJavascript("window.__tvWatchState&&__tvWatchState(" + JSONObject.quote(json) + ")", null); // in YouTube's document the screen has it already
+        toWatch("window.__tvWatchState&&__tvWatchState(" + JSONObject.quote(json) + ")");
         updateWatchUi();
     }
 
     /** Lays the screen over the video (or over the corner player) and shows it only where it belongs. */
     private void updateWatchUi() {
         if (watchWeb == null || miniAnimating) return;
-        if (docWatch) {
+        if (statsWatch) {
             // the screen is part of YouTube's page: nothing to lay over it, no page to move up; it only needs to know its mode
             if (watchWeb.getVisibility() != View.GONE) watchWeb.setVisibility(View.GONE);
             String m = mini ? "mini" : ownFull ? "fs" : "full";
-            if (!m.equals(docMode)) { docMode = m; ytMain.evaluateJavascript("window.__tvWatchMode&&__tvWatchMode('" + m + "')", null); }
+            if (!m.equals(docMode)) { docMode = m; toWatch("window.__tvWatchMode&&__tvWatchMode('" + m + "')"); }
+            if (mini) refreshMiniUi();
             boolean onVideo = ownPlayerOn() && !inPip && (currentPath.startsWith("/watch") || !watchLoadingId.isEmpty()) && (mini || (yt == ytMain && !showingStats && yt.getVisibility() == View.VISIBLE));
             if (!onVideo && ownFull) setOwnFull(false, false);
             if (yt.getTranslationY() != 0f && !mini) yt.setTranslationY(0f);
             coverYoutube();
+            applyLift();
             return;
         }
         boolean loading = !watchLoadingId.isEmpty();
@@ -1089,7 +1090,7 @@ public class MainActivity extends Activity {
         yt.setPivotY(0f);
         FrameLayout.LayoutParams page = (FrameLayout.LayoutParams) yt.getLayoutParams();
         if (page.width != pw || page.height != ph) yt.setLayoutParams(new FrameLayout.LayoutParams(pw, ph));
-        yt.setOnTouchListener(watchReady ? (v, ev) -> true : null);
+        yt.setOnTouchListener(watchReady || statsWatch ? (v, ev) -> true : null);
         final float r = dp(14);
         ytHost.setOutlineProvider(new android.view.ViewOutlineProvider() {
             @Override
@@ -1101,9 +1102,10 @@ public class MainActivity extends Activity {
         ytHost.setElevation(0f); // no shadow: on a dark theme it drew a dark box around the corner player (owner, round 22)
         yt.setVisibility(View.VISIBLE);
         ytHost.bringToFront();
-        if (docWatch) {
+        if (statsWatch) {
             docMode = "mini";
-            ytMain.evaluateJavascript("window.__tvWatchMode&&__tvWatchMode('mini')", null);
+            toWatch("window.__tvWatchMode&&__tvWatchMode('mini')");
+            showMiniUi(true);
         } else if (watchWeb != null && watchReady) {
             watchWeb.evaluateJavascript("window.__tvWatchMode&&__tvWatchMode('mini')", null);
             watchWeb.setVisibility(View.VISIBLE);
@@ -1121,7 +1123,7 @@ public class MainActivity extends Activity {
             lp.leftMargin = Math.round(endLeft * f);
             lp.topMargin = Math.round(endTop * f);
             ytHost.setLayoutParams(lp);
-            if (watchWeb != null && !docWatch) watchWeb.setLayoutParams(new FrameLayout.LayoutParams(lp));
+            if (watchWeb != null && !statsWatch) watchWeb.setLayoutParams(new FrameLayout.LayoutParams(lp));
             float k = w / (float) pw;
             yt.setScaleX(k);
             yt.setScaleY(k);
@@ -1151,7 +1153,7 @@ public class MainActivity extends Activity {
         if (lp.width != pw || lp.height != ph) yt.setLayoutParams(new FrameLayout.LayoutParams(pw, ph));
         yt.setPivotX(0f); yt.setPivotY(0f); yt.setScaleX(k); yt.setScaleY(k);
         // the corner window is not a scrolling page: touches are swallowed (our own screen over it handles taps), so dragging on it never scrolls the video page (owner: the miniplayer scrolled)
-        yt.setOnTouchListener(watchReady ? (v, ev) -> true : null);
+        yt.setOnTouchListener(watchReady || statsWatch ? (v, ev) -> true : null);
         final float r = dp(14);
         ytHost.setOutlineProvider(new android.view.ViewOutlineProvider() {
             @Override
@@ -1163,6 +1165,54 @@ public class MainActivity extends Activity {
         ytHost.setElevation(0f); // no shadow (owner, rounds 22-23): a shadow behind a see-through view shows through it
         yt.setVisibility(View.VISIBLE);
         ytHost.bringToFront();
+        if (statsWatch) showMiniUi(true);
+    }
+
+    // ---- (2026-12-16) the corner player's buttons: drawn by the app on the corner window itself (the player screen is in the stats page, under it)
+    private FrameLayout miniUi;
+    private android.widget.TextView miniPlay;
+
+    private android.widget.TextView miniButton(String text, int gravity) {
+        android.widget.TextView b = new android.widget.TextView(this);
+        b.setText(text);
+        b.setTextColor(0xFFFFFFFF);
+        b.setTextSize(16f);
+        b.setGravity(Gravity.CENTER);
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        bg.setColor(0x99000000);
+        b.setBackground(bg);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(36), dp(36), gravity);
+        lp.setMargins(dp(6), dp(6), dp(6), dp(6));
+        b.setLayoutParams(lp);
+        return b;
+    }
+
+    private void showMiniUi(boolean on) {
+        if (!on) {
+            if (miniUi != null && miniUi.getParent() != null) ((android.view.ViewGroup) miniUi.getParent()).removeView(miniUi);
+            return;
+        }
+        if (miniUi == null) {
+            miniUi = new FrameLayout(this);
+            miniUi.setOnClickListener(v -> miniCommand("expand"));
+            miniPlay = miniButton("\u275A\u275A", Gravity.TOP | Gravity.START);
+            miniPlay.setOnClickListener(v -> { if (yt != null) yt.evaluateJavascript("window.__tvWatchCmd&&__tvWatchCmd('{\"a\":\"toggle\"}')", null); });
+            android.widget.TextView close = miniButton("\u2715", Gravity.TOP | Gravity.END);
+            close.setOnClickListener(v -> miniCommand("close"));
+            miniUi.addView(miniPlay);
+            miniUi.addView(close);
+        }
+        if (miniUi.getParent() != ytHost) {
+            if (miniUi.getParent() != null) ((android.view.ViewGroup) miniUi.getParent()).removeView(miniUi);
+            ytHost.addView(miniUi, new FrameLayout.LayoutParams(-1, -1));
+        }
+        miniUi.bringToFront();
+        refreshMiniUi();
+    }
+
+    private void refreshMiniUi() {
+        if (miniPlay != null) miniPlay.setText(watchPaused ? "\u25B6" : "\u275A\u275A");
     }
 
     private boolean pipFromMini;
@@ -1172,7 +1222,8 @@ public class MainActivity extends Activity {
         mini = false;
         if (miniAnim != null) miniAnim.cancel();
         yt.setOnTouchListener(null);
-        yt.evaluateJavascript("window.__tvMini&&__tvMini(false)", null);
+        showMiniUi(false);
+        ui.post(this::applyLift); // the player-only layout stays when the video screen comes back, and goes otherwise
         ytHost.setOutlineProvider(null);
         ytHost.setClipToOutline(false);
         ytHost.setElevation(0f);
@@ -1204,7 +1255,7 @@ public class MainActivity extends Activity {
     public void onConfigurationChanged(Configuration cfg) {
         super.onConfigurationChanged(cfg);
         boolean land = cfg.orientation == Configuration.ORIENTATION_LANDSCAPE;
-        boolean onVideo = (docWatch ? currentPath.startsWith("/watch") && !showingStats : watchWeb != null && watchWeb.getVisibility() == View.VISIBLE) && !mini && !inPip && yt == ytMain;
+        boolean onVideo = (statsWatch ? currentPath.startsWith("/watch") && !showingStats : watchWeb != null && watchWeb.getVisibility() == View.VISIBLE) && !mini && !inPip && yt == ytMain;
         if (land && onVideo && customView == null && !ownFull) setOwnFull(true, false);
         else if (!land && ownFull) setOwnFull(false, false);
         else if (!land && customView != null) yt.evaluateJavascript("document.exitFullscreen&&document.exitFullscreen()", null);
@@ -1354,37 +1405,6 @@ public class MainActivity extends Activity {
             this.owner = owner;
         }
 
-        /** The player or Shorts screen inside this view's own document is drawn and listening (own-android.ts). */
-        @JavascriptInterface
-        public void uiReady(String kind) {
-            if (!"watch".equals(kind) && !"shorts".equals(kind)) return;
-            ui.post(() -> onDocReady(owner, kind));
-        }
-
-        /** A command from a screen inside YouTube's document that needs the app (full screen, the corner player, a Short from Up next, the Shorts slide). */
-        @JavascriptInterface
-        public void uiCmd(String kind, String json) {
-            if (json == null || json.length() > 600) return;
-            ui.post(() -> {
-                if ("watch".equals(kind) && owner == ytMain && docWatch) {
-                    watchAppCmd(json);
-                } else if ("shorts".equals(kind) && owner == ytShorts && docShorts) {
-                    try {
-                        String a = new JSONObject(json).optString("a");
-                        if (a.equals("next") || a.equals("prev")) shortsStepStart(a.equals("next") ? 1 : -1);
-                    } catch (Exception e) {
-                        // nothing
-                    }
-                }
-            });
-        }
-
-        @JavascriptInterface
-        public void uiShare(String kind, String id) {
-            if (owner != yt) return;
-            ui.post(() -> shareVideo(id));
-        }
-
         /** The default quality chosen in YouTube's own player menu (quality-menu.ts): a known level only, kept in the look like the setting in Settings. */
         @JavascriptInterface
         public void setQuality(String q) {
@@ -1419,7 +1439,7 @@ public class MainActivity extends Activity {
         public void watchInfo(String json) {
             if (json == null || json.length() > 20_000 || owner != yt) return;
             ui.post(() -> {
-                if (watchReady && !docWatch) watchWeb.evaluateJavascript("window.__tvWatchInfo&&__tvWatchInfo(" + JSONObject.quote(json) + ")", null);
+                toWatch("window.__tvWatchInfo&&__tvWatchInfo(" + JSONObject.quote(json) + ")");
             });
         }
 
@@ -1427,7 +1447,7 @@ public class MainActivity extends Activity {
         public void watchComments(String json) {
             if (json == null || json.length() > 400_000 || owner != yt) return;
             ui.post(() -> {
-                if (watchReady && !docWatch) watchWeb.evaluateJavascript("window.__tvWatchComments&&__tvWatchComments(" + JSONObject.quote(json) + ")", null);
+                toWatch("window.__tvWatchComments&&__tvWatchComments(" + JSONObject.quote(json) + ")");
             });
         }
 
@@ -1501,7 +1521,7 @@ public class MainActivity extends Activity {
         public void shorts(String json) {
             if (json == null || json.length() > 8000 || owner != yt) return;
             ui.post(() -> {
-                if (shortsReady && !docShorts) shortsWeb.evaluateJavascript("window.__tvShortsState&&__tvShortsState(" + JSONObject.quote(json) + ")", null);
+                toShorts("window.__tvShortsState&&__tvShortsState(" + JSONObject.quote(json) + ")");
             });
         }
 
@@ -1510,7 +1530,7 @@ public class MainActivity extends Activity {
         public void shortsComments(String json) {
             if (json == null || json.length() > 400_000 || owner != yt) return;
             ui.post(() -> {
-                if (shortsReady && !docShorts) shortsWeb.evaluateJavascript("window.__tvShortsComments&&__tvShortsComments(" + JSONObject.quote(json) + ")", null);
+                toShorts("window.__tvShortsComments&&__tvShortsComments(" + JSONObject.quote(json) + ")");
             });
         }
 
@@ -1622,7 +1642,7 @@ public class MainActivity extends Activity {
      * view stays drawn above every sibling with a see-through background and only the toolbar shown (html.tv-lifted); touches outside the boxes
      * pass through. Boxes are in view pixels: [left, top, right, bottom] four at a time. */
     private float[] liftBoxes = new float[0];
-    private boolean lifted = false;
+    private boolean lifted = false, toolbarOnly = false;
 
     private boolean inLift(float x, float y) {
         float[] b = liftBoxes;
@@ -1630,21 +1650,81 @@ public class MainActivity extends Activity {
         return false;
     }
 
+    /** (2026-12-16) Which of our screens the stats page shows over the YouTube view ('' for none): the player or the Shorts screen, drawn in our own page
+     *  with a see-through gap where the video is; the YouTube view under it shows only its video (the player-only layout, native.js __tvMini). */
+    private String screenKind() {
+        if (statsWanted || mini || inPip || yt == null || (twWeb != null && twWeb.getVisibility() == View.VISIBLE)) return "";
+        if (yt == ytShorts) return statsShorts && ownShortsOn() && currentPath.startsWith("/shorts") ? "shorts" : "";
+        return statsWatch && ownPlayerOn() && (currentPath.startsWith("/watch") || !watchLoadingId.isEmpty()) ? "watch" : "";
+    }
+
+    private String screenSent = "";
+    private boolean soloSent = false;
+
     private void applyLift() {
-        boolean lift = !statsWanted && liftBoxes.length > 0;
-        if (lift != lifted) {
-            lifted = lift;
-            stats.setBackgroundColor(lift ? android.graphics.Color.TRANSPARENT : pageBg);
+        String screen = screenKind();
+        if (!screen.equals(screenSent)) {
+            screenSent = screen;
+            stats.evaluateJavascript("window.__tvScreen&&__tvScreen('" + screen + "')", null);
+            addEvent("{\"e\":\"screen\",\"kind\":\"" + screen + "\"}");
+        }
+        // the YouTube view shows only its player while our player screen (or the corner player) is up
+        boolean solo = !inPip && !ownFull && (mini || screen.equals("watch"));
+        if (solo != soloSent && ytMain != null) {
+            soloSent = solo;
+            ytMain.evaluateJavascript("window.__tvMini&&__tvMini(" + solo + ")", null);
+        }
+        boolean over = !screen.isEmpty();
+        boolean lift = !statsWanted && !over && liftBoxes.length > 0;
+        if ((lift || over) != lifted) {
+            lifted = lift || over;
+            stats.setBackgroundColor(lifted ? android.graphics.Color.TRANSPARENT : pageBg);
+        }
+        if (lift != toolbarOnly) {
+            toolbarOnly = lift;
             stats.evaluateJavascript("window.__tvLift&&window.__tvLift(" + lift + ")", null);
             addEvent("{\"e\":\"toolbar-lift\",\"on\":" + lift + "}");
         }
         stats.setOutlineProvider(null); // no shadow from the raised view
-        stats.setTranslationZ(lift ? 60f : 0f);
-        stats.setVisibility(statsWanted || lift ? View.VISIBLE : View.GONE);
+        stats.setTranslationZ(lift || over ? 60f : 0f);
+        stats.setVisibility(statsWanted || lift || over ? View.VISIBLE : View.GONE);
     }
 
     /** What the stats page may call. It is only ever given our own files (the page cannot navigate anywhere else with this object). */
     private final class StatsBridge {
+        /** (2026-12-16) The player or Shorts screen in this page has drawn and listens (app-android.ts). */
+        @JavascriptInterface
+        public void uiReady(String kind) {
+            if (!"watch".equals(kind) && !"shorts".equals(kind)) return;
+            ui.post(() -> onDocReady(null, kind));
+        }
+
+        /** A command from the player or Shorts screen: the app's own part (full screen, the corner player, a Short from Up next) here, the rest to the YouTube view. */
+        @JavascriptInterface
+        public void uiCmd(String kind, String json) {
+            if (json == null || json.length() > 2000) return;
+            ui.post(() -> {
+                if ("watch".equals(kind)) {
+                    if (json.length() <= 600 && !watchAppCmd(json)) ytMain.evaluateJavascript("window.__tvWatchCmd&&__tvWatchCmd(" + JSONObject.quote(json) + ")", null);
+                } else if ("shorts".equals(kind)) {
+                    if (json.contains("\"next\"")) shortsStepStart(1);
+                    else if (json.contains("\"prev\"")) shortsStepStart(-1);
+                    ytShorts.evaluateJavascript("window.__tvShortsCmd&&__tvShortsCmd(" + JSONObject.quote(json) + ")", null);
+                }
+            });
+        }
+
+        /** Android's share sheet for the video or Short on screen (the id is checked; nothing else from the page goes in). */
+        @JavascriptInterface
+        public void uiShare(String kind, String id) {
+            if (id == null || !id.matches("[\\w-]{6,20}")) return;
+            ui.post(() -> {
+                if ("watch".equals(kind)) { shareVideo(id); return; }
+                Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "https://youtube.com/shorts/" + id);
+                try { startActivity(Intent.createChooser(send, null)); } catch (Exception e) { logNav("share-failed", "app:" + e.getClass().getSimpleName()); }
+            });
+        }
+
         /** (round 23) Which home-screen entries are on: {"youtube":bool,"twitch":bool}. */
         @JavascriptInterface
         public String entries() {
@@ -2443,7 +2523,7 @@ public class MainActivity extends Activity {
     private int shortsRetries;
 
     private void shortsGiveUp() {
-        if (docShorts) return;
+        if (statsShorts) return;
         if (!ytFallbackOn()) { // owner (round 18): never YouTube's own Shorts page in place of ours; try again
             shortsRetries++;
             mark("shortsUiRetry");
@@ -2468,9 +2548,10 @@ public class MainActivity extends Activity {
     /** Shown over the YouTube view only while a Short is on screen, the YouTube view is showing, and the window is not picture in picture. */
     private void updateShortsUi() {
         if (shortsWeb == null) return;
-        if (docShorts) {
+        if (statsShorts) {
             if (shortsWeb.getVisibility() != View.GONE) shortsWeb.setVisibility(View.GONE);
             coverYoutube();
+            applyLift();
             return;
         }
         boolean show = shortsReady && ownShortsOn() && !showingStats && !inPip && currentPath.startsWith("/shorts")
@@ -2598,8 +2679,6 @@ public class MainActivity extends Activity {
         stats.evaluateJavascript(js, null);
         if (watchWeb != null) watchWeb.evaluateJavascript(js, null);
         if (shortsWeb != null) shortsWeb.evaluateJavascript(js, null);
-        if (docWatch) ytMain.evaluateJavascript(js, null);
-        if (docShorts) ytShorts.evaluateJavascript(js, null);
     }
 
     /** What the dock page may call: a tap, the height it needs, that it has drawn, and the appearance the settings page last chose. */
