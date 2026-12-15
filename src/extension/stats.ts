@@ -89,7 +89,7 @@ const urlTab = hosted ? (hw.__tvStartTab ?? null) : new URLSearchParams(location
 const state = {
   feed: null as null | { cards: FeedCard[]; more: boolean; at: number },
   feedState: '' as '' | 'loading' | 'empty' | 'failed' | 'permission', feedMsg: '',
-  tab: (TABS.some(([id]) => id === urlTab) || urlTab === 'home' || urlTab === 'you' ? urlTab : 'overview') as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], update: null as UpdateState | null, autoUpdate: true, helper: undefined as HelperInfo | null | undefined, safety: undefined as SafetyCopy | null | undefined, safetyOn: true, persisted: undefined as boolean | undefined, copied: false, updateProblem: '', folder: '', updateMsg: '', updateBusy: false, thumbs: true, channelPics: true, opens: 'youtube' as Opens, appFlags: { ownHome: true, ownShorts: true, webDock: true, ytFallback: false } as Record<string, boolean>, frameProbe: null as { at: number; version: string; probe: Record<string, unknown>[] } | null, previewProbe: null as PreviewProbe | null, deskEvents: [] as Record<string, unknown>[], look: normalizeLook(null) as Look, sync: { address: '', code: '', asking: '', busy: false, msg: '', addrIn: '', codeIn: '', phones: [] as Phone[], finding: false, searched: false, qr: null as null | { link: string; stop: () => void }, pending: null as null | { body: string; code: string; device: string; count: number }, auto: false, lastAsker: '' }, paired: [] as Peer[], twChat: { status: '', msg: '', login: '', msgs: [] as ChatMessage[], h: null as ChatHandle | null }, device: 'This browser', account: '', profiles: [] as string[], importAccount: '',
+  tab: (TABS.some(([id]) => id === urlTab) || urlTab === 'home' || urlTab === 'you' ? urlTab : 'overview') as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], update: null as UpdateState | null, autoUpdate: true, helper: undefined as HelperInfo | null | undefined, safety: undefined as SafetyCopy | null | undefined, safetyOn: true, persisted: undefined as boolean | undefined, copied: false, updateProblem: '', folder: '', updateMsg: '', updateBusy: false, thumbs: true, channelPics: true, opens: 'youtube' as Opens, appFlags: { ownHome: true, ownShorts: true, ytFallback: false } as Record<string, boolean>, frameProbe: null as { at: number; version: string; probe: Record<string, unknown>[] } | null, previewProbe: null as PreviewProbe | null, deskEvents: [] as Record<string, unknown>[], look: normalizeLook(null) as Look, sync: { address: '', code: '', asking: '', busy: false, msg: '', addrIn: '', codeIn: '', phones: [] as Phone[], finding: false, searched: false, qr: null as null | { link: string; stop: () => void }, pending: null as null | { body: string; code: string; device: string; count: number }, auto: false, lastAsker: '' }, paired: [] as Peer[], twChat: { status: '', msg: '', login: '', msgs: [] as ChatMessage[], h: null as ChatHandle | null }, device: 'This browser', account: '', profiles: [] as string[], importAccount: '',
   top: { kind: 'channels' as 'channels' | 'videos' | 'categories', by: 'plays' as 'plays' | 'ms' }, metric: 'auto' as 'auto' | 'plays' | 'ms', historyLimit: 100, notice: null as { kind: 'ok' | 'bad'; text: string } | null,
 };
 
@@ -359,18 +359,46 @@ function loadNotes(force = false): void {
   const n = ++actSeq; actWaiting.set(n, 'notes');
   toHost({ tvAct: { a: 'notes', n } });
 }
+const YT_CHOOSER = 'https://accounts.google.com/AccountChooser?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2F';
+const YT_CHANNELS = 'https://www.youtube.com/channel_switcher?next=%2F';
+/** Sign in, or pick another account (2026-12-15, owner: "add sign-in/account picker entry points"): `youtube` signs in, `youtube-switch` opens
+ *  Google's account chooser, `youtube-channel` YouTube's own channel switcher (brand accounts), `twitch` Twitch's sign-in. */
 function signIn(which: string): void {
+  closeAcctMenu();
   if (appNative()?.signIn) { appNative()!.signIn!(which); return; }
-  const url = which === 'twitch' ? TW_SIGNIN : YT_SIGNIN;
+  const url = which === 'twitch' ? TW_SIGNIN : which === 'youtube-switch' ? YT_CHOOSER : which === 'youtube-channel' ? YT_CHANNELS : YT_SIGNIN;
   if (which !== 'twitch' && framed) { try { window.top!.location.href = url; return; } catch { /* the browser refused: a new tab */ } }
   window.open(url, '_blank', 'noopener');
 }
-function accountCard(): string {
-  if (!framed && !appNative()?.signIn) return '';
+const canSignIn = () => framed || !!appNative()?.signIn;
+/** YouTube's state: true signed in, false not, undefined not known yet. */
+function ytSigned(): boolean | undefined {
   signedState();
-  const yt = who.yt ?? (notes.state === 'signin' ? false : notes.state === 'ok' ? true : undefined);
-  const row = (name: string, id: string, on: boolean | undefined) => `<div class="row acct"><div class="grow"><b>${name}</b><div class="s muted">${on === true ? 'Signed in' : on === false ? 'Not signed in' : 'Sign in to see your own feeds and lists'}</div></div><button class="btn${on ? ' btn-ghost' : ' btn-accent'}" data-signin="${id}">${on ? 'Switch account' : 'Sign in'}</button></div>`;
-  return `<h2>Accounts</h2><div class="card">${row('YouTube', 'youtube', yt)}${row('Twitch', 'twitch', who.tw)}<p class="muted small">You sign in on YouTube’s and Twitch’s own pages. TurboViewer never sees your password.</p></div>`;
+  return who.yt ?? (notes.state === 'signin' ? false : notes.state === 'ok' ? true : undefined);
+}
+/** The rows of the account picker, shared by the Accounts card and the menu on the search bar. */
+function acctRows(): string {
+  const yt = ytSigned(), tw = who.tw;
+  const btn = (id: string, label: string, main = false) => `<button type="button" class="btn${main ? ' btn-accent' : ' btn-ghost'}" data-signin="${id}">${label}</button>`;
+  const status = (on: boolean | undefined) => on === true ? 'Signed in' : on === false ? 'Not signed in' : 'Sign in to see your own feeds and lists';
+  return `<div class="row acct"><div class="grow"><b>YouTube</b><div class="s muted">${status(yt)}</div></div><div class="acct-btns">${yt ? `${btn('youtube-switch', 'Switch account')}${appNative() ? '' : btn('youtube-channel', 'Switch channel')}` : btn('youtube', 'Sign in', true)}</div></div>
+  <div class="row acct"><div class="grow"><b>Twitch</b><div class="s muted">${status(tw)}</div></div><div class="acct-btns">${btn('twitch', tw ? 'Switch account' : 'Sign in', !tw)}</div></div>`;
+}
+function accountCard(): string {
+  if (!canSignIn()) return '';
+  return `<h2>Accounts</h2><div class="card">${acctRows()}<p class="muted small">You sign in on YouTube’s and Twitch’s own pages. TurboViewer never sees your password.</p></div>`;
+}
+/** The account button at the end of the search field (Home and You): a small menu with the same rows. */
+let acctMenu: HTMLElement | null = null;
+function closeAcctMenu(): void { acctMenu?.remove(); acctMenu = null; document.querySelector('[data-acct]')?.setAttribute('aria-expanded', 'false'); }
+function toggleAcctMenu(btn: HTMLElement): void {
+  if (acctMenu) { closeAcctMenu(); return; }
+  const m = document.createElement('div');
+  m.className = 'card tv-acct-menu tk-arrive'; m.setAttribute('role', 'dialog'); m.setAttribute('aria-label', 'Accounts');
+  m.innerHTML = `${acctRows()}<p class="muted small">Your history in TurboViewer stays the same whichever account you use.</p>`;
+  btn.closest('.tv-search')?.appendChild(m);
+  btn.setAttribute('aria-expanded', 'true');
+  acctMenu = m;
 }
 function notesCard(): string {
   if (!framed) return appNative() ? `<h2>Notifications</h2><div class="card"><button class="btn" data-yt="/feed/notifications">Open YouTube’s notifications</button></div>` : '';
@@ -644,7 +672,8 @@ function feedLists(cards: FeedCard[]): { top: FeedCard[]; shorts: FeedCard[]; re
   return { top: videos.slice(0, n), shorts, rest: full > 0 ? rest.slice(0, full) : rest };
 }
 /** The search field at the top of Home and You (owner, round 13). Results are still YouTube's own results page for now (our own list is a next step). */
-const searchBar = () => `<form class="tv-search" role="search" id="tvSearch"><input type="search" name="q" enterkeyhint="search" autocomplete="off" placeholder="Search YouTube" aria-label="Search YouTube"></form>`;
+const ACCT_ICON = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="10" r="3"/><path d="M7 20.662V19a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v1.662"/></svg>';
+const searchBar = () => `<form class="tv-search" role="search" id="tvSearch"><input type="search" name="q" enterkeyhint="search" autocomplete="off" placeholder="Search YouTube" aria-label="Search YouTube">${canSignIn() ? `<button type="button" class="btn btn-ghost tv-acct" data-acct aria-haspopup="dialog" aria-expanded="false" aria-label="Accounts" title="Accounts">${ACCT_ICON}</button>` : ''}</form>`;
 // no page header: like TurboMusic, Home starts with the cards (and the search field) (tapping Home in the dock again loads new suggestions)
 const feedWaiting = () => `<div class="card tk-swap feed-wait"><p>Loading YouTube’s suggestions…</p>${inExtension() ? '' : '<p class="muted">If nothing appears, tap Home again.</p>'}</div>`;
 /** Fill one list in place: when the old cards are the start of the new list (Load more), only the new ones are added, with the engine's arrive motion, so the cards already
@@ -948,8 +977,7 @@ function appOnly(): string {
   return `<h2>TurboViewer’s own screens</h2><div class="card">${sw('flag-ownHome', f.ownHome, 'TurboViewer’s own Home', 'Home shows YouTube’s suggestions as the app’s own list, in your theme. YouTube still loads behind it; tap a video to watch it there.')}
   ${sw('flag-ownShorts', f.ownShorts, 'TurboViewer’s Shorts controls', 'Title, likes, comments and the position bar on a Short are drawn by TurboViewer in your theme. Switch it off for YouTube’s own.')}
   ${sw('lk-player', state.look.ownPlayer, 'TurboViewer’s player controls', 'On a video page, YouTube’s own controls are hidden and TurboViewer’s are drawn over the video in your theme: play, seek, ±10 s, mute, speed, quality, captions, full screen. Swipe down on the video to play it in a corner player while you browse. YouTube still plays the video itself.')}
-  ${sw('flag-ytFallback', f.ytFallback, 'Show YouTube’s own page when a TurboViewer screen fails', 'Off: if TurboViewer’s player or Shorts screen does not load, the app keeps trying and YouTube’s page stays hidden. On: YouTube’s own page and controls take over instead.')}
-  ${sw('flag-webDock', f.webDock, 'Dock in your theme', 'The bar at the bottom is drawn by your app style, like the rest of TurboViewer. Switch it off for plain buttons.')}</div>
+  ${sw('flag-ytFallback', f.ytFallback, 'Show YouTube’s own page when a TurboViewer screen fails', 'Off: if TurboViewer’s player or Shorts screen does not load, the app keeps trying and YouTube’s page stays hidden. On: YouTube’s own page and controls take over instead.')}</div>
   <h2>Ad blocking</h2><div class="card">${sw('adsOn', n.adsBlocked(), 'Block ads and trackers on YouTube', 'Filter lists run inside the app; switching it off reloads the page.')}</div>
   <h2>Picture in picture</h2><div class="card">${sw('pipOn', n.pipAuto?.() ?? true, 'Keep a video playing in a small window when I leave the app')}</div>`;
 }
@@ -958,7 +986,7 @@ function appTab(): string {
   const settings = `  <h2>Appearance</h2><div class="card"><turbo-themes-picker sections="ui,theme"></turbo-themes-picker><p class="muted">Looks are built in. Nothing is downloaded and nothing is sent.</p></div>
   <h2>Settings</h2><div class="card">
     <div class="form"><label for="device">This device is called</label><input class="input" type="text" id="device" value="${esc(state.device)}" maxlength="40"></div></div>`;
-  return `${state.notice ? `<div class="notice ${state.notice.kind}" role="status">${esc(state.notice.text)}</div>` : ''}${settings}${opensCard()}${updatesCard()}${syncCard()}`;
+  return `${state.notice ? `<div class="notice ${state.notice.kind}" role="status">${esc(state.notice.text)}</div>` : ''}${accountCard()}${settings}${opensCard()}${updatesCard()}${syncCard()}`;
 }
 
 /** The YouTube tab: how YouTube looks and plays here. */
@@ -1031,7 +1059,7 @@ function twitchLiveCard(): string {
   const l = twLive, fl = l.follows ?? [], followed = new Set(fl.map((r) => r.login));
   const mine = l.mine.filter((r) => !followed.has(r.login)), mineShown = mine.filter((r) => r.live).concat(mine.filter((r) => !r.live).slice(0, 8));
   const follows = fl.length ? `<h3>Channels you follow</h3><ul class="list">${fl.filter((r) => r.live).concat(fl.filter((r) => !r.live).slice(0, 12)).map(liveRowHtml).join('')}</ul>`
-    : l.signedOut ? '<p class="muted small">Sign in to Twitch under You to see the channels you follow here.</p>' : '';
+    : l.signedOut ? '<p class="muted small">Sign in to Twitch to see the channels you follow here. <button type="button" class="btn btn-accent small" data-signin="twitch">Sign in to Twitch</button></p>' : '';
   const body = l.state === 'loading' && !l.mine.length && !l.top.length ? '<p class="muted">Loading…</p>'
     : l.state === 'failed' ? `<p class="muted">Twitch did not answer (${esc(l.why)}).</p>`
     : `${follows}${mineShown.length ? `<h3>${fl.length ? 'Other channels you watch' : 'Channels you watch'}</h3><ul class="list">${mineShown.map(liveRowHtml).join('')}</ul>` : fl.length ? '' : '<p class="muted">Channels you watch on Twitch show here, live ones first.</p>'}${l.top.length ? `<h3>Live now on Twitch</h3><ul class="list">${l.top.map(liveRowHtml).join('')}</ul>` : ''}`;
@@ -1697,6 +1725,9 @@ function wire(): void {
     if ((e.target as HTMLElement).closest('[data-list-back]')) { list = null; render(); return; }
     const si = (e.target as HTMLElement).closest<HTMLElement>('[data-signin]');
     if (si) { signIn(si.dataset.signin!); return; }
+    const ab = (e.target as HTMLElement).closest<HTMLElement>('[data-acct]');
+    if (ab) { e.preventDefault(); toggleAcctMenu(ab); return; }
+    if (acctMenu && !acctMenu.contains(e.target as Node)) closeAcctMenu();
     const two = (e.target as HTMLElement).closest<HTMLElement>('[data-twopen]');
     if (two) { e.preventDefault(); openTwitchChannel(two.dataset.twopen!); return; }
     const twc = (e.target as HTMLElement).closest<HTMLElement>('[data-twchat]');

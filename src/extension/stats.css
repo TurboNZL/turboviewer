@@ -149,7 +149,11 @@ body[data-tab='you'] header.top, body[data-tab='home'] .foot { display: none; }
 body[data-tab='you'] #view { padding-top: 12px; }
 
 /* the search field at the top of Home and You: a pill in the engine's tokens */
-.tv-search { margin: 4px 0 14px; }
+.tv-search { margin: 4px 0 14px; position: relative; display: flex; gap: 8px; align-items: center; }
+.tv-search input { flex: 1; min-width: 0; }
+.tv-acct { flex: none; width: 44px; height: 44px; padding: 0; border-radius: 999px; display: grid; place-items: center; }
+.tv-acct-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; width: min(360px, 92vw); box-shadow: 0 8px 28px rgb(0 0 0 / .28); }
+.acct-btns { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .tv-search input { width: 100%; box-sizing: border-box; height: 44px; padding: 0 18px; border-radius: 999px; border: 1px solid hsl(var(--line)); background: hsl(var(--raised)); color: hsl(var(--fg)); font: inherit; outline: none; }
 .tv-search input:focus { border-color: hsl(var(--accent)); }
 .row img.avatar { object-fit: cover; }

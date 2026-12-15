@@ -1772,7 +1772,9 @@ public class MainActivity extends Activity {
                 yt.evaluateJavascript("window.__tvHold=false", null);
                 openingYoutube = true;
                 try { show(false); } finally { openingYoutube = false; }
-                yt.loadUrl("https://accounts.google.com/ServiceLogin?service=youtube&continue=" + Uri.encode("https://m.youtube.com/"));
+                // "youtube-switch": Google's account chooser (pick or add another account); anything else signs in
+                String page = "youtube-switch".equals(which) ? "AccountChooser" : "ServiceLogin";
+                yt.loadUrl("https://accounts.google.com/" + page + "?service=youtube&continue=" + Uri.encode("https://m.youtube.com/"));
             });
         }
 
@@ -1814,7 +1816,7 @@ public class MainActivity extends Activity {
         /** The web settings page's switches for own Home, Shorts controls and the themed dock. */
         @JavascriptInterface
         public void setFlag(String key, boolean on) {
-            if (!key.equals("ownHome") && !key.equals("ownShorts") && !key.equals("webDock") && !key.equals("ytFallback")) return;
+            if (!key.equals("ownHome") && !key.equals("ownShorts") && !key.equals("ytFallback")) return;
             runOnUiThread(() -> applyFlag(key, on));
         }
 
@@ -2176,10 +2178,6 @@ public class MainActivity extends Activity {
 
     /** A plain setting the web page also reads (own Home, Shorts controls, dock, pictures): save it and apply what needs applying now. */
     private void applyFlag(String key, boolean on) {
-        if (key.equals("webDock")) {
-            setWebDock(on);
-            return;
-        }
         store.setMeta(key, on ? "true" : "false");
         if (key.equals("ownShorts")) setOwnShorts(on);
         if (key.equals("ytFallback")) coverYoutube();
@@ -2345,8 +2343,9 @@ public class MainActivity extends Activity {
     }
 
     // ---------- the engine's dock (dock.html) ----------
+    /** The dock is always the engine's (owner, 2026-12-15: the plain-buttons switch is gone); the native buttons only stand in when the dock page fails. */
     private boolean webDockOn() {
-        return !"false".equals(store.getMeta("webDock").trim());
+        return true;
     }
 
     private void setupDock() {
@@ -2414,18 +2413,6 @@ public class MainActivity extends Activity {
         stats.evaluateJavascript(js, null);
         if (watchWeb != null) watchWeb.evaluateJavascript(js, null);
         if (shortsWeb != null) shortsWeb.evaluateJavascript(js, null);
-    }
-
-    /** The settings switch: the engine's dock or the native buttons. */
-    private void setWebDock(boolean on) {
-        store.setMeta("webDock", on ? "true" : "false");
-        if (on && dockReady) {
-            bar.setVisibility(View.GONE);
-            dockWeb.setVisibility(View.VISIBLE);
-        } else if (on) {
-            dockWeb.setVisibility(View.VISIBLE);
-            setupDock();
-        } else useNativeDock();
     }
 
     /** What the dock page may call: a tap, the height it needs, that it has drawn, and the appearance the settings page last chose. */
