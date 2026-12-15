@@ -78,6 +78,8 @@ function openYoutube(path: string): void {
   const url = `https://www.youtube.com${path}`;
   // inside youtube.com (host.ts): YouTube's page moves underneath with its own navigation and this page stays where it is (no new document)
   if (framed) { toHost({ tvGo: path }); return; }
+  // the extension page opened by itself (Open it as an extension page): this tab goes to youtube.com, where TurboViewer is the page again
+  if (location.protocol === 'chrome-extension:') { location.assign(url); return; }
   window.open(url, '_blank', 'noopener');
 }
 

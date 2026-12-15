@@ -19,6 +19,51 @@ const d = document, html = d.documentElement;
 const ourBody = w.__tvBody ?? d.body;
 const url = (p: string) => rt.getURL(p);
 
+// ---- custom elements in this world ---------------------------------------------------------------------------------------------------------------
+// A content script's world has no custom elements registry (`window.customElements` is null in Chrome's isolated worlds), and the engine's theme picker
+// is one (`<turbo-themes-picker>`): `start({ picker: true })` called `customElements.get` on null, threw, and app.js never started (owner, 2026-12-15:
+// "it used the extension page"). This small registry upgrades our own elements by hand: the class's constructor runs with a stand-in for HTMLElement
+// that hands back the element already in the page (so its fields land on it), then the element takes the class's prototype and gets its callbacks.
+(() => {
+  const win = window as unknown as { customElements?: unknown };
+  if (win.customElements) return;
+  type Ce = HTMLElement & { connectedCallback?: () => void; disconnectedCallback?: () => void; __tvCe?: boolean; __tvOn?: boolean };
+  const defs = new Map<string, CustomElementConstructor>();
+  const upgrade = (el: Ce): void => {
+    const C = defs.get(el.localName);
+    if (!C || el.__tvCe) return;
+    el.__tvCe = true;
+    const base = Object.getPrototypeOf(C) as object;
+    try {
+      Object.setPrototypeOf(C, function standIn() { return el; });
+      Reflect.construct(C, []);
+    } catch (e) { console.warn('[TurboViewer] element', el.localName, e); } finally { Object.setPrototypeOf(C, base); }
+    Object.setPrototypeOf(el, C.prototype);
+    if (el.isConnected) { el.__tvOn = true; try { el.connectedCallback?.(); } catch (e) { console.warn('[TurboViewer] element', el.localName, e); } }
+  };
+  // connected and disconnected follow where the element is when the batch is read (a move inside one batch changes nothing, as on the web)
+  const scan = (n: Node): void => {
+    if (n.nodeType !== 1) return; // not instanceof: a content script's world can disagree about page nodes' classes
+    for (const el of [n as Element, ...(n as Element).querySelectorAll('*')] as Ce[]) {
+      if (!defs.has(el.localName)) continue;
+      if (!el.__tvCe) { if (el.isConnected) upgrade(el); continue; }
+      if (el.isConnected && !el.__tvOn) { el.__tvOn = true; try { el.connectedCallback?.(); } catch { /* ignore */ } }
+      else if (!el.isConnected && el.__tvOn) { el.__tvOn = false; try { el.disconnectedCallback?.(); } catch { /* ignore */ } }
+    }
+  };
+  const registry = {
+    get: (name: string) => defs.get(name),
+    define: (name: string, C: CustomElementConstructor) => { if (defs.has(name)) return; defs.set(name, C); for (const el of document.querySelectorAll<Ce>(name)) upgrade(el); },
+    whenDefined: async (name: string) => defs.get(name),
+    upgrade: (n: Node) => scan(n),
+  };
+  try { Object.defineProperty(window, 'customElements', { value: registry, configurable: true }); } catch (e) { console.warn('[TurboViewer] registry', e); return; }
+  new MutationObserver((recs) => {
+    if (!defs.size) return;
+    for (const r of recs) { for (const n of r.removedNodes) scan(n); for (const n of r.addedNodes) scan(n); }
+  }).observe(ourBody, { childList: true, subtree: true });
+})();
+
 // ---- the stats page ------------------------------------------------------------------------------------------------------------------------------------
 ourBody.innerHTML = __STATS_BODY__.replace(/\b(src|href)="(icons\/[^"]+)"/g, (_m, a: string, p: string) => `${a}="${url(p)}"`);
 

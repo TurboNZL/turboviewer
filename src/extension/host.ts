@@ -249,22 +249,41 @@ function start(): void {
   }
   setTimeout(() => report('6s'), 6_000); setTimeout(() => report('20s'), 20_000);
 
+  /** TurboViewer could not start on this page: say why, on our own page, and let the person choose (no silent switch to another page). */
+  function failed(why: string): void {
+    report('app failed');
+    if (d.getElementById('tv-fail')) return;
+    const box = d.createElement('div'); box.id = 'tv-fail';
+    box.style.cssText = 'position:fixed;inset:0;z-index:2147483200;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#0f0f0f;color:#eee;font:15px system-ui,sans-serif;text-align:center;padding:24px';
+    const h = d.createElement('p'); h.textContent = 'TurboViewer could not start on this page.'; h.style.cssText = 'margin:0;font-size:18px';
+    const p = d.createElement('p'); p.textContent = why.slice(0, 300); p.style.cssText = 'margin:0;max-width:640px;opacity:.75;font:13px ui-monospace,monospace;word-break:break-word';
+    const row = d.createElement('div');
+    const btn = (label: string, f: () => void) => { const b = d.createElement('button'); b.type = 'button'; b.textContent = label; b.style.cssText = 'all:unset;cursor:pointer;padding:9px 16px;margin:0 6px;border-radius:999px;background:rgba(255,255,255,.14)'; b.addEventListener('click', f); row.appendChild(b); };
+    btn('Reload', () => location.reload());
+    btn('Open it as an extension page', () => location.assign(api.runtime.getURL(`stats.html?tab=${encodeURIComponent(appTab || 'home')}&direct=1`)));
+    btn('Show YouTube’s page', () => { box.remove(); location.assign(location.pathname + (location.search ? location.search + '&' : '?') + 'tv=off'); });
+    box.append(h, p, row);
+    root.appendChild(box);
+  }
+
   // ---- start TurboViewer's page ----------------------------------------------------------------------------------------------------------------------
   void Promise.all([ownStorage(), bodyReady]).then(() => {
     stages.push('body');
     return import(/* the extension's own module */ api.runtime.getURL('app.js'));
   }).catch((e: unknown) => {
-    stages.push('app failed'); console.error('[TurboViewer] app', e);
-    // the page could not start here: open it in this tab as an extension page, the way it opened before
-    if (mode === 'app') location.replace(api.runtime.getURL(`stats.html?tab=${encodeURIComponent(appTab || 'home')}&direct=1`));
+    const why = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
+    stages.push('app failed ' + word(why).slice(0, 40)); console.error('[TurboViewer] app', e);
+    failed(why);
   });
 
-  // the page never started (nothing heard from it 8 s after it was shown): open it in this tab as an extension page instead
+  // the page never started (nothing heard from it 10 s after it was shown): say so on the page. It used to open the extension page in this tab, which
+  // hid the failure (owner, 2026-12-15: "it's no longer using youtube.com it used the extension page and clicking videos linked out to a new tab")
   let shownAt = 0;
-  setInterval(() => {
-    if (mode !== 'app' || d.visibilityState !== 'visible' || w.__tvAppStage) return;
+  const noStart = setInterval(() => {
+    if (w.__tvAppStage) { clearInterval(noStart); return; }
+    if (mode !== 'app' || d.visibilityState !== 'visible') return;
     if (!shownAt) shownAt = Date.now();
-    if (Date.now() - shownAt > 8000) { stages.push('no start'); report('no start'); location.replace(api.runtime.getURL(`stats.html?tab=${encodeURIComponent(appTab || 'home')}&direct=1`)); }
+    if (Date.now() - shownAt > 10_000) { clearInterval(noStart); stages.push('no start'); failed('the page did not start'); }
   }, 500);
 
   apply();
