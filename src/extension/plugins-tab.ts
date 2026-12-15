@@ -24,7 +24,7 @@ const tokenNow = () => { try { return localStorage.getItem(TOKEN_KEY) ?? ''; } c
 export function pluginFromUrl(): string | null { return new URLSearchParams(location.search).get('plugin'); }
 
 function setPluginUrl(id: string | null): void {
-  try { const u = new URL(location.href); if (id) u.searchParams.set('plugin', id); else u.searchParams.delete('plugin'); history.replaceState(null, '', u); } catch { /* no address to change */ }
+  try { const u = new URL(location.href); if (id) u.searchParams.set('plugin', id); else u.searchParams.delete('plugin'); history.replaceState(history.state, '', u); } catch { /* no address to change */ }
 }
 
 const swHtml = (r: PluginRow) => `<input type="checkbox" class="switch" role="switch" data-plugin-on="${esc(r.id)}"${r.on && !r.blocked ? ' checked' : ''}${r.blocked ? ' disabled' : ''} aria-label="${esc(r.name)} on or off">`;

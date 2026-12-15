@@ -38,18 +38,52 @@ const SUBTABS: Partial<Record<Screen, Tab[]>> = { stats: ['overview', 'top', 'ac
 const lastTab: Partial<Record<Screen, Tab>> = { stats: 'overview', settings: 'app' };
 /** The extension's page shows the engine's app shell (side bar or tab bar); the Android app has its own dock. */
 const inExtension = () => !(globalThis as unknown as { TVNative?: unknown }).TVNative;
-/** Shown inside youtube.com (takeover.ts): YouTube's pages then open in the same tab, as on YouTube. */
-const framed = (() => { try { return window.top !== window; } catch { return true; } })();
+/**
+ * (2026-12-15, the desktop rebuild) On a computer this page IS youtube.com's page: host.ts gives it a <body> of its own in youtube.com's document and hides
+ * YouTube's, and app.ts runs this script there (the extension's isolated world). `hosted` is that case; `framed` is any case where youtube.com's page is
+ * the one around us (hosted, or the older form in an iframe): YouTube's pages then open in the same tab, as on YouTube.
+ */
+const hosted = location.hostname === 'www.youtube.com';
+const framed = hosted || (() => { try { return window.top !== window; } catch { return true; } })();
+type HostWin = { __tvHost?: (m: Record<string, unknown>) => void; __tvFromHost?: ((d: unknown) => void)[]; __tvStartTab?: string };
+const hw = window as unknown as HostWin;
+/** A message for the youtube.com side (host.ts): a plain call when hosted, a postMessage to the page around the frame otherwise. */
+function toHost(m: Record<string, unknown>): void {
+  if (hosted) { try { hw.__tvHost?.(m); } catch (e) { console.warn('[TurboViewer]', e); } return; }
+  try { window.parent.postMessage(m, 'https://www.youtube.com'); } catch { /* the page is gone */ }
+}
+/** What the youtube.com side says to this page. */
+function onHost(f: (d: unknown) => void): void {
+  if (hosted) { (hw.__tvFromHost ??= []).push(f); return; }
+  window.addEventListener('message', (e) => { if (e.origin === 'https://www.youtube.com' && e.source === window.parent) f(e.data); });
+}
+/** An address inside the extension (hosted, location is youtube.com's, so a relative address would be YouTube's). */
+function extUrl(path: string): string {
+  const rt = (globalThis as unknown as { chrome?: { runtime?: { getURL?: (p: string) => string } } }).chrome?.runtime;
+  return hosted && rt?.getURL ? rt.getURL(path) : new URL(path, location.href).href;
+}
+type XAnswer = { ok: boolean; status: number; text: string };
+/**
+ * A request this page cannot make from youtube.com (hosted): Twitch's GraphQL (another site) and the devices on the local network (plain http from an https
+ * page). The background makes it with the extension's own permissions and hands back the status and the text; anywhere else it is a plain fetch.
+ */
+async function xfetch(url: string, init: { method?: string; headers?: Record<string, string>; body?: string; cache?: RequestCache } = {}): Promise<XAnswer> {
+  if (!hosted) { const r = await fetch(url, init); return { ok: r.ok, status: r.status, text: await r.text() }; }
+  const rt = (globalThis as unknown as { chrome?: { runtime?: { sendMessage: (m: unknown) => Promise<unknown> } } }).chrome?.runtime;
+  const a = await rt?.sendMessage({ type: 'xfetch', url, method: init.method ?? 'GET', headers: init.headers ?? {}, body: init.body ?? '' }) as Partial<XAnswer & { error: string }> | undefined;
+  if (!a || a.error) throw new Error(a?.error || 'no answer');
+  return { ok: !!a.ok, status: Number(a.status) || 0, text: String(a.text ?? '') };
+}
 function openYoutube(path: string): void {
   const url = `https://www.youtube.com${path}`;
-  // inside youtube.com (takeover.ts): YouTube's page moves underneath with its own navigation and this page stays where it is (no new document)
-  if (framed) { try { window.parent.postMessage({ tvGo: path }, 'https://www.youtube.com'); return; } catch { /* the browser refused: a new tab */ } }
+  // inside youtube.com (host.ts): YouTube's page moves underneath with its own navigation and this page stays where it is (no new document)
+  if (framed) { toHost({ tvGo: path }); return; }
   window.open(url, '_blank', 'noopener');
 }
 
 interface DiagSettings { on: boolean; repo: string; token: string; history: boolean; toolbar?: boolean }
 const DEFAULT_DIAG: DiagSettings = { on: false, repo: 'TurboNZL/turbofeedback', token: '', history: false };
-const urlTab = new URLSearchParams(location.search).get('tab');
+const urlTab = hosted ? (hw.__tvStartTab ?? null) : new URLSearchParams(location.search).get('tab');
 const state = {
   feed: null as null | { cards: FeedCard[]; more: boolean; at: number },
   feedState: '' as '' | 'loading' | 'empty' | 'failed' | 'permission', feedMsg: '',
@@ -310,7 +344,7 @@ function loadNotes(force = false): void {
   if (!force && (notes.state === 'loading' || (notes.at && Date.now() - notes.at < 5 * 60_000))) return;
   notes.state = 'loading'; notes.at = Date.now();
   const n = ++actSeq; actWaiting.set(n, 'notes');
-  window.parent.postMessage({ tvAct: { a: 'notes', n } }, 'https://www.youtube.com');
+  toHost({ tvAct: { a: 'notes', n } });
 }
 function signIn(which: string): void {
   if (appNative()?.signIn) { appNative()!.signIn!(which); return; }
@@ -419,7 +453,7 @@ function openList(id: string): boolean {
   if (nat?.loadList) { if (!nat.loadList(id)) return false; }
   else {
     const n = ++actSeq; actWaiting.set(n, 'list:' + id);
-    window.parent.postMessage({ tvAct: { a: 'list', id, n } }, 'https://www.youtube.com');
+    toHost({ tvAct: { a: 'list', id, n } });
     setTimeout(() => { if (actWaiting.delete(n) && list?.id === id && list.state === 'loading') { list.state = 'failed'; list.why = 'no answer'; rerenderYou(); } }, 15_000);
   }
   jumpTop(); rerenderYou();
@@ -433,7 +467,7 @@ function openSearch(q: string): boolean {
   if (nat?.loadSearch) { if (!nat.loadSearch(q)) { list = null; return false; } }
   else {
     const n = ++actSeq; actWaiting.set(n, 'list:search');
-    window.parent.postMessage({ tvAct: { a: 'search', q, n } }, 'https://www.youtube.com');
+    toHost({ tvAct: { a: 'search', q, n } });
     setTimeout(() => { if (actWaiting.delete(n) && list?.id === 'search' && list.state === 'loading') { list.state = 'failed'; list.why = 'no answer'; rerenderYou(); } }, 15_000);
   }
   if (state.tab !== 'you') { state.tab = 'you'; }
@@ -488,7 +522,7 @@ function cardAction(a: string, id: string, kind: string): void {
     const card = state.feed?.cards.find((c) => c.id === id);
     const token = a === 'nc' ? card?.nc : kind === 'short' ? card?.ni : '';
     const n = ++actSeq; actWaiting.set(n, a);
-    window.parent.postMessage({ tvAct: token ? { a: 'fb', token, n } : { a: 'dislike', id, n } }, 'https://www.youtube.com');
+    toHost({ tvAct: token ? { a: 'fb', token, n } : { a: 'dislike', id, n } });
     // the card leaves Home at once (YouTube's own menu does the same)
     if (state.feed) { const ch = card?.channelId; state.feed.cards = state.feed.cards.filter((c) => c.id !== id && !(a === 'nc' && ch && c.channelId === ch)); const v = document.getElementById('view'); if (v && state.tab === 'home') drawHome(v); }
     setTimeout(() => { if (actWaiting.delete(n)) toast('YouTube did not answer. Try again in a moment.'); }, 12_000);
@@ -497,12 +531,12 @@ function cardAction(a: string, id: string, kind: string): void {
   if (a === 'wl') {
     if (!framed) { toast('Saving to Watch later works when TurboViewer is open on youtube.com.'); return; }
     const n = ++actSeq; actWaiting.set(n, id);
-    window.parent.postMessage({ tvAct: { a: 'wl', id, n } }, 'https://www.youtube.com');
+    toHost({ tvAct: { a: 'wl', id, n } });
     toast('Saving to Watch later…');
     setTimeout(() => { if (actWaiting.delete(n)) toast('Watch later did not answer. Try again in a moment.'); }, 12_000);
   } else if (a === 'queue') {
     if (!framed) { toast('The queue works when TurboViewer is open on youtube.com.'); return; }
-    window.parent.postMessage({ tvQueue: path }, 'https://www.youtube.com');
+    toHost({ tvQueue: path });
   } else if (a === 'copy') {
     void navigator.clipboard.writeText(url).then(() => toast('Link copied'), () => toast('The browser did not allow copying here.'));
   } else if (a === 'tab') window.open(url, '_blank', 'noopener');
@@ -511,19 +545,18 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.target
 addEventListener('scroll', () => closeCardMenu(), true);
 // (2026-12-15, owner: the feedback toolbar sat behind the video) the toolbar plugin draws in this page, which is under TurboViewer's watch and Shorts
 // screens on youtube.com; the parent is told where its bar, notes and pins are, and lays this frame over everything clipped to just those boxes
-if (framed) {
+if (framed && !hosted) { // the iframe form only: hosted, the toolbar is on this page itself and above everything
   let lastLift = '';
   setInterval(() => {
     const els = [...document.querySelectorAll<HTMLElement>('.fb-bar, .fb-note, .fb-pin, .fb-toast')];
     const rs = els.map((x) => x.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
     if (els.length && !rs.length) return; // this frame is not laid out (YouTube's own page is showing): keep the last boxes
     const path = rs.slice(0, 40).map((r) => `M${Math.round(r.left) - 2} ${Math.round(r.top) - 2}h${Math.round(r.width) + 4}v${Math.round(r.height) + 4}h${-Math.round(r.width) - 4}z`).join('');
-    if (path !== lastLift) { lastLift = path; window.parent.postMessage({ tvLift: path }, 'https://www.youtube.com'); }
+    if (path !== lastLift) { lastLift = path; toHost({ tvLift: path }); }
   }, 400);
 }
-window.addEventListener('message', (e) => {
-  if (e.origin !== 'https://www.youtube.com' || e.source !== window.parent) return;
-  const d = e.data as { tvActDone?: { n?: number; ok?: boolean; why?: string }; tvQueued?: number } | null;
+onHost((data) => {
+  const d = data as { tvActDone?: { n?: number; ok?: boolean; why?: string }; tvQueued?: number } | null;
   const was = d?.tvActDone ? actWaiting.get(Number(d.tvActDone.n)) : undefined;
   if (d?.tvActDone && was?.startsWith('list:') && actWaiting.delete(Number(d.tvActDone.n))) {
     const r = d.tvActDone as { ok?: boolean; why?: string; cards?: unknown; title?: unknown };
@@ -694,7 +727,7 @@ const YT_ORIGIN = 'https://www.youtube.com/*';
 type PermApi = { contains: (p: { origins: string[] }) => Promise<boolean>; request: (p: { origins: string[] }) => Promise<boolean> };
 const perms = (): PermApi | undefined => { const g = globalThis as unknown as { browser?: { permissions?: PermApi }; chrome?: { permissions?: PermApi } }; return (g.browser ?? g.chrome)?.permissions; };
 let feedFetching: Promise<void> | null = null;
-/** Inside youtube.com (round 22): the suggestions of the signed-in YouTube page under this one, handed over by takeover.ts. '' = none seen yet. */
+/** Inside youtube.com (round 22): the suggestions of the signed-in YouTube page under this one, handed over by host.ts. '' = none seen yet. */
 let homeAnswer: ((j: string) => void) | null = null;
 function homeFromPage(j: string): boolean {
   try {
@@ -713,7 +746,7 @@ function askPageHome(): Promise<boolean> {
   return new Promise((done) => {
     const t = setTimeout(() => { homeAnswer = null; done(false); }, 2500);
     homeAnswer = (j) => { clearTimeout(t); homeAnswer = null; done(!!j && homeFromPage(j)); };
-    window.parent.postMessage({ tvHomeAsk: 1 }, 'https://www.youtube.com');
+    toHost({ tvHomeAsk: 1 });
   });
 }
 async function fetchHomeExt(): Promise<void> {
@@ -755,7 +788,7 @@ function feedStateHtml(): string {
 function goScreen(s: Screen): void {
   if (s === 'shorts') {
     // a Short from Home's list, so YouTube can move there in the background (a bare /shorts address loads a whole new page); youtube.com's page
-    // returns to the Short last shown instead when there was one (takeover.ts)
+    // returns to the Short last shown instead when there was one (host.ts)
     const sh = state.feed?.cards.find((c) => c.kind === 'short' && /^[\w-]{6,20}$/.test(c.id));
     openYoutube(framed && sh ? '/shorts/' + sh.id : '/shorts'); return;
   } // inside youtube.com: TurboViewer's Shorts screen in this tab (a new tab only when this page is on its own)
@@ -933,9 +966,9 @@ let twLive: { state: '' | 'loading' | 'ok' | 'failed'; mine: LiveRow[]; top: Liv
 async function twGql(body: string): Promise<unknown> {
   const nat = appNative();
   if (nat?.twitchGql) { const t = nat.twitchGql(body); if (!t) throw new Error('no answer'); return JSON.parse(t); }
-  const r = await fetch(TWITCH_GQL, { method: 'POST', headers: { 'Client-ID': TWITCH_CLIENT_ID, 'content-type': 'text/plain;charset=UTF-8' }, body, credentials: 'omit' });
+  const r = await xfetch(TWITCH_GQL, { method: 'POST', headers: { 'Client-ID': TWITCH_CLIENT_ID, 'content-type': 'text/plain;charset=UTF-8' }, body });
   if (!r.ok) throw new Error(`refused ${r.status}`);
-  return r.json();
+  return JSON.parse(r.text) as unknown;
 }
 /** Go-live alerts (2026-12-15): the phone runs a job every 15 minutes (TwitchAlerts.java), the extension an alarm every 5 (background.ts). Both
  *  get only the logins of the Twitch channels in the history (60 most watched). */
@@ -1180,11 +1213,11 @@ async function askPair(): Promise<void> {
   if (req && !(await req({ origins: [`http://${host}/*`] }).catch(() => false))) { y.msg = 'TurboViewer needs your permission to talk to that device.'; render(); return; }
   y.busy = true; y.msg = 'Asking it to pair. Accept on the other device…'; render();
   try {
-    const r = await fetch(addr + SYNC_PATH + '/ask', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ device: state.device }) }).catch(() => null);
+    const r = await xfetch(addr + SYNC_PATH + '/ask', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ device: state.device }) }).catch(() => null);
     if (!r?.ok) throw new Error('Could not reach it. Check that both are on the same network and its pairing screen is open.');
     for (let i = 0; i < 90; i++) {
       await new Promise((res) => setTimeout(res, 1000));
-      const a = await fetch(addr + SYNC_PATH + '/ask', { cache: 'no-store' }).then((x) => x.json() as Promise<{ state?: string; code?: string }>).catch(() => null);
+      const a = await xfetch(addr + SYNC_PATH + '/ask', { cache: 'no-store' }).then((x) => JSON.parse(x.text) as { state?: string; code?: string }).catch(() => null);
       if (a?.state === 'no') throw new Error('It was declined on the other device.');
       if (a?.state === 'yes' && a.code && normalizeCode(a.code)) { y.codeIn = a.code; y.busy = false; await computerSync(); return; }
       if (a?.state === 'none') throw new Error('The other device stopped waiting. Try again.');
@@ -1204,16 +1237,16 @@ async function computerSync(): Promise<void> {
   if (req && !(await req({ origins: [`http://${host}/*`] }).catch(() => false))) { y.msg = 'TurboViewer needs your permission to talk to the phone.'; render(); return; }
   y.busy = true; y.msg = 'Fetching from the phone…'; render();
   try {
-    let res: Response;
-    try { res = await fetch(addr + SYNC_PATH, { cache: 'no-store' }); } catch { throw new Error('Could not reach the phone. Check that both are on the same Wi-Fi and the sync screen is still open on the phone.'); }
+    let res: XAnswer;
+    try { res = await xfetch(addr + SYNC_PATH, { cache: 'no-store' }); } catch { throw new Error('Could not reach the phone. Check that both are on the same Wi-Fi and the sync screen is still open on the phone.'); }
     if (!res.ok) throw new Error(`The phone answered ${res.status}.`);
     let incoming: unknown;
-    try { incoming = await unseal((await res.json()) as Sealed, code); } catch { throw new Error('The code does not match what the phone shows.'); }
+    try { incoming = await unseal(JSON.parse(res.text) as Sealed, code); } catch { throw new Error('The code does not match what the phone shows.'); }
     const added = await mergeIncoming(incoming);
     await rememberPeer(y.phones.find((f) => normalizeAddress(f.address) === addr)?.name ?? state.paired.find((f) => f.address === addr)?.name ?? addr.replace(/^https?:\/\//, ''), addr);
     y.msg = 'Sending this computer’s history to the phone…'; render();
     const back = await seal(makeBackup(state.all, Date.now(), state.imports), code);
-    const put = await fetch(addr + SYNC_PATH, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(back) }).catch(() => null);
+    const put = await xfetch(addr + SYNC_PATH, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(back) }).catch(() => null);
     y.msg = put?.ok ? `Synced: ${added} new watch${added === 1 ? '' : 'es'} from the phone, and the phone now has everything from here.` : `Got ${added} new watch${added === 1 ? '' : 'es'} from the phone, but sending this computer’s history back failed.`;
     y.codeIn = '';
   } catch (e) { y.msg = (e as Error).message; }
@@ -1323,7 +1356,8 @@ function syncUrl(tab: string): void {
   lastUrlTab = tab;
   setLookExtra('tab', tab);
   try {
-    if (framed) window.parent.postMessage({ tvNav: tab }, '*');
+    if (framed) toHost({ tvNav: tab });
+    if (hosted) return; // youtube.com's address is host.ts' to change; a popstate here would also move YouTube's own page (its router listens)
     // the page's own address follows the tab everywhere (in the app and inside youtube.com too, where nobody sees it), and a
     // popstate tells plugins the page changed: the feedback toolbar keeps its marks per page (location.pathname + search)
     {
@@ -1338,7 +1372,7 @@ let pendingRender = false;
 type Plugins = typeof import('./plugins-boot.ts');
 let plug: Plugins | null = null;
 let plugLoad: Promise<Plugins | null> | null = null;
-const plugins = (): Promise<Plugins | null> => (plugLoad ??= (import(/* the extension's own file */ new URL('plugins.js', location.href).href) as Promise<Plugins>)
+const plugins = (): Promise<Plugins | null> => (plugLoad ??= (import(/* the extension's own file */ extUrl('plugins.js')) as Promise<Plugins>)
   .then((m) => (plug = m)).catch((e: unknown) => { console.warn('[TurboViewer] plugins not loaded:', e); return null; }));
 const dbg = (kind: string, data?: unknown) => plug?.dbg(kind, data);
 const pendingExtra: Record<string, string> = {};
@@ -1677,7 +1711,7 @@ function wire(): void {
     if ((e.target as HTMLElement).closest('#shortsStop')) { shortsFix.stop = true; return; }
     if ((e.target as HTMLElement).closest('#feedRetry')) { state.feed = null; void fetchHomeExt(); return; }
     const fb = (e.target as HTMLElement).closest<HTMLElement>('#feedMore,#feedReload');
-    if (fb) { if (fb.id === 'feedMore') { const b = fb as HTMLButtonElement; b.textContent = 'Loading…'; b.disabled = true; b.dataset.busy = String(state.feed?.cards.length ?? 0); setTimeout(() => { if (b.disabled) { b.textContent = 'Load more'; b.disabled = false; } }, 8000); if (framed) window.parent.postMessage({ tvHomeMore: 1 }, 'https://www.youtube.com'); else appNative()?.feedMore?.(); } else { state.feed = null; render(); appNative()?.feedReload?.(); } return; }
+    if (fb) { if (fb.id === 'feedMore') { const b = fb as HTMLButtonElement; b.textContent = 'Loading…'; b.disabled = true; b.dataset.busy = String(state.feed?.cards.length ?? 0); setTimeout(() => { if (b.disabled) { b.textContent = 'Load more'; b.disabled = false; } }, 8000); if (framed) toHost({ tvHomeMore: 1 }); else appNative()?.feedMore?.(); } else { state.feed = null; render(); appNative()?.feedReload?.(); } return; }
     const t = (e.target as HTMLElement).closest<HTMLElement>('#syncFind,#qrShow,#qrStop,#pairAccept,#pairDecline,#askYes,#askNo,#twChatGo,#twChatStop,[data-phone],[data-peer-sync],[data-peer-forget],#safetyRestore,#syncServe,#syncStop,#syncNow,#updCheck,#updNow,#updCopy,#updRetry,#updApk,#updPick,#updInstall,[data-tab],[data-go],[data-kind],[data-by],[data-metric],[data-del],[data-imp-hide],[data-imp-del],[data-acctdel],#lk-reset-cap,#acctAdd,#more,#export,#exportEnc,#wipe,#clear');
     // <body data-tab=…> (set for the CSS) matched [data-tab], so a click on anything unhandled switched to the current tab, scrolled to the top and moved focus (owner: "clicking anything snaps me to the top")
     if (!t || t === document.body || t === document.documentElement) return;
@@ -1800,15 +1834,15 @@ function wire(): void {
 }
 
 (async () => {
-  // round 12: the extension has no page of its own any more; opened directly, it moves to youtube.com, where takeover.ts shows it (`direct=1` is for tests)
+  // round 12: the extension has no page of its own any more; opened directly, it moves to youtube.com, where host.ts shows it (`direct=1` is for tests)
   if (inExtension() && !framed && !new URLSearchParams(location.search).has('direct') && /^chrome-extension:$/.test(location.protocol)) {
     location.replace(`https://www.youtube.com/feed/you?tvtab=${encodeURIComponent(state.tab)}`); return;
   }
-  // tell the youtube.com page that holds this frame how far it got (takeover.ts shows a way out when it hears nothing)
-  const tell = (stage: string) => { if (framed) try { window.parent.postMessage({ tv: stage }, 'https://www.youtube.com'); } catch { /* ignore */ } };
+  // tell the youtube.com page that holds this frame how far it got (host.ts shows a way out when it hears nothing)
+  const tell = (stage: string) => { if (framed) try { toHost({ tv: stage }); } catch { /* ignore */ } };
   tell('started');
   // the page inside youtube.com drew nothing visible on the owner's laptop with no error (round 13): measure its layout (sizes, display,
-  // visibility, opacity, child counts; never text) and hand it to takeover.ts, which stores it through the background for the next report.
+  // visibility, opacity, child counts; never text) and hand it to host.ts, which stores it through the background for the next report.
   // Sent at start (before anything is awaited) and after loading, so even a page that hangs leaves a trace.
   const sendProbe = (when: string) => {
     if (!framed) return;
@@ -1820,7 +1854,7 @@ function wire(): void {
       };
       const probe = [{ e: 'frame-window', when, iw: innerWidth, ih: innerHeight, tab: state.tab, feedState: String(state.feedState || 'none'), bodyClasses: document.body.className.replace(/[^\w .-]/g, '').slice(0, 60), loadError: !!loadError, ready: document.readyState },
         ...['html', 'body', '.tv-frame', '.tv-sidewrap', '.tv-pane', 'header.top', 'main', '#view', '#feedBody', '.tv-tabbar'].map(one)];
-      window.parent.postMessage({ tvProbe: probe }, 'https://www.youtube.com');
+      toHost({ tvProbe: probe });
     } catch { /* never break the page for a measurement */ }
   };
   sendProbe('start');
@@ -1846,7 +1880,7 @@ function wire(): void {
   watchThemeTokens((t) => { void themeChanged(t); });
   // the app's dock (its own small page) wears the same engine look: hand it the appearance whenever it changes (a new UI style keeps the colours)
   if (nativeApp()) { const keep = () => { void setMeta('appearance', themes.appearance()); }; keep(); themes.onAppearance(keep); }
-  const q = new URLSearchParams(location.search).get('tab') as Tab | null;
+  const q = (hosted ? (hw.__tvStartTab ?? null) : new URLSearchParams(location.search).get('tab')) as Tab | null;
   if (q && (TABS.some(([id]) => id === q) || q === 'home' || q === 'you')) state.tab = q;
   if (state.tab === 'home') void loadFeed();
   render();
@@ -1879,18 +1913,17 @@ function wire(): void {
     // every screen pops in like the Shorts controls do (owner)
     popIn();
   };
-  // inside youtube.com: YouTube's own Back or logo came to one of our addresses (takeover.ts says which tab)
-  if (framed) window.addEventListener('message', (e) => {
-    if (e.source !== window.parent) return;
-    if ((e.data as { tvShown?: unknown } | null)?.tvShown === 1) { popIn(); return; }
-    const t = (e.data as { tvTab?: unknown } | null)?.tvTab;
+  // inside youtube.com: YouTube's own Back or logo came to one of our addresses (host.ts says which tab)
+  if (framed) onHost((data) => {
+    if ((data as { tvShown?: unknown } | null)?.tvShown === 1) { popIn(); return; }
+    const t = (data as { tvTab?: unknown } | null)?.tvTab;
     if (typeof t === 'string' && /^[a-z]{2,12}$/.test(t) && t !== state.tab) (window as unknown as { __tvTab: (t: string) => void }).__tvTab(t);
   });
-  // (round 23) i on TurboViewer's page while the corner player is up brings the video back (takeover.ts decides; it ignores this otherwise)
-  if (framed) window.addEventListener('keydown', (e) => {
+  // (round 23) i on TurboViewer's page while the corner player is up brings the video back (host.ts decides; it ignores this otherwise)
+  if (framed && !hosted) window.addEventListener('keydown', (e) => { // hosted: desktop-own.ts hears the key itself (same window)
     const t = e.target as HTMLElement | null;
     if (e.key !== 'i' || e.ctrlKey || e.metaKey || e.altKey || (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))) return;
-    window.parent.postMessage({ tvKey: 'i' }, '*');
+    toHost({ tvKey: 'i' });
   });
   // the app has a new or longer feed list for our Home
   (window as unknown as { __tvFeedReload?: () => void }).__tvFeedReload = () => { if (state.tab !== 'home') return; state.feed = null; render(); jumpTop(true); appNative()?.feedReload?.(); };

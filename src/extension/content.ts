@@ -120,7 +120,7 @@ export function start(doc: Document, send: (w: Watch) => void, device: string | 
 
 // the extension entry: only when running as a content script (not when imported by tests)
 if (typeof document !== 'undefined' && (globalThis as unknown as { __TV_TEST__?: boolean }).__TV_TEST__ !== true && api?.runtime?.sendMessage) {
-  // when this script started (takeover.ts reports it: a video screen that never came up because this had not run yet shows as -1)
+  // when this script started (host.ts reports it: a video screen that never came up because this had not run yet shows as -1)
   (window as unknown as { __tvContent?: number }).__tvContent = performance.now();
   const pending: Watch[] = [];
   const flush = async () => {

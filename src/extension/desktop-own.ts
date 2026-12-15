@@ -1,10 +1,9 @@
 /**
- * TurboViewer's own player and Shorts screens on a computer (extension, www.youtube.com). The same engine pages the Android app lays over its YouTube view
- * (watch-ui.html, shorts-ui.html) are laid in an iframe over youtube.com's player. YouTube still plays the video; its own controls are hidden by the same
- * scripts the app uses (watch-page.ts, shorts-page.ts), which talk to `window.TVBridge`: here that bridge is postMessage to the iframe.
- *  - /watch: the iframe covers the window; its video hole and column follow the box of YouTube's player (watch-page.ts reports left/top/width/height).
- *  - /shorts: the iframe is only the size of the Short and is laid like a phone screen; keys (arrow down/up) drive YouTube's own page as the app's swipe does.
- * Switch: "TurboViewer's player controls" (look.ownPlayer). Unverified against real youtube.com (the sandbox cannot reach it).
+ * TurboViewer's own player and Shorts screens on a computer (extension, www.youtube.com; rebuilt 2026-12-15). The screens (watch-ui, shorts-ui) are
+ * shadow roots in youtube.com's own document, inside TurboViewer's own <body> (host.ts, app.ts); YouTube's page is hidden and only runs behind them.
+ * YouTube's real <video> element is MOVED into our screen (its `video` slot) and back when the screen closes: no iframes, no holes cut in anything.
+ * The page scripts the app uses (watch-page.ts, shorts-page.ts) still drive YouTube's player and talk to `window.TVBridge`, which here calls our
+ * screens directly. The corner player is the same screen made small. Switch: look.ownPlayer. Unverified against real youtube.com (the sandbox cannot reach it).
  */
 import type { Look } from '../core/look.ts';
 import { activeVideo } from './active-video.ts';
@@ -18,16 +17,19 @@ type Kind = 'watch' | 'shorts' | null;
 
 const kindOf = (): Kind => (/^\/watch/.test(location.pathname) ? 'watch' : /^\/shorts\//.test(location.pathname) ? 'shorts' : null);
 
-let on = false, frame: HTMLIFrameElement | null = null, mounted: Kind = null, wired = false, shortsStarted = false, posTimer = 0, lastVideo = '';
-// both screens are kept once made (hidden when not used): going back to a video or a Short shows the screen at once instead of loading it again
-const frames: Partial<Record<'watch' | 'shorts', HTMLIFrameElement>> = {}, ready: Partial<Record<'watch' | 'shorts', boolean>> = {};
-// for the diagnostics report (takeover.ts reads it when a video's screen is slow): was each screen made, did its page load, did it say it was ready
-const loads: Record<'watch' | 'shorts', number> = { watch: 0, shorts: 0 };
+let on = false, mounted: Kind = null, wired = false, shortsStarted = false, posTimer = 0, lastVideo = '';
+const ready: Partial<Record<'watch' | 'shorts', boolean>> = {};
 let why = 'not run', beforeShorts = '';
 const w = window as W;
-w.__tvDeskInfo = (): string => [`${why} mounted ${mounted ?? 'none'}`, ...(['watch', 'shorts'] as const).map((k) => `${frames[k] ? (frames[k]!.isConnected ? 'made' : 'gone') : 'none'} loads ${loads[k]} ${ready[k] ? 'ready' : 'not ready'}`)].join('|');
+type Hosts = Partial<Record<'watch' | 'shorts', { host: HTMLElement }>>;
+const hosts = (): Hosts | undefined => w.__tvUiHosts as Hosts | undefined;
+const hostOf = (k: 'watch' | 'shorts'): HTMLElement | null => hosts()?.[k]?.host ?? null;
+const isReady = (k: 'watch' | 'shorts'): boolean => !!ready[k] || !!(w.__tvUiReady as Record<string, boolean> | undefined)?.[k];
+// for the diagnostics report (host.ts reads it): were the screens made, did they say they were ready, where is the video
+w.__tvDeskInfo = (): string => [`${why} mounted ${mounted ?? 'none'} video ${moved ? 'ours' : 'youtube'}`, ...(['watch', 'shorts'] as const).map((k) => `${hostOf(k) ? 'made' : 'none'} ${isReady(k) ? 'ready' : 'not ready'}`)].join('|');
 
-function post(fn: string, arg: string, to: HTMLIFrameElement | null | undefined = frame): void { try { to?.contentWindow?.postMessage({ tvDesk: 1, fn, arg }, '*'); } catch { /* frame gone */ } }
+/** A call into one of TurboViewer's screens (watch-ui.ts, shorts-ui.ts): the same window, so a plain call. */
+function post(fn: string, arg: string): void { const f = w[fn]; if (typeof f === 'function') { try { (f as (a: string) => void)(arg); } catch (e) { console.warn('[TurboViewer]', fn, e); } } }
 /** Something worth knowing in the next diagnostics report (names and numbers only; the background keeps the last few). */
 function report(json: string): void {
   try { const e = JSON.parse(json) as unknown; if (e && typeof e === 'object') void Promise.resolve(rt().sendMessage?.({ type: 'desk-event', e })).catch(() => undefined); } catch { /* ignore */ }
@@ -37,22 +39,78 @@ let related = '';
 document.addEventListener('tv-feed', (e) => {
   const j = String((e as CustomEvent).detail || '');
   if (j.length > 400_000 || j === related) return;
-  related = j; if (ready.watch) post('__tvWatchRelated', j, frames.watch);
+  related = j; if (isReady('watch')) post('__tvWatchRelated', j);
 });
+
+// ---- YouTube's real <video>, moved into our screen ------------------------------------------------------------------------------------------------------
+// (owner, 2026-12-15: "rip the element from the youtube.com page into the turboviewer elements") The element itself moves (YouTube's player keeps its
+// reference and keeps feeding it); it goes back where it came from when our screen closes. Captions move with it, inside a box with the player's class
+// so YouTube's caption styles still apply. Moving an element within a document in one go does not stop it playing.
+let moved: HTMLVideoElement | null = null, movedFrom: { parent: Element; next: Node | null } | null = null;
+let cc: HTMLElement | null = null, ccFrom: { parent: Element; next: Node | null } | null = null, ccBox: HTMLElement | null = null;
+let pulledBack = 0;
+const youtubeVideo = (k: 'watch' | 'shorts'): HTMLVideoElement | null => k === 'watch'
+  ? document.querySelector<HTMLVideoElement>('#movie_player video.html5-main-video, #movie_player video')
+  : document.querySelector<HTMLVideoElement>('ytd-reel-video-renderer[is-active] video, #shorts-player video, ytd-shorts video.html5-main-video') ?? activeVideo(document);
+function putBack(): void {
+  if (moved && movedFrom?.parent.isConnected) { try { movedFrom.parent.insertBefore(moved, movedFrom.next?.parentNode === movedFrom.parent ? movedFrom.next : null); } catch { /* the player was rebuilt */ } }
+  if (moved) moved.removeAttribute('slot');
+  if (cc && ccFrom?.parent.isConnected) { try { ccFrom.parent.insertBefore(cc, ccFrom.next?.parentNode === ccFrom.parent ? ccFrom.next : null); } catch { /* ignore */ } }
+  ccBox?.remove(); ccBox = null;
+  moved = null; movedFrom = null; cc = null; ccFrom = null;
+}
+/** Keeps the right video in the screen that is up: the one YouTube plays now (a new Short, a new player after an ad). */
+function keepVideo(): void {
+  const k = mounted, host = k ? hostOf(k) : null;
+  if (!k || !host) { if (moved) putBack(); return; }
+  if (moved && moved.parentElement === host) {
+    // YouTube may have made a new <video> (a new player, a Short scrolled in): follow it
+    const now = youtubeVideo(k);
+    if (!now || now === moved) return;
+  } else if (moved && moved.parentElement !== host) {
+    // YouTube took it back into its own player: say so in the report (once in a while) and take it again
+    if (pulledBack++ % 20 === 0) report(JSON.stringify({ e: 'video-pulled-back', kind: k, n: pulledBack }));
+    moved = null;
+  }
+  if (moved) putBack();
+  const v = youtubeVideo(k);
+  if (!v || v.closest('.tv-ui-host')) return;
+  movedFrom = { parent: v.parentElement!, next: v.nextSibling };
+  v.slot = 'video';
+  host.prepend(v);
+  moved = v;
+  if (k === 'watch') {
+    const c = document.querySelector<HTMLElement>('#movie_player .ytp-caption-window-container');
+    if (c && c.parentElement) {
+      ccFrom = { parent: c.parentElement, next: c.nextSibling };
+      ccBox = document.createElement('div'); ccBox.className = 'html5-video-player tv-cc'; ccBox.slot = 'cc';
+      ccBox.appendChild(c); host.appendChild(ccBox); cc = c;
+    }
+  }
+  report(JSON.stringify({ e: 'video-moved', kind: k, playing: !v.paused, ready: v.readyState }));
+}
 
 function wire(): void {
   if (wired) return;
   wired = true;
-  // the bridge the YouTube-side scripts talk to (the Android app's TVBridge), here forwarding to the iframe
+  // the bridge the YouTube-side scripts talk to (the Android app's TVBridge), here straight into our screens
   (w as unknown as Record<string, unknown>).TVBridge = {
     watch: (j: string) => post('__tvWatchState', j), watchInfo: (j: string) => post('__tvWatchInfo', j), watchComments: (j: string) => post('__tvWatchComments', j),
     shorts: (j: string) => post('__tvShortsState', j), shortsComments: (j: string) => post('__tvShortsComments', j),
     event: report, feed: () => undefined, nav: () => undefined, mini: () => undefined, post: () => undefined,
   };
-  // the queue TurboViewer's Home fills ("Add to queue", takeover.ts): when a video ends on our screen, the next one in it plays
+  // full screen is our player screen's, with the video in it (watch-page.ts asks for this element)
+  w.__tvFullEl = () => hostOf('watch');
+  document.addEventListener('fullscreenchange', () => {
+    const fs = !!document.fullscreenElement && document.fullscreenElement === hostOf('watch');
+    if (mounted !== 'watch') return;
+    post('__tvWatchMode', fs ? 'fs' : mini ? 'mini' : 'full');
+    if (fs) setBox(0, 0, innerWidth, innerHeight); else if (mini) placeMini(); else layoutPlayer();
+  });
+  // the queue TurboViewer's Home fills ("Add to queue"): when a video ends on our screen, the next one in it plays
   document.addEventListener('ended', (e) => {
     const q = w.__tvQueue as string[] | undefined, v = e.target as HTMLVideoElement | null;
-    if (mounted !== 'watch' || !q?.length || !v || v.tagName !== 'VIDEO' || v !== activeVideo(document)) return;
+    if (mounted !== 'watch' || !q?.length || !v || v.tagName !== 'VIDEO' || v !== moved) return;
     const next = q.shift()!;
     (w.__tvDeskLoading as ((p: string) => void) | undefined)?.(next);
     goTo(next);
@@ -60,61 +118,28 @@ function wire(): void {
   }, true);
   // tapping an up-next card: YouTube's own page moves in the background (no new document when it can), our screen stays
   w.__tvGo = (p: string) => { if (/^\/(watch\?v=[\w-]{6,20}|shorts\/[\w-]{6,20})$/.test(p)) goTo(p); };
-  window.addEventListener('message', (e) => {
-    const kind = (['watch', 'shorts'] as const).find((k) => frames[k] && e.source === frames[k]!.contentWindow);
-    if (!kind) return;
-    const m = (e.data as { tvDeskUi?: { t?: string; j?: string; id?: string } } | null)?.tvDeskUi; if (!m) return;
-    if (m.t === 'cmd' && typeof m.j === 'string' && m.j.length < 2000) {
-      // the screen's own way out (desktop). From Shorts it goes back to the page the Shorts were opened from: every Short swiped past is a step in the
-      // browser's history, so history.back() only went to the previous Short (round 22, owner: "didn't take me back to the right page")
-      // (round 23) the corner player on a computer, like the phone's: i, the screen's Home, swipe down -> corner; tap -> back; close -> pause and leave it
-      if (kind === 'watch' && /^\{"a":"(mini|home)"\}$/.test(m.j)) { enterMini(); return; }
-      if (kind === 'watch' && m.j === '{"a":"expand"}') { exitMini(true); return; }
-      if (kind === 'watch' && m.j === '{"a":"close"}') { activeVideo(document)?.pause(); exitMini(false); return; }
-      if (/^\{"a":"(home|back)"\}$/.test(m.j)) { activeVideo(document)?.pause(); if (!m.j.includes('back')) goTo('/'); else if (kind === 'shorts') goTo(beforeShorts || '/'); else if (history.length > 1) history.back(); else goTo('/'); return; }
-      const f = kind === 'shorts' ? w.__tvShortsCmd : w.__tvWatchCmd;
-      if (typeof f === 'function') (f as (j: string) => void)(m.j);
-    } else if (m.t === 'ready') {
-      ready[kind] = true; if (kind === mounted) { w.__tvDeskReady = true; w.__tvDeskShownAt = Date.now(); }
-      const to = frames[kind];
-      post('__tvWatchFlags', JSON.stringify({ thumbs: true, pics: true }), to);
-      if (kind === 'watch' && related) post('__tvWatchRelated', related, to);
-      if (kind === mounted) post('__tvShortsShown', '', to);
-      report(JSON.stringify({ e: 'desk-ready', kind, ms: Math.round(performance.now()) }));
-    } else if (m.t === 'share' && typeof m.id === 'string' && /^[\w-]{6,20}$/.test(m.id)) {
-      try { void navigator.clipboard.writeText(`https://youtu.be/${m.id}`); } catch { /* no clipboard here */ }
-    }
-  });
 }
+// what the screens say (desk-bridge.ts): commands for YouTube's player, ready, share
+w.__tvDeskUi = (kind: 'watch' | 'shorts', m: { t?: string; j?: string; id?: string }): void => {
+  if (kind !== 'watch' && kind !== 'shorts') return;
+  if (m.t === 'cmd' && typeof m.j === 'string' && m.j.length < 2000) {
+    // the corner player on a computer: i, the screen's Home, swipe down -> corner; tap -> back; close -> pause and leave it
+    if (kind === 'watch' && /^\{"a":"(mini|home)"\}$/.test(m.j)) { enterMini(); return; }
+    if (kind === 'watch' && m.j === '{"a":"expand"}') { exitMini(true); return; }
+    if (kind === 'watch' && m.j === '{"a":"close"}') { moved?.pause(); exitMini(false); return; }
+    // the screen's own way out. From Shorts it goes back to the page the Shorts were opened from (every Short is a step in the browser's history)
+    if (/^\{"a":"(home|back)"\}$/.test(m.j)) { (moved ?? activeVideo(document))?.pause(); if (!m.j.includes('back')) goTo('/'); else if (kind === 'shorts') goTo(beforeShorts || '/'); else if (history.length > 1) history.back(); else goTo('/'); return; }
+    const f = kind === 'shorts' ? w.__tvShortsCmd : w.__tvWatchCmd;
+    if (typeof f === 'function') (f as (j: string) => void)(m.j);
+  } else if (m.t === 'ready') {
+    ready[kind] = true; if (kind === mounted) { w.__tvDeskReady = true; w.__tvDeskShownAt = Date.now(); }
+    post('__tvWatchFlags', JSON.stringify({ thumbs: true, pics: true }));
+    if (kind === 'watch' && related) post('__tvWatchRelated', related);
+    if (kind === mounted && kind === 'shorts') post('__tvShortsShown', '');
+    report(JSON.stringify({ e: 'desk-ready', kind, ms: Math.round(performance.now()) }));
+  }
+};
 
-// around a Short on a computer: TurboViewer's own background with a way back, instead of YouTube's page (its side bar and top bar)
-let backdrop: HTMLElement | null = null, backdropBg = '#0f0f0f';
-function showBackdrop(on: boolean): void {
-  if (!on) { backdrop?.remove(); backdrop = null; return; }
-  if (backdrop?.isConnected) return;
-  const b = document.createElement('div'); b.id = 'tv-desk-backdrop';
-  b.style.cssText = `position:fixed;inset:0;z-index:2147482999;background:${backdropBg}`;
-  const home = document.createElement('button'); home.type = 'button'; home.textContent = '‹  Back'; home.title = 'Back';
-  home.style.cssText = 'all:unset;position:absolute;left:16px;top:14px;padding:10px 16px;border-radius:999px;background:rgba(255,255,255,.1);color:#fff;font:600 14px system-ui,sans-serif;cursor:pointer';
-  home.addEventListener('click', () => { activeVideo(document)?.pause(); goTo(beforeShorts || '/'); }); // back where the Shorts were opened from (round 22)
-  b.appendChild(home);
-  // the wheel beside the Short moves between Shorts too
-  let wheelAt = 0;
-  b.addEventListener('wheel', (e) => {
-    e.preventDefault(); if (Math.abs(e.deltaY) < 30 || Date.now() - wheelAt < 700) return; wheelAt = Date.now();
-    (w.__tvShortsCmd as ((j: string) => void) | undefined)?.(JSON.stringify({ a: e.deltaY > 0 ? 'next' : 'prev' }));
-  }, { passive: false });
-  // a child of <html>, not of YouTube's <body>: the body is hidden while our screens are up, and anything inside it with it
-  document.documentElement.appendChild(b);
-  backdrop = b;
-}
-/** The backdrop has a hole exactly where the Short plays, so YouTube's picture shows through it and nothing else of YouTube's page does. */
-function holeAt(r: DOMRect | null): void {
-  if (!backdrop) return;
-  if (!r) { backdrop.style.clipPath = ''; return; }
-  const l = Math.round(r.left), t = Math.round(r.top), rt2 = Math.round(r.right), b = Math.round(r.bottom);
-  backdrop.style.clipPath = `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${l}px ${t}px, ${rt2}px ${t}px, ${rt2}px ${b}px, ${l}px ${b}px, ${l}px ${t}px)`;
-}
 let shortsNudges = 0, shortsWake = 0, shortsMountedAt = 0;
 /**
  * (2026-12-14, owner: "the shorts player still doesn't display a short until the first scroll down and then back up") a resize alone did not do it:
@@ -139,61 +164,48 @@ function wakeFirstShort(v: HTMLVideoElement | null): void {
     report(JSON.stringify({ e: 'shorts-wake', how: down ? 'step' : 'none' }));
   }
 }
+/** The Short on screen is YouTube's; keep it laid out the size of our Shorts box so it loads the picture at that size, and wake it when it sits still. */
 function placeShorts(): void {
-  if (!frame || mounted !== 'shorts') return;
-  const v = activeVideo(document);
-  let r = v?.getBoundingClientRect();
-  // (round 23) the first Short's <video> can be 0x0 until it starts (owner: no picture until a step down and back up); the active reel's player box
-  // stands in, and YouTube is told the window changed so it lays the picture out
-  if (!r || r.width < 80 || r.height < 120) {
-    const box = document.querySelector('ytd-reel-video-renderer[is-active] #shorts-player, ytd-reel-video-renderer[is-active] #player-container, ytd-reel-video-renderer[is-active] .player-container');
-    r = box?.getBoundingClientRect();
-    if (shortsNudges < 6) { shortsNudges++; window.dispatchEvent(new Event('resize')); }
-  }
+  if (mounted !== 'shorts') return;
+  const v = youtubeVideo('shorts');
+  // (round 23) the first Short's <video> can be 0x0 until it starts; YouTube is told the window changed so it lays the picture out
+  if ((!v || v.videoWidth === 0) && shortsNudges < 6) { shortsNudges++; window.dispatchEvent(new Event('resize')); }
   wakeFirstShort(v);
-  if (!r || r.width < 80 || r.height < 120) return;
-  holeAt(r);
-  const s = frame.style;
-  s.left = Math.round(r.left) + 'px'; s.top = Math.round(r.top) + 'px'; s.width = Math.round(r.width) + 'px'; s.height = Math.round(r.height) + 'px';
+  keepVideo();
 }
 
-// A screen not in use stays loaded and drawn (an iframe that is not drawn runs no animation frames and would only finish loading once shown), but invisible
-// and out of the way, so opening a video or a Short shows its screen at once.
-const HIDDEN = 'position:fixed;inset:0;width:100%;height:100%;border:0;z-index:-1;background:transparent;color-scheme:normal;opacity:0;pointer-events:none;visibility:visible';
-// While TurboViewer's video screen is up, YouTube's page is out of sight and cannot scroll; only its player shows, laid where our screen puts the video
-// (owner, round 19: "I can scroll a fully functioning youtube.com with the only broken thing being the video player").
-const LAYOUT_CSS = 'html.tv-desk-watch,html.tv-desk-watch body,html.tv-desk-shorts,html.tv-desk-shorts body{overflow:hidden!important}'
-  + 'html.tv-desk-watch body{visibility:hidden!important}'
-  + 'html.tv-desk-watch #movie_player{visibility:visible!important}'
-  // YouTube's own suggestions column and comments are never seen under our screen: not drawn, so their
-  // pictures and lazy loads never start (our screen reads the same data from the page's responses).
-  + 'html.tv-desk-watch ytd-watch-flexy #secondary,html.tv-desk-watch ytd-watch-flexy ytd-comments,html.tv-desk-watch ytd-watch-flexy #chat-container{display:none!important}'
-  // a transformed or contained parent would turn the player's fixed place into one relative to that parent (and push it off screen)
+// While TurboViewer's video screen is up, YouTube's page is out of sight (host.ts hides its whole <body>). Its player stays laid out, at the size and
+// place of our video region, so YouTube picks the quality and sizes for the real box; the <video> itself is in our screen (keepVideo).
+const LAYOUT_CSS = 'html.tv-desk-watch ytd-watch-flexy #secondary,html.tv-desk-watch ytd-watch-flexy ytd-comments,html.tv-desk-watch ytd-watch-flexy #chat-container{display:none!important}'
+  // a transformed or contained parent would turn the player's fixed place into one relative to that parent
   + 'html.tv-desk-watch :has(#movie_player){transform:none!important;filter:none!important;contain:none!important;perspective:none!important;will-change:auto!important}'
-  + 'html.tv-desk-watch #movie_player:not(:fullscreen){position:fixed!important;left:var(--tvp-l,0)!important;top:var(--tvp-t,56px)!important;'
-  + 'width:var(--tvp-w,100vw)!important;height:var(--tvp-h,56.25vw)!important;max-width:none!important;max-height:none!important;margin:0!important;transform:none!important;z-index:2147482990!important}'
-  // the corner player sits above TurboViewer's own page (takeover.ts' frame is at 2147483600)
-  + 'html.tv-desk-mini #movie_player:not(:fullscreen){z-index:2147483640!important;border-radius:12px;overflow:hidden}'
-  // YouTube's own mini player (its i key) is never used: ours is the corner player (round 23, owner: it showed behind and clipped into the Shorts screen)
-  + 'ytd-miniplayer,.ytp-miniplayer-ui{display:none!important}';
+  + 'html.tv-desk-watch #movie_player{position:fixed!important;left:var(--tvp-l,0)!important;top:var(--tvp-t,56px)!important;'
+  + 'width:var(--tvp-w,100vw)!important;height:var(--tvp-h,56.25vw)!important;max-width:none!important;max-height:none!important;margin:0!important;transform:none!important}'
+  // YouTube's own mini player (its i key) is never used: ours is the corner player
+  + 'ytd-miniplayer,.ytp-miniplayer-ui{display:none!important}'
+  // the corner player is our watch screen made small: a box in the bottom right above TurboViewer's page
+  + 'body#tv-body>#tv-watch-host.tv-corner{inset:auto!important;left:var(--tvm-l)!important;top:var(--tvm-t)!important;width:var(--tvm-w)!important;height:var(--tvm-h)!important;'
+  + 'border-radius:12px;overflow:hidden;contain:strict;z-index:2147482500!important;box-shadow:0 8px 28px rgba(0,0,0,.45)}';
 function ensureLayoutCss(): void {
   if (document.getElementById('tv-desk-layout')) return;
   const st = document.createElement('style'); st.id = 'tv-desk-layout'; st.textContent = LAYOUT_CSS;
-  (document.head ?? document.documentElement).appendChild(st);
+  document.documentElement.appendChild(st);
+}
+function setBox(l: number, t: number, wd: number, ht: number): void {
+  const r = document.documentElement.style, was = r.getPropertyValue('--tvp-w');
+  r.setProperty('--tvp-l', l + 'px'); r.setProperty('--tvp-t', t + 'px'); r.setProperty('--tvp-w', wd + 'px'); r.setProperty('--tvp-h', ht + 'px');
+  if (was !== wd + 'px') { try { window.dispatchEvent(new Event('resize')); } catch { /* ignore */ } } // YouTube sizes the picture to its player on a resize
 }
 /** Where the video goes on a computer: 56 px down (our bar), centred, as wide as fits while leaving room below for the title. */
 function layoutPlayer(): void {
   const W = innerWidth, H = innerHeight, top = 56;
   const wd = Math.round(Math.max(240, Math.min(W - 48, 1600, Math.max(320, (H - top - 150) * 16 / 9))));
-  const ht = Math.round(wd * 9 / 16), left = Math.round((W - wd) / 2);
-  const r = document.documentElement.style, was = r.getPropertyValue('--tvp-w');
-  r.setProperty('--tvp-l', left + 'px'); r.setProperty('--tvp-t', top + 'px'); r.setProperty('--tvp-w', wd + 'px'); r.setProperty('--tvp-h', ht + 'px');
-  if (was !== wd + 'px') { try { window.dispatchEvent(new Event('resize')); } catch { /* ignore */ } } // YouTube sizes the picture to its player on a resize
+  setBox(Math.round((W - wd) / 2), top, wd, Math.round(wd * 9 / 16));
 }
-addEventListener('resize', () => { if (mounted === 'watch' && !mini) layoutPlayer(); });
+addEventListener('resize', () => { if (mounted === 'watch' && !mini && !document.fullscreenElement) layoutPlayer(); else if (mini) placeMini(); });
 
-// The corner player on a computer: YouTube's page stays on the video (so it keeps playing), TurboViewer's Home comes over it and the player and our mini
-// controls sit in the bottom right corner above it.
+// The corner player: our watch screen, with the video still in it, shrinks to a box in the bottom right; TurboViewer's Home shows under it.
+// YouTube's page stays on the video (so it keeps playing); the address stays /watch.
 let mini = false;
 function miniBox(): { l: number; t: number; wd: number; ht: number } {
   const wd = Math.round(Math.min(400, Math.max(260, innerWidth * 0.28))), ht = Math.round(wd * 9 / 16);
@@ -201,101 +213,72 @@ function miniBox(): { l: number; t: number; wd: number; ht: number } {
 }
 function placeMini(): void {
   const b = miniBox(), r = document.documentElement.style;
-  r.setProperty('--tvp-l', b.l + 'px'); r.setProperty('--tvp-t', b.t + 'px'); r.setProperty('--tvp-w', b.wd + 'px'); r.setProperty('--tvp-h', b.ht + 'px');
-  if (frame) frame.style.cssText = `position:fixed;left:${b.l}px;top:${b.t}px;width:${b.wd}px;height:${b.ht}px;border:0;border-radius:12px;z-index:2147483647;background:transparent;color-scheme:normal;display:block;visibility:visible;pointer-events:auto`;
-  try { window.dispatchEvent(new Event('resize')); } catch { /* ignore */ }
+  r.setProperty('--tvm-l', b.l + 'px'); r.setProperty('--tvm-t', b.t + 'px'); r.setProperty('--tvm-w', b.wd + 'px'); r.setProperty('--tvm-h', b.ht + 'px');
+  setBox(b.l, b.t, b.wd, b.ht);
 }
-// (2026-12-15, owner: the corner player could not be clicked; cause not found by reading) a click that reaches youtube.com's own document inside the
-// corner box never reached our frame: it is handled here the same way (top left play/pause, top right close, elsewhere back to the full screen) and
-// reported as 'mini-click-parent', so the next report says whether the frame is being bypassed
-document.addEventListener('pointerup', (e) => {
-  if (!mini || e.button !== 0) return;
-  const b = miniBox(), x = e.clientX - b.l, y = e.clientY - b.t;
-  if (x < 0 || y < 0 || x > b.wd || y > b.ht) return;
-  e.preventDefault(); e.stopPropagation();
-  const where = y < 46 && x < 46 ? 'toggle' : y < 46 && x > b.wd - 46 ? 'close' : 'expand';
-  report(JSON.stringify({ e: 'mini-click-parent', where, on: String((e.target as Element | null)?.tagName ?? '').toLowerCase().slice(0, 30) }));
-  if (where === 'toggle') { const v = activeVideo(document); if (v) { if (v.paused) void v.play().catch(() => {}); else v.pause(); } }
-  else if (where === 'close') { activeVideo(document)?.pause(); exitMini(false); }
-  else exitMini(true);
-}, true);
 function enterMini(): void {
   if (mounted !== 'watch' || mini) return;
+  const host = hostOf('watch');
   mini = true; document.documentElement.classList.add('tv-desk-mini');
   beforeShorts = '/';
-  placeMini(); post('__tvWatchMode', 'mini');
+  placeMini(); host?.classList.add('tv-corner'); post('__tvWatchMode', 'mini');
   (w.__tvMiniApp as ((on: boolean) => void) | undefined)?.(true);
+  try { host?.animate([{ opacity: 0, transform: 'scale(.9)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: 'cubic-bezier(.2,.85,.3,1)' }); } catch { /* no animation */ }
   report(JSON.stringify({ e: 'mini-enter', how: 'desk' }));
 }
 /** expand: back to the full video screen; otherwise the corner closes (the video was paused) and TurboViewer's page stays. */
 function exitMini(expand: boolean): void {
   if (!mini) return;
   mini = false; document.documentElement.classList.remove('tv-desk-mini');
+  hostOf('watch')?.classList.remove('tv-corner');
   post('__tvWatchMode', 'full');
   (w.__tvMiniApp as ((on: boolean, keep?: boolean) => void) | undefined)?.(false, !expand);
-  if (expand && frame) { frame.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0;z-index:2147483000;background:transparent;color-scheme:normal;display:block;visibility:visible'; layoutPlayer(); }
-  else if (!expand) { hide(); goTo('/'); }
+  if (expand) layoutPlayer();
+  else { hide(); goTo('/'); }
   report(JSON.stringify({ e: 'mini-exit', expand }));
 }
 w.__tvDeskMiniExpand = () => exitMini(true);
-// i on YouTube's own document (when the keyboard is not in one of our frames): our corner player, never YouTube's
+// i: our corner player, never YouTube's (YouTube no longer hears trusted keys while our page is up: main-desk.ts)
 window.addEventListener('keydown', (e) => {
   if (e.key !== 'i' || e.ctrlKey || e.metaKey || e.altKey || mounted !== 'watch') return;
-  const t = e.target as HTMLElement | null; if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+  const t = (e.composedPath()[0] ?? e.target) as HTMLElement | null; if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
   e.preventDefault(); e.stopImmediatePropagation();
   if (mini) exitMini(true); else enterMini();
 }, true);
-addEventListener('resize', () => { if (mini) { const b = miniBox(); if (frame && frame.style.width !== b.wd + 'px') placeMini(); } });
 
 function hide(): void {
   // leaving the video screen for anything but the corner player stops the video (as on the phone), so it never plays on behind the Shorts screen
-  if (mounted === 'watch' && !mini) { try { (document.querySelector('#movie_player video') as HTMLVideoElement | null)?.pause(); } catch { /* ignore */ } }
-  if (mini) { mini = false; document.documentElement.classList.remove('tv-desk-mini'); (w.__tvMiniApp as ((on: boolean, keep?: boolean) => void) | undefined)?.(false, true); }
-  clearInterval(posTimer); posTimer = 0; showBackdrop(false);
-  if (frame) frame.style.cssText = HIDDEN;
-  frame = null; mounted = null; w.__tvDeskReady = false;
+  if (mounted && !mini) { try { (moved ?? youtubeVideo(mounted))?.pause(); } catch { /* ignore */ } }
+  if (mini) { mini = false; document.documentElement.classList.remove('tv-desk-mini'); hostOf('watch')?.classList.remove('tv-corner'); (w.__tvMiniApp as ((on: boolean, keep?: boolean) => void) | undefined)?.(false, true); }
+  if (document.fullscreenElement && document.fullscreenElement.classList.contains('tv-ui-host')) void document.exitFullscreen().catch(() => undefined);
+  clearInterval(posTimer); posTimer = 0;
+  putBack();
+  for (const k of ['watch', 'shorts'] as const) { const h = hostOf(k); if (h) h.hidden = true; }
+  mounted = null; w.__tvDeskReady = false;
   document.documentElement.classList.remove('tv-desk-watch', 'tv-desk-shorts');
 }
-function unmount(): void {
-  hide();
-  for (const k of ['watch', 'shorts'] as const) { frames[k]?.remove(); delete frames[k]; ready[k] = false; }
-}
-/** Both screens are loaded as soon as the switch is on (round 19: a video used to wait ~4 s on a blank page while its screen loaded). */
-function make(kind: 'watch' | 'shorts'): HTMLIFrameElement {
-  let f = frames[kind];
-  if (f && f.isConnected) return f;
-  f = document.createElement('iframe');
-  f.id = 'tv-desk-' + kind; f.setAttribute('allow', 'clipboard-write; fullscreen');
-  f.style.cssText = HIDDEN;
-  f.addEventListener('load', () => { loads[kind]++; });
-  f.src = rt().getURL(`${kind === 'watch' ? 'watch-ui' : 'shorts-ui'}.html?desk=1`);
-  // a child of <html>: YouTube's <body> is hidden under TurboViewer (takeover.ts, the layout below), and a frame inside it would be hidden too (round 20)
-  document.documentElement.appendChild(f);
-  frames[kind] = f; ready[kind] = false;
-  return f;
-}
-function preload(): void { make('watch'); make('shorts'); }
-// TurboViewer's page asked for a video or a Short (takeover.ts): its screen shows that one's picture at once, before YouTube's page has moved
+// TurboViewer's page asked for a video or a Short (host.ts): its screen shows that one's picture at once, before YouTube's page has moved
 w.__tvDeskLoading = (path: string) => {
   const s = /^\/shorts\/([\w-]{6,20})$/.exec(path)?.[1], v = /^\/watch\?v=([\w-]{6,20})/.exec(path)?.[1];
-  if (s && ready.shorts) post('__tvShortsLoading', s, frames.shorts);
-  if (v && ready.watch) { lastVideo = v; post('__tvWatchLoading', v, frames.watch); }
+  if (s && isReady('shorts')) post('__tvShortsLoading', s);
+  if (v && isReady('watch')) { lastVideo = v; post('__tvWatchLoading', v); }
 };
 
+let mountTries = 0;
 function mount(kind: Exclude<Kind, null>): void {
+  const host = hostOf(kind);
+  // the screens are made by app.js, loaded a moment after this script: try again shortly
+  if (!host) { if (mountTries++ < 100) setTimeout(() => { if (kindOf() === kind && mounted !== kind) mount(kind); }, 100); return; }
   hide();
   ensureLayoutCss();
-  const f = make(kind);
-  // color-scheme: the same as the page inside asks for (watch-ui-page.css), or the browser paints the frame opaque over the video
-  f.style.cssText = kind === 'watch'
-    ? 'position:fixed;inset:0;width:100%;height:100%;border:0;z-index:2147483000;background:transparent;color-scheme:normal;display:block;visibility:visible'
-    : 'position:fixed;left:0;top:0;width:0;height:0;border:0;z-index:2147483000;background:transparent;color-scheme:normal;display:block;visibility:visible';
-  frame = f; mounted = kind; w.__tvDeskReady = !!ready[kind]; w.__tvDeskShownAt = Date.now();
+  host.hidden = false;
+  mounted = kind; w.__tvDeskReady = isReady(kind); w.__tvDeskShownAt = Date.now();
   document.documentElement.classList.add(kind === 'watch' ? 'tv-desk-watch' : 'tv-desk-shorts');
   // the screen comes in the way the app's screens do (owner: "page pop in animations like how mobile has it")
-  try { f.animate(kind === 'watch' ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0, transform: 'translateY(18px)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2,.85,.3,1)' }); } catch { /* no animation */ }
-  if (kind === 'shorts') { shortsNudges = 0; shortsWake = 0; shortsMountedAt = Date.now(); showBackdrop(true); posTimer = window.setInterval(placeShorts, 250); placeShorts(); if (ready.shorts) post('__tvShortsShown', ''); }
-  else { try { window.scrollTo(0, 0); } catch { /* ignore */ } layoutPlayer(); lastVideo = ''; videoChanged(); }
+  try { host.animate(kind === 'watch' ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0, transform: 'translateY(18px)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2,.85,.3,1)' }); } catch { /* no animation */ }
+  if (kind === 'shorts') { shortsNudges = 0; shortsWake = 0; shortsMountedAt = Date.now(); placeShorts(); if (isReady('shorts')) post('__tvShortsShown', ''); }
+  else { layoutPlayer(); lastVideo = ''; videoChanged(); keepVideo(); }
+  posTimer = window.setInterval(() => { if (kind === 'shorts') placeShorts(); else keepVideo(); }, 250);
 }
 /** Another video in the same screen: its loading cover until the new video's state arrives (the old title and picture never show over the new one). */
 function videoChanged(): void {
@@ -306,20 +289,19 @@ function videoChanged(): void {
 
 /** Called with every look the page gets (and when the address changes): turns the desktop screens on or off. */
 export function desktopOwn(look: Look): void {
-  if (look.theme?.bg && /^#[0-9a-f]{6}$/i.test(look.theme.bg)) backdropBg = look.theme.bg;
   const want = !!look.ownPlayer && location.hostname === 'www.youtube.com';
-  if (want !== on || w.__tvDeskWanted === undefined) { // the first call always decides: takeover.ts waits for a video's screen only when this says yes
+  if (want !== on || w.__tvDeskWanted === undefined) { // the first call always decides: host.ts waits for a video's screen only when this says yes
     on = want;
     why = !look.ownPlayer ? 'switch off' : want ? 'on' : 'not www';
-    w.__TV_OWN_WATCH = want; w.__tvDeskWanted = want; // takeover.ts keeps its cover over a video page until this screen is ready
+    w.__TV_OWN_WATCH = want; w.__tvDeskWanted = want; // host.ts keeps its loading screen over a video page until this screen is ready
     w.__tvDeskShorts = want;
-    if (want) { wire(); preload(); if (!shortsStarted) { shortsStarted = true; w.__TV_OWN_SHORTS = true; startShortsPage(w as never, () => undefined); } }
+    if (want) { wire(); if (!shortsStarted) { shortsStarted = true; w.__TV_OWN_SHORTS = true; startShortsPage(w as never, () => undefined); } }
     (w.__tvOwnShorts as ((o: boolean) => void) | undefined)?.(want);
-    if (!want) unmount();
+    if (!want) hide();
   }
   if (!on) return;
   const k = kindOf();
-  // (2026-12-14) with the corner player up, TurboViewer's page is what shows (the address stays /watch): Back from Shorts goes there, not into the video
+  // with the corner player up, TurboViewer's page is what shows (the address stays /watch): Back from Shorts goes there, not into the video
   if (k !== 'shorts' && !/^\/shorts/.test(location.pathname)) beforeShorts = mini ? '/' : location.pathname + location.search;
   if (k !== mounted) { if (k) mount(k); else hide(); }
   videoChanged();

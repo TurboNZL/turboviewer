@@ -45,9 +45,8 @@ notes?.onClicked.addListener((id) => {
 });
 api.alarms?.create('tw-live', { periodInMinutes: 5, delayInMinutes: 1 });
 
-// (2026-12-15, owner's list: block what is never seen, desktop too) While TurboViewer's own screens cover a youtube.com tab, the pictures, fonts and logging
-// that YouTube's covered page asks for are dropped for that tab alone (session rules with tabIds). Our own pages ask from the extension's origin, so
-// they are never matched; YouTube's player and video streams are never matched either. The rules go when YouTube's page shows again or the tab closes.
+// (2026-12-15, owner's list: block what is never seen, desktop too) While TurboViewer's page is up in a youtube.com tab, the web fonts and logging
+// that YouTube's hidden page asks for are dropped for that tab alone (session rules with tabIds). YouTube's player and video streams are never matched. The rules go when YouTube's page shows again or the tab closes.
 type Dnr = { updateSessionRules: (o: { removeRuleIds?: number[]; addRules?: unknown[] }) => Promise<void> };
 const dnr = (globalThis as unknown as { chrome?: { declarativeNetRequest?: Dnr } }).chrome?.declarativeNetRequest;
 const coverIds = (tab: number) => [1_000_000 + tab * 2, 1_000_001 + tab * 2];
@@ -55,12 +54,29 @@ async function coverTab(tab: number, on: boolean): Promise<void> {
   if (!dnr || !Number.isInteger(tab) || tab < 0 || tab > 500_000_000) return;
   const [a, b] = coverIds(tab);
   const addRules = on ? [
-    { id: a, priority: 2, action: { type: 'block' }, condition: { tabIds: [tab], initiatorDomains: ['youtube.com'], requestDomains: ['i.ytimg.com', 'i1.ytimg.com', 'i9.ytimg.com', 'yt3.ggpht.com', 'yt3.googleusercontent.com', 'fonts.gstatic.com', 'fonts.googleapis.com'], resourceTypes: ['image', 'font', 'stylesheet'] } },
+    // (2026-12-15) TurboViewer's page now lives in the same document, so thumbnails and channel pictures are never blocked here (ours need them);
+    // YouTube's own regions are display:none under our page (host.ts), so their lazy pictures never start. Its web fonts are only YouTube's.
+    { id: a, priority: 2, action: { type: 'block' }, condition: { tabIds: [tab], initiatorDomains: ['youtube.com'], requestDomains: ['fonts.gstatic.com', 'fonts.googleapis.com'], resourceTypes: ['font', 'stylesheet'] } },
     { id: b, priority: 2, action: { type: 'block' }, condition: { tabIds: [tab], initiatorDomains: ['youtube.com'], regexFilter: '^https://www\\.youtube\\.com/(youtubei/v1/log_event|csi_204|generate_204)', resourceTypes: ['xmlhttprequest', 'ping', 'image', 'other'] } },
   ] : [];
   try { await dnr.updateSessionRules({ removeRuleIds: [a, b], addRules }); } catch { /* an older browser: nothing blocked */ }
 }
 (api as unknown as { tabs: { onRemoved?: { addListener: (f: (id: number) => void) => void } } }).tabs.onRemoved?.addListener((id) => void coverTab(id, false));
+
+// (2026-12-15) the updater helper for TurboViewer's page in youtube.com (a content script cannot open native messaging): the page opens a port named
+// native:<host>, the background opens the real one and passes messages both ways. Only our own page, only our helper.
+type NPort = { name: string; sender?: { id?: string; url?: string; frameId?: number }; postMessage: (m: unknown) => void; disconnect: () => void; onMessage: { addListener: (f: (m: unknown) => void) => void }; onDisconnect: { addListener: (f: () => void) => void } };
+const rx = (globalThis as unknown as { chrome: { runtime: { onConnect?: { addListener: (f: (p: NPort) => void) => void }; connectNative?: (h: string) => NPort; lastError?: { message?: string } } } }).chrome.runtime;
+rx.onConnect?.addListener((page) => {
+  if (page.name !== 'native:com.turbonzl.turboviewer' || !page.sender || !ownPage(page.sender) || !rx.connectNative) return;
+  let helper: NPort;
+  try { helper = rx.connectNative('com.turbonzl.turboviewer'); } catch (e) { page.postMessage({ type: 'error', msg: String(e) }); page.disconnect(); return; }
+  let open = true;
+  helper.onMessage.addListener((m) => { if (open) page.postMessage(m); });
+  helper.onDisconnect.addListener(() => { if (!open) return; open = false; const msg = rx.lastError?.message; if (msg) page.postMessage({ type: 'error', msg }); page.disconnect(); });
+  page.onMessage.addListener((m) => { try { helper.postMessage(m); } catch { /* closed */ } });
+  page.onDisconnect.addListener(() => { open = false; try { helper.disconnect(); } catch { /* closed */ } });
+});
 
 api.runtime.onMessage.addListener((m, _sender, send) => {
   if ((m as { type?: string })?.type === 'cover') {
@@ -73,16 +89,16 @@ api.runtime.onMessage.addListener((m, _sender, send) => {
     putWatches([msg.watch]).then(() => { soon(); changed(); send({ ok: true }); }, (e) => send({ ok: false, error: String(e) }));
     return true; // answer asynchronously
   }
-  // the history for the client page shown inside youtube.com (db.ts remote()): only the extension's own pages may ask, never a content script
+  // the history for the client page shown inside youtube.com (db.ts remote()): the extension's own pages, and TurboViewer's page in youtube.com's
+  // top frame (host.ts, 2026-12-15: our content script, which YouTube's own scripts cannot reach; the isolated world is ours alone)
   if ((m as { type?: string })?.type === 'db') {
-    const sender = _sender as { id?: string; url?: string; tab?: unknown };
-    const own = api.runtime.getURL('');
-    if (sender?.id !== (api.runtime as unknown as { id?: string }).id || !sender?.url?.startsWith(own)) { send({ ok: false, error: 'not allowed' }); return false; }
+    const sender = _sender as { id?: string; url?: string; tab?: unknown; frameId?: number };
+    if (!ownPage(sender)) { send({ ok: false, error: 'not allowed' }); return false; }
     const d = m as { op: string; args: unknown[] };
     serveDb(d.op, Array.isArray(d.args) ? d.args : []).then((value) => { if (d.op !== 'allWatches' && d.op !== 'getMeta') changed(); send({ ok: true, value }); }, (e) => send({ ok: false, error: String(e) }));
     return true;
   }
-  // the layout of the page shown inside youtube.com (takeover.ts), for the next diagnostics report: flat records of numbers and short words only
+  // the layout of the page shown inside youtube.com (host.ts), for the next diagnostics report: flat records of numbers and short words only
   if ((m as { type?: string })?.type === 'frame-probe') {
     const sender = _sender as { url?: string };
     if (!sender?.url?.startsWith('https://www.youtube.com/')) { send({ ok: false }); return false; }
@@ -103,6 +119,12 @@ api.runtime.onMessage.addListener((m, _sender, send) => {
     void getMeta<Record<string, unknown>[]>('deskEvents', []).then((list) => setMeta('deskEvents', [...(Array.isArray(list) ? list : []), { ...e, at: Date.now() }].slice(-60)));
     send({ ok: true }); return false;
   }
+  // (2026-12-15) what TurboViewer's page needs that a content script has no API for (app-prep.ts): only our own page may ask
+  if (['reload', 'badge', 'perm-has', 'open-ext', 'xfetch'].includes(String(msg?.type))) {
+    const sender = _sender as { id?: string; url?: string; frameId?: number };
+    if (!ownPage(sender)) { send({ ok: false, error: 'not allowed' }); return false; }
+    return pageHelp(m as Record<string, unknown>, send);
+  }
   if (msg?.type === 'mirror-soon') { soon(); return false; }
   if (msg?.type === 'look') { getMeta('look', null).then((l) => send(l)); return true; }
   // Settings saved a new look: every youtube.com tab applies it now (they otherwise read it on load and when the tab comes back)
@@ -121,14 +143,53 @@ api.runtime.onMessage.addListener((m, _sender, send) => {
   return false;
 });
 
+/** An extension page of ours, or our content script in a youtube.com top frame (where TurboViewer's page now lives). */
+function ownPage(sender: { id?: string; url?: string; frameId?: number }): boolean {
+  if (sender?.id !== (api.runtime as unknown as { id?: string }).id) return false;
+  if (sender?.url?.startsWith(api.runtime.getURL(''))) return true;
+  return !!sender?.url?.startsWith('https://www.youtube.com/') && sender.frameId === 0;
+}
+type ChromeX = { runtime: { reload: () => void }; action?: { setBadgeText: (o: { text: string }) => unknown; setBadgeBackgroundColor: (o: { color: string }) => unknown }; permissions?: { contains: (p: unknown) => Promise<boolean> } };
+/** Calls TurboViewer's page makes from youtube.com (app-prep.ts polyfills them): a fixed list, each checked. */
+function pageHelp(m: Record<string, unknown>, send: (r: unknown) => void): boolean {
+  const x = (globalThis as unknown as { chrome: ChromeX }).chrome;
+  switch (m.type) {
+    case 'reload': send({ ok: true }); setTimeout(() => x.runtime.reload(), 50); return false;
+    case 'badge':
+      if (typeof m.text === 'string' && m.text.length < 8) void x.action?.setBadgeText({ text: m.text });
+      if (typeof m.color === 'string' && /^#[0-9a-f]{3,8}$/i.test(m.color)) void x.action?.setBadgeBackgroundColor({ color: m.color });
+      send({ ok: true }); return false;
+    case 'perm-has': Promise.resolve(x.permissions?.contains(m.p) ?? false).then((v) => send(!!v), () => send(false)); return true;
+    case 'open-ext': api.tabs.create({ url: api.runtime.getURL(`stats.html?direct=1&tab=${/^[a-z]{1,12}$/.test(String(m.tab)) ? m.tab : 'data'}`) }); send({ ok: true }); return false;
+    case 'xfetch': {
+      // only two kinds of address: Twitch's public GraphQL, and a paired device's sync address on the home network (LAN sync, http)
+      const url = String(m.url ?? '');
+      let u: URL; try { u = new URL(url); } catch { send({ error: 'bad address' }); return false; }
+      const lan = u.protocol === 'http:' && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|127\.)[\d.]+$/.test(u.hostname) && u.pathname.startsWith('/turboviewer-sync');
+      if (url !== TWITCH_GQL && !lan) { send({ error: 'address not allowed' }); return false; }
+      const method = m.method === 'POST' ? 'POST' : 'GET';
+      const headers = Object.fromEntries(Object.entries((m.headers && typeof m.headers === 'object' ? m.headers : {}) as Record<string, unknown>).filter(([k, v]) => /^(content-type|client-id)$/i.test(k) && typeof v === 'string').slice(0, 4)) as Record<string, string>;
+      const body = method === 'POST' && typeof m.body === 'string' && m.body.length < 20_000_000 ? m.body : undefined;
+      fetch(url, { method, headers, body, credentials: 'omit' }).then(async (r) => send({ ok: r.ok, status: r.status, text: await r.text() }), (e) => send({ error: String(e) }));
+      return true;
+    }
+  }
+  send({ ok: false }); return false;
+}
+
 function changed(): void {
+  // TurboViewer's page in youtube.com tabs (host.ts) is a content script: it hears only messages sent to its tab
+  try {
+    const tabs = api.tabs as unknown as { query?: (q: { url: string }) => Promise<{ id?: number }[]>; sendMessage?: (id: number, m: unknown) => Promise<unknown> };
+    void Promise.resolve(tabs.query?.({ url: 'https://www.youtube.com/*' })).then((list) => { for (const t of list ?? []) if (t.id != null) void Promise.resolve(tabs.sendMessage?.(t.id, { type: 'changed' })).catch(() => undefined); }).catch(() => undefined);
+  } catch { /* no tabs */ }
   try { new BroadcastChannel('turboviewer').postMessage('changed'); } catch { /* no BroadcastChannel: the page refreshes when shown */ }
   try { void Promise.resolve((api.runtime as unknown as { sendMessage: (m: unknown) => unknown }).sendMessage({ type: 'changed' })).catch(() => undefined); } catch { /* nobody listening */ }
 }
 
 /** The toolbar button (and the button on youtube.com) switches to the TurboViewer tab that is already open, and opens one only when there is none. */
 async function openStats(): Promise<void> {
-  // round 12: the client is youtube.com's Home and You (takeover.ts); the button opens You, in the tab already showing TurboViewer if there is one
+  // round 12: the client is youtube.com's Home and You (host.ts); the button opens You, in the tab already showing TurboViewer if there is one
   const url = 'https://www.youtube.com/feed/you';
   let tabs: (Ctx & { id?: number; url?: string })[] = [];
   try { tabs = (await api.tabs.query?.({ url: 'https://www.youtube.com/*' })) ?? []; } catch { /* no access: open a new one */ }

@@ -89,7 +89,7 @@ export const APP: HostApp = {
   appearance: lookNow,
   // TurboViewer has no embed mode yet: the page opens with the look in use now, and the note says so
   preview(path) {
-    return { url: new URL(path, location.href).toString(), notes: ['TurboViewer cannot show a page with another look yet, so it is shown with the look you use now.'] };
+    return { url: new URL(path, extBase()).toString(), notes: ['TurboViewer cannot show a page with another look yet, so it is shown with the look you use now.'] };
   },
   embedded: false,
 };
@@ -112,13 +112,15 @@ export const UI: PluginHost['ui'] = { Section, Select };
 /** The same host the registry hands a downloaded plugin. */
 const hostFor = (): PluginHost => ({ api: PLUGIN_API, React, ReactDOM, app: APP, debug: { listen: listenDebug }, ui: UI });
 
+/** Where the extension's own files are: on youtube.com (the desktop page, src/extension/host.ts) location is YouTube's, so ask the runtime. */
+function extBase(): string { return ext()?.runtime?.getURL?.('') ?? location.href; }
 let packaged: Promise<void> | null = null;
 /** Loads the packaged plugins into BUILT_IN (once). A plugin that fails to load is left out and the reason logged. */
-export function loadPackaged(base = location.href): Promise<void> {
+export function loadPackaged(base = extBase()): Promise<void> {
   packaged ??= (async () => {
     for (const dir of PACKAGED) {
       try {
-        const at = (f: string) => new URL(`plugins/${dir}/${f}`, base).href;
+        const at = (f: string) => new URL(`plugins/${dir}/${f}`, base).href; // base: the extension's own address (see the default)
         const m = await (await fetch(at('plugin.json'))).json() as PluginManifest;
         const problems = manifestProblems(m);
         if (problems.length) throw new Error(problems.join('; '));

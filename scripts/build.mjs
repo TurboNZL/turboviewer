@@ -51,14 +51,18 @@ for (const [target, out] of [['chrome', 'dist/extension']]) {
   await build({ ...common, entryPoints: { background: 'src/extension/background.ts', stats: 'src/extension/stats.ts' }, outdir: out, format: 'iife' });
   await build({ ...common, entryPoints: { content: 'src/extension/content.ts' }, outdir: out, format: 'iife' });
   await build({ ...common, entryPoints: { 'twitch-content': 'src/extension/twitch-content.ts' }, outdir: out, format: 'iife' }); // the Twitch recorder (twitch.tv)
-  await build({ ...common, entryPoints: { takeover: 'src/extension/takeover.ts' }, outdir: out, format: 'iife' });
+  // (2026-12-15, the desktop rebuild) TurboViewer's page lives in youtube.com's own document: host.js (document_start) hides YouTube's page, makes our
+  // <body> and loads app.js into the same isolated world: the stats page and the player and Shorts screens (shadow roots), with their markup and sheets
+  // built in. YouTube's real <video> is moved into those screens (desktop-own.ts in content.js). No iframes.
+  await build({ ...common, entryPoints: { host: 'src/extension/host.ts', ls: 'src/extension/ls.ts' }, outdir: out, format: 'iife' });
+  const bodyOf = (f) => { const h = readFileSync(f, 'utf8'); const b = h.slice(h.indexOf('>', h.indexOf('<body')) + 1, h.lastIndexOf('</body>')); return b.replace(/<script\b[^>]*>\s*<\/script>/g, '').trim(); };
+  const base = readFileSync('node_modules/turbothemes/dist/base.css', 'utf8');
+  await build({ ...common, entryPoints: { app: 'src/extension/app.ts' }, outdir: out, format: 'esm', define: { ...common.define,
+    __STATS_BODY__: JSON.stringify(bodyOf('src/extension/stats.html')),
+    __WATCH_BODY__: JSON.stringify(bodyOf('src/extension/watch-ui.html')), __SHORTS_BODY__: JSON.stringify(bodyOf('src/extension/shorts-ui.html')),
+    __WATCH_CSS__: JSON.stringify(`${base}\n${readFileSync('src/extension/watch-ui-page.css', 'utf8')}`), __SHORTS_CSS__: JSON.stringify(`${base}\n${readFileSync('src/extension/shorts-ui-page.css', 'utf8')}`) } });
+  cpSync('src/extension/ls.html', `${out}/ls.html`);
   await build({ ...common, entryPoints: { 'main-desk': 'src/extension/main-desk.ts' }, outdir: out, format: 'iife' }); // youtube.com's own world (manifest: world MAIN)
-  // the own player and Shorts screens, laid over youtube.com's player in an iframe (desktop-own.ts)
-  await build({ ...common, entryPoints: { 'watch-ui': 'src/extension/watch-ui.ts', 'shorts-ui': 'src/extension/shorts-ui.ts' }, outdir: out, format: 'iife' });
-  for (const n of ['watch-ui', 'shorts-ui']) {
-    cpSync(`src/extension/${n}.html`, `${out}/${n}.html`);
-    writeFileSync(`${out}/${n}.css`, `${readFileSync('node_modules/turbothemes/dist/base.css', 'utf8')}\n${readFileSync(`src/extension/${n}-page.css`, 'utf8')}`);
-  }
   cpSync('src/extension/stats.html', `${out}/stats.html`);
   cpSync('plugins/packaged', `${out}/plugins`, { recursive: true, filter: (p) => !p.endsWith('sources.json') }); // plugins that ship inside the app (src/plugins/host.ts)
   await build({ ...common, entryPoints: { plugins: 'src/extension/plugins-boot.ts' }, outdir: out, format: 'esm' }); // the plugin system and React, loaded by stats.js after it draws

@@ -26,6 +26,30 @@ function caller(): string {
 
 if (!w.__tvMainDesk && location.hostname === 'www.youtube.com') {
   w.__tvMainDesk = true;
+  // (2026-12-15, the desktop rebuild) TurboViewer's page is now part of this document (host.ts), so a key pressed in it also reaches YouTube's own
+  // shortcuts on the window and the document (space would play and pause twice, k/j/l would act twice). While TurboViewer is up (html.tv-host) a key
+  // the person pressed is not passed to YouTube's own key listeners; keys our scripts send to YouTube on purpose (not trusted) still are.
+  {
+    const KEYS = new Set(['keydown', 'keyup', 'keypress']);
+    const wrapped = new WeakMap<object, EventListener>();
+    const proto = EventTarget.prototype, add = proto.addEventListener, remove = proto.removeEventListener;
+    const gated = (t: unknown) => t === window || t === document || t === document.documentElement || t === document.body;
+    proto.addEventListener = function (this: EventTarget, type: string, l: EventListenerOrEventListenerObject | null, o?: boolean | AddEventListenerOptions) {
+      if (!l || !KEYS.has(type) || !gated(this)) return add.call(this, type, l, o);
+      let f = wrapped.get(l);
+      if (!f) {
+        f = function (this: unknown, e: Event) {
+          if (e.isTrusted && document.documentElement.classList.contains('tv-host')) return;
+          return typeof l === 'function' ? l.call(this, e) : l.handleEvent(e);
+        };
+        wrapped.set(l, f);
+      }
+      return add.call(this, type, f, o);
+    };
+    proto.removeEventListener = function (this: EventTarget, type: string, l: EventListenerOrEventListenerObject | null, o?: boolean | EventListenerOptions) {
+      return remove.call(this, type, (l && KEYS.has(type) && wrapped.get(l)) || l, o);
+    };
+  }
   const fire = (type: string, detail: string) => { try { document.dispatchEvent(new CustomEvent(type, { detail })); } catch { /* ignore */ } };
 
   // Home too (round 22, owner: "I got no recommendations even though I'm logged in"): the page under TurboViewer's Home is youtube.com/ itself, signed in,

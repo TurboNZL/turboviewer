@@ -6,7 +6,7 @@
  */
 import { spaNavigate } from './player-api.ts';
 
-// on the window: takeover.js and content.js are separate bundles in the same isolated world, and takeover.js sends the report
+// on the window: host.js and content.js are separate bundles in the same isolated world, and host.js sends the report
 const lw = window as unknown as { __tvNavLog?: string[] };
 export const navLog: string[] = (lw.__tvNavLog ??= []);
 const same = (want: string): boolean => {

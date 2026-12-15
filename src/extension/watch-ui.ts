@@ -6,13 +6,17 @@
  */
 import { start } from 'turbothemes';
 import { installDeskBridge, isDesk } from './desk-bridge.ts';
+import { uiRoot } from './ui-root.ts';
+// (2026-12-15) on a computer this screen is a shadow root in youtube.com's own document (app.ts), so its elements are found there, not in `document`
+const ui = uiRoot('watch');
 installDeskBridge('TVWatch');
 
 interface Native { cmd?: (json: string) => void; ready?: () => void; appearance?: () => string; share?: (id: string) => void }
 const native = () => (globalThis as unknown as { TVWatch?: Native }).TVWatch;
 const cmd = (o: Record<string, unknown>) => { try { native()?.cmd?.(JSON.stringify(o)); } catch { /* the app is gone */ } };
 const KEY = 'turboviewer.appearance';
-const themes = start({ persist: true, picker: false, appearance: { theme: 'system', ui: 'liquid' }, storagePrefix: 'turboviewer', fonts: 'none', source: false, autoUpdate: false, lens: () => false });
+// on a computer the engine runs once for TurboViewer's whole page (stats.ts); its look reaches this screen through the shadow root (app.ts)
+const themes = ui.hosted ? null : start({ persist: true, picker: false, appearance: { theme: 'system', ui: 'liquid' }, storagePrefix: 'turboviewer', fonts: 'none', source: false, autoUpdate: false, lens: () => false });
 
 export interface WatchState { on: boolean; id: string; t: number; d: number; paused: boolean; muted: boolean; rate: number; q: string; qs: string[]; cc: boolean; live: boolean; ended: boolean }
 import { QUALITY_NAMES, nextQuality, nextRate, clock } from '../core/watch.ts';
@@ -29,7 +33,7 @@ const I = {
   cc: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 10.5a2 2 0 1 0 0 3"/><path d="M17 10.5a2 2 0 1 0 0 3"/>',
   full: '<path d="M4 9V4h5"/><path d="M20 9V4h-5"/><path d="M4 15v5h5"/><path d="M20 15v5h-5"/>', unfull: '<path d="M9 4v5H4"/><path d="M15 4v5h5"/><path d="M9 20v-5H4"/><path d="M15 20v-5h5"/>', x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
 };
-const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const $ = <T extends HTMLElement>(id: string) => ui.byId<T>(id);
 const stage = $('stage'), vid = $('vid'), ctl = $('ctl'), seek = $<HTMLInputElement>('seek'), badge = $('badge');
 $('back').innerHTML = svg(I.back); $('fwd').innerHTML = svg(I.fwd); $('cc').innerHTML = svg(I.cc); $('full').innerHTML = svg(I.full); $('mx').innerHTML = svg(I.x); $('sheetClose').innerHTML = svg(I.x, 22);
 
@@ -43,7 +47,7 @@ function drawPos(p: number): void {
 function setHidden(h: boolean): void { hidden = h; stage.classList.toggle('tw-idle', h); }
 /** A menu of the qualities this video offers (replaces cycling through them one tap at a time). */
 function openQuality(): void {
-  const old = document.getElementById('qmenu'); if (old) { old.remove(); return; }
+  const old = ui.byId('qmenu'); if (old) { old.remove(); return; }
   const names = ['auto', ...st.qs.filter((q) => q !== 'auto' && q !== 'unknown')];
   if (names.length < 2) { cmd({ a: 'quality', q: nextQuality(st.q, st.qs) }); return; }
   const m = document.createElement('div'); m.id = 'qmenu'; m.className = 'card tw-qmenu'; m.setAttribute('role', 'menu');
@@ -70,7 +74,7 @@ function render(): void {
 }
 function setMode(m: 'full' | 'mini' | 'fs'): void {
   const changed = m !== mode || !modeSet; modeSet = true; // the app sends the mode with every state update: only a real change may show the controls again (they never hid while playing)
-  mode = m; stage.classList.toggle('tw-mini-mode', m === 'mini'); stage.classList.toggle('tw-fs-mode', m === 'fs'); $('full').innerHTML = svg(m === 'fs' ? I.unfull : I.full); document.documentElement.classList.toggle('tw-mini-doc', m === 'mini'); $('mini').hidden = m !== 'mini'; ctl.hidden = m === 'mini';
+  mode = m; stage.classList.toggle('tw-mini-mode', m === 'mini'); stage.classList.toggle('tw-fs-mode', m === 'fs'); $('full').innerHTML = svg(m === 'fs' ? I.unfull : I.full); ui.root.classList.toggle('tw-mini-doc', m === 'mini'); $('mini').hidden = m !== 'mini'; ctl.hidden = m === 'mini';
   if (m !== 'mini' && changed) wake();
   placeMiniButtons();
 }
@@ -119,7 +123,7 @@ function place(top?: number, h?: number, left?: number, wd?: number): void {
   if (root.getPropertyValue('--vt') !== t + 'px') root.setProperty('--vt', t + 'px');
   if (root.getPropertyValue('--vh') !== hh + 'px') root.setProperty('--vh', hh + 'px');
   // the description and comments sheets start where the video ends (owner: they did not line up with the bottom of the player); they sit outside the stage
-  const doc = document.documentElement.style, bot = t + hh + 'px';
+  const doc = ui.root.style, bot = t + hh + 'px';
   if (doc.getPropertyValue('--vbot') !== bot) doc.setProperty('--vbot', bot);
 }
 w.__tvWatchMode = (m) => setMode(m === 'mini' ? 'mini' : m === 'fs' ? 'fs' : 'full');
@@ -316,29 +320,32 @@ function stored(): { theme: string; ui: string } | null {
   return null;
 }
 let applied = '';
-w.__tvTheme = () => { const a = stored(); if (a && JSON.stringify(a) !== applied) { applied = JSON.stringify(a); themes.apply(a as never); } };
-w.__tvTheme();
-(window as unknown as { __tvDockPad?: (px: number) => void }).__tvDockPad = (px) => document.documentElement.style.setProperty('--tv-dock-pad', `${Math.max(0, Math.min(200, px | 0))}px`);
+// hosted: the stats page runs the engine for the whole document
+if (!ui.hosted) w.__tvTheme = () => { const a = stored(); if (a && JSON.stringify(a) !== applied) { applied = JSON.stringify(a); themes?.apply(a as never); } };
+if (!ui.hosted) w.__tvTheme?.();
+if (!ui.hosted) (window as unknown as { __tvDockPad?: (px: number) => void }).__tvDockPad = (px) => ui.root.style.setProperty('--tv-dock-pad', `${Math.max(0, Math.min(200, px | 0))}px`);
 render(); wake();
 requestAnimationFrame(() => native()?.ready?.());
 // on a computer the keys YouTube people expect (the page around us only sees them when this frame is not the one focused)
 if (isDesk()) {
   window.addEventListener('keydown', (e) => {
-    if (e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement | null)?.closest?.('input[type=text], textarea')) return;
+    if (!ui.active() || e.defaultPrevented) return; // on a computer: only while this screen is up (TurboViewer's other pages have their own keys)
+    const tgt = (e.composedPath?.()[0] ?? e.target) as HTMLElement | null;
+    if (e.ctrlKey || e.metaKey || e.altKey || tgt?.closest?.('input[type=text], input[type=search], textarea, [contenteditable]')) return;
     const k = e.key; let o: Record<string, unknown> | null = null;
     if (k === ' ' || k === 'k') o = { a: 'toggle' }; else if (k === 'ArrowLeft') o = { a: 'by', d: -5 }; else if (k === 'ArrowRight') o = { a: 'by', d: 5 };
     else if (k === 'j') o = { a: 'by', d: -10 }; else if (k === 'l') o = { a: 'by', d: 10 }; else if (k === 'm') o = { a: 'mute' }; else if (k === 'f') o = { a: 'full' }; else if (k === 'c') o = { a: 'cc' }; else if (k === 'i' && mode !== 'fs') o = { a: mode === 'mini' ? 'expand' : 'mini' };
     if (o) { e.preventDefault(); cmd(o); wake(); }
   });
   // a clicked button keeps no focus: Space then means play/pause only (it used to also press the focused button, so a pause played again)
-  window.addEventListener('click', (e) => { const b = (e.target as HTMLElement | null)?.closest?.('button'); if (b) b.blur(); window.focus(); });
+  window.addEventListener('click', (e) => { if (!ui.active()) return; const b = ((e.composedPath?.()[0] ?? e.target) as HTMLElement | null)?.closest?.('button'); if (b) b.blur(); if (!ui.hosted) window.focus(); });
 }
 
 // On a computer (youtube.com): a way back to TurboViewer in the bar above the video (YouTube's own top bar is under this page)
 if (isDesk()) {
   const top = $('top'); top.removeAttribute('aria-hidden');
   const b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-ghost tw-home'; b.setAttribute('aria-label', 'TurboViewer Home'); b.title = 'Home';
-  const logo = document.createElement('img'); logo.src = 'icons/symbol.svg'; logo.alt = ''; logo.className = 'tw-logo'; // owner: the logo at the top takes you to Home
+  const logo = document.createElement('img'); logo.src = ui.url('icons/symbol.svg'); logo.alt = ''; logo.className = 'tw-logo'; // owner: the logo at the top takes you to Home
   const name = document.createElement('span'); name.textContent = 'TurboViewer';
   b.append(logo, name);
   b.addEventListener('click', () => cmd({ a: 'home' }));

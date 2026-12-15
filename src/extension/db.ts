@@ -44,7 +44,8 @@ type Op = 'putWatches' | 'allWatches' | 'watchesPage' | 'removeWatches' | 'clear
 type Rt = { runtime?: { id?: string; sendMessage: (m: unknown, cb: (r: unknown) => void) => void; lastError?: unknown } };
 function remote(): (<T>(op: Op, args: unknown[]) => Promise<T>) | null {
   if (native() || typeof window === 'undefined') return null;
-  let framed = false; try { framed = window.top !== window; } catch { framed = true; }
+  // (2026-12-15) TurboViewer's page now runs inside youtube.com's own document (host.ts): there IndexedDB is youtube.com's, so it asks too
+  let framed = false; try { framed = window.top !== window || location.hostname === 'www.youtube.com'; } catch { framed = true; }
   const rt = ((globalThis as unknown as { chrome?: Rt }).chrome ?? (globalThis as unknown as { browser?: Rt }).browser)?.runtime;
   if (!framed || !rt?.id) return null;
   return <T>(op: Op, args: unknown[]) => new Promise<T>((res, rej) => {

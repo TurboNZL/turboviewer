@@ -7,6 +7,9 @@
  */
 import { start } from 'turbothemes';
 import { installDeskBridge, isDesk } from './desk-bridge.ts';
+import { uiRoot } from './ui-root.ts';
+// (2026-12-15) on a computer this screen is a shadow root in youtube.com's own document (app.ts), so its elements are found there, not in `document`
+const ui = uiRoot('shorts');
 installDeskBridge('TVShorts');
 
 interface ShortsNative { cmd?: (json: string) => void; ready?: () => void; share?: (id: string) => void; appearance?: () => string }
@@ -14,7 +17,7 @@ const native = () => (globalThis as unknown as { TVShorts?: ShortsNative }).TVSh
 const cmd = (o: Record<string, unknown>) => { try { native()?.cmd?.(JSON.stringify(o)); } catch { /* the app is gone */ } };
 
 const KEY = 'turboviewer.appearance';
-const themes = start({ persist: true, picker: false, appearance: { theme: 'system', ui: 'liquid' }, storagePrefix: 'turboviewer', fonts: 'none', source: false, autoUpdate: false, lens: () => false });
+const themes = ui.hosted ? null : start({ persist: true, picker: false, appearance: { theme: 'system', ui: 'liquid' }, storagePrefix: 'turboviewer', fonts: 'none', source: false, autoUpdate: false, lens: () => false });
 
 export interface State {
   on: boolean; id: string; title: string; channel: string; channelId: string; avatar: string; views: string; likes: string;
@@ -50,7 +53,7 @@ export function compact(n: string): string {
 }
 const safePic = (u: string) => (/^https:\/\/[\w.-]*(ggpht\.com|googleusercontent\.com|ytimg\.com)\//.test(u) ? u : '');
 
-const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const $ = <T extends HTMLElement>(id: string) => ui.byId<T>(id);
 const stage = $('stage'), actions = $('actions'), bar = $('bar'), fill = $('fill'), knob = $('knob'), timeEl = $('time'), badge = $('badge'), burst = $('burst');
 const sheet = $('sheet'), sheetScrim = $('sheetScrim'), list = $('list');
 $('sheetClose').innerHTML = svg(I.x, 22);
@@ -99,12 +102,12 @@ w.__tvShortsShown = () => { quietUntil = Date.now() + 700; down = null; };
 // A Short opened from Home: until YouTube's view shows it, this screen covers the view with the Short's own picture (owner: YouTube's page must not show
 // through, and the Short tapped replaces the one in view)
 let sLoading = '', sLoadTimer = 0;
-function endShortLoading(): void { sLoading = ''; clearTimeout(sLoadTimer); document.documentElement.classList.remove('tv-sloading'); document.body.style.backgroundImage = ''; }
+function endShortLoading(): void { sLoading = ''; clearTimeout(sLoadTimer); ui.root.classList.remove('tv-sloading'); ui.body.style.backgroundImage = ''; }
 w.__tvShortsLoading = (id) => {
   if (!/^[\w-]{6,20}$/.test(id)) return;
   sLoading = id; clearTimeout(sLoadTimer); sLoadTimer = window.setTimeout(endShortLoading, 9000);
-  document.body.style.backgroundImage = `url("https://i.ytimg.com/vi/${id}/oardefault.jpg")`;
-  document.documentElement.classList.add('tv-sloading');
+  ui.body.style.backgroundImage = `url("https://i.ytimg.com/vi/${id}/oardefault.jpg")`;
+  ui.root.classList.add('tv-sloading');
 };
 w.__tvShortsState = (json) => {
   let next: State;
@@ -231,24 +234,27 @@ function stored(): { theme: string; ui: string } | null {
   return null;
 }
 let applied = '';
-w.__tvTheme = () => { const a = stored(); if (a && JSON.stringify(a) !== applied) { applied = JSON.stringify(a); themes.apply(a as never); } };
-w.__tvTheme();
+// hosted: the stats page runs the engine for the whole document
+if (!ui.hosted) w.__tvTheme = () => { const a = stored(); if (a && JSON.stringify(a) !== applied) { applied = JSON.stringify(a); themes?.apply(a as never); } };
+if (!ui.hosted) w.__tvTheme?.();
 render();
 requestAnimationFrame(() => native()?.ready?.());
 // on a computer: the keys YouTube Shorts people expect
 if (isDesk()) {
   window.addEventListener('keydown', (e) => {
-    if (e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement | null)?.closest?.('input[type=text], textarea')) return;
+    if (!ui.active() || e.defaultPrevented) return; // on a computer: only while this screen is up
+    const tgt = (e.composedPath?.()[0] ?? e.target) as HTMLElement | null;
+    if (e.ctrlKey || e.metaKey || e.altKey || tgt?.closest?.('input[type=text], input[type=search], textarea, [contenteditable]')) return;
     const k = e.key; let o: Record<string, unknown> | null = null;
     if (k === 'ArrowDown') o = { a: 'next' }; else if (k === 'ArrowUp') o = { a: 'prev' }; else if (k === ' ' || k === 'k') o = { a: 'toggle' }; else if (k === 'm') o = { a: 'mute' }; else if (k === 'l') o = { a: 'like' };
     if (o) { e.preventDefault(); cmd(o); }
   });
   // a clicked button keeps no focus: Space then means play/pause only (it used to also press the focused button, so a pause played again)
-  window.addEventListener('click', (e) => { const b = (e.target as HTMLElement | null)?.closest?.('button'); if (b) b.blur(); window.focus(); });
+  window.addEventListener('click', (e) => { if (!ui.active()) return; const b = ((e.composedPath?.()[0] ?? e.target) as HTMLElement | null)?.closest?.('button'); if (b) b.blur(); if (!ui.hosted) window.focus(); });
   // the mouse wheel moves between Shorts, as on YouTube's own Shorts page
   let wheelAt = 0;
   window.addEventListener('wheel', (e) => {
-    if ((e.target as HTMLElement | null)?.closest?.('.tv-sheet') || Math.abs(e.deltaY) < 30) return;
+    if (!ui.active() || ((e.composedPath?.()[0] ?? e.target) as HTMLElement | null)?.closest?.('.tv-sheet') || Math.abs(e.deltaY) < 30) return;
     e.preventDefault();
     const now = Date.now(); if (now - wheelAt < 700) return; wheelAt = now;
     cmd({ a: e.deltaY > 0 ? 'next' : 'prev' });
@@ -256,4 +262,4 @@ if (isDesk()) {
 }
 
 // round 23: with the see-through Liquid Glass dock the Short runs under it; the title, buttons and bar sit above it (the app sends its height)
-(window as unknown as { __tvDockPad?: (px: number) => void }).__tvDockPad = (px) => document.documentElement.style.setProperty('--tv-dock-pad', `${Math.max(0, Math.min(200, px | 0))}px`);
+if (!ui.hosted) (window as unknown as { __tvDockPad?: (px: number) => void }).__tvDockPad = (px) => ui.root.style.setProperty('--tv-dock-pad', `${Math.max(0, Math.min(200, px | 0))}px`);

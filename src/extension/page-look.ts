@@ -89,7 +89,7 @@ export function applyLook(raw: unknown, doc: Document = document): void {
 
 /** For the diagnostics probe: is the theme on the page, and are captions being scaled. Numbers only. */
 export function captionInfo(doc: Document = document): Record<string, number | boolean> {
-  const body = doc.body ? getComputedStyle(doc.body).backgroundColor : '';
+  const yb = doc.querySelector('body'), body = yb ? getComputedStyle(yb).backgroundColor : '';
   const want = current.page === 'app' && current.theme ? current.theme.bg : '';
   const n = want ? parseInt(want.slice(1), 16) : 0;
   return {

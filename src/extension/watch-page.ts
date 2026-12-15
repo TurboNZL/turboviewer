@@ -120,7 +120,8 @@ export function runWatchCommand(doc: Document, c: { a?: string; t?: number; d?: 
     }
     case 'cc': playerCall(doc, 'toggleSubtitles'); break;
     case 'full': {
-      const el: Element = (doc.querySelector('#movie_player') as Element | null) ?? v.parentElement ?? v, enter = (c as { enter?: boolean }).enter === true;
+      // on a computer the video lives in TurboViewer's player screen (desktop-own.ts): that screen goes full screen, not YouTube's hidden player
+      const el: Element = (w as { __tvFullEl?: () => Element | null }).__tvFullEl?.() ?? (doc.querySelector('#movie_player') as Element | null) ?? v.parentElement ?? v, enter = (c as { enter?: boolean }).enter === true;
       if (doc.fullscreenElement) { if (!enter) void doc.exitFullscreen?.(); break; }
       // the result goes in the report (a page may refuse a full screen request that no touch started)
       const say = (ok: boolean, why = '') => { try { w.TVBridge?.event?.(JSON.stringify({ e: 'fullscreen', ok, why: why.slice(0, 40) })); } catch { /* ignore */ } };
@@ -175,7 +176,7 @@ function pass(doc: Document): void {
       const at = doc.elementFromPoint(r.left + r.width / 2, Math.max(1, r.top) + Math.min(r.height, 200) / 2);
       if (at && !pl.contains(at) && !at.contains(pl)) {
         coverId = id;
-        const top = (() => { let e: Element | null = at; let n = 0; while (e && e.parentElement && e.parentElement !== doc.body && n++ < 30) e = e.parentElement; return e; })();
+        const top = (() => { let e: Element | null = at; let n = 0; while (e && e.parentElement && e.parentElement !== doc.querySelector('body') && n++ < 30) e = e.parentElement; return e; })();
         try { w.TVBridge?.event?.(JSON.stringify({ e: 'watch-covered', tag: at.tagName.toLowerCase().slice(0, 40), top: (top?.tagName || '').toLowerCase().slice(0, 40), y: Math.round(r.top) })); } catch { /* ignore */ }
       }
     }

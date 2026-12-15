@@ -168,7 +168,7 @@ export function startShortsPage(w: W, report: (e: Ev) => void): void {
     } catch { /* no Touch constructor */ }
   };
   const swipe = (dir: number) => {
-    const target = doc.querySelector('ytm-shorts-gesture-overlay-controls') || doc.querySelector('shorts-carousel') || doc.querySelector('shorts-video') || doc.body;
+    const target = doc.querySelector('ytm-shorts-gesture-overlay-controls') || doc.querySelector('shorts-carousel') || doc.querySelector('shorts-video') || doc.querySelector('body');
     if (!target) return;
     const x = w.innerWidth / 2, from = dir > 0 ? w.innerHeight * 0.75 : w.innerHeight * 0.25, to = dir > 0 ? w.innerHeight * 0.2 : w.innerHeight * 0.8;
     fire(target, 'touchstart', x, from);
@@ -177,7 +177,7 @@ export function startShortsPage(w: W, report: (e: Ev) => void): void {
   };
   const key = (dir: number) => {
     const k = dir > 0 ? 'ArrowDown' : 'ArrowUp';
-    for (const t of [doc.activeElement || doc.body, doc]) t?.dispatchEvent(new KeyboardEvent('keydown', { key: k, code: k, keyCode: dir > 0 ? 40 : 38, bubbles: true, cancelable: true }));
+    for (const t of [doc.querySelector('ytd-shorts, shorts-carousel') || doc.querySelector('body'), doc]) t?.dispatchEvent(new KeyboardEvent('keydown', { key: k, code: k, keyCode: dir > 0 ? 40 : 38, bubbles: true, cancelable: true }));
   };
   const target = (dir: number, from: string): string => {
     if (dir < 0) { const i = visited.lastIndexOf(from); return i > 0 ? visited[i - 1]! : ''; }
