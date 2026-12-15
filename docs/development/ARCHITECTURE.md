@@ -30,7 +30,15 @@ src/extension/       the parts that touch the DOM or the browser
   shorts.ts          Android: Shorts autoplay/unmute/nudge fixes + events
   shorts-page.ts     Android: hides YouTube's Shorts UI, publishes the Short's state, runs the overlay's commands (likes, comments, next)
   shorts-ui.*        Android: the Shorts overlay page (TurboViewer's controls, comments sheet) in its own transparent WebView
-  takeover.ts        extension: youtube.com/ and /feed/you show the extension page full window (the client lives on youtube.com)
+  host.ts            extension (document_start, youtube.com top frame): hides YouTube's whole page, adds TurboViewer's own <body>, gives our
+                     isolated world its own localStorage (chrome.storage.local `tvls`, ls.html copies the old keys once), loads app.js
+  app.ts, app-prep.ts  built as app.js (esm, loaded by host.js into the same isolated world): our <body> filled with the stats page, the player
+                     and Shorts screens as shadow roots (#tv-watch-host, #tv-shorts-host), the engine's look mirrored into them, and the
+                     extension calls a content script lacks (helper port, reload, badge, permissions) passed to the background
+  css-scope.ts       a page sheet moved into a shadow root (html/body -> .tv-root/.tv-body) or into youtube.com (-> html.tv-host/body#tv-body)
+  ui-root.ts         where a screen's elements are: its shadow root on a computer, the document in the app
+  desktop-own.ts     extension: which screen is up; moves YouTube's real <video> (and its captions) into that screen and back; corner player
+  main-desk.ts       extension, youtube.com's MAIN world: Home/search/list data, signed calls, and YouTube's key handlers muted under our page
   plugins-tab.ts     Settings > Plugins as plain DOM (the engine `plugins` module's PluginsTab, same structure and words)
   plugins-boot.ts    built as plugins.js (the plugin system + React), loaded by stats.js after it draws
   page-look.ts       applies the Look to YouTube's page (colours, caption size by scaling inline px, video quality via the player API)
@@ -64,6 +72,30 @@ docs/                this file, guides/ (user guides), native-plan.md (the clien
 - **Extension page (round 11).** The same client as the app: the engine's app shell (side bar wide, tab bar narrow), screens Home / Shorts (a youtube.com tab) / You / Stats / Settings. Home fetches `https://www.youtube.com/` when opened and reads `ytInitialData` from it (`initialDataFromHtml`, JSON only).
 - **Own Home (preview, Settings switch `ownHome`, off by default).** The Home tab shows the stats page's Home screen while `yt` loads YouTube's Home hidden behind it. `feed-collect.ts` in `yt` turns the data into cards and calls `TVBridge.feed(page, json)`; `MainActivity` keeps the latest list per page and pokes `window.__tvFeed` on the stats page, which pulls it with `TVNative.feed('home')`. Load more scrolls the hidden page to YouTube's continuation (`feedMore`); a tap opens the video in the YouTube view, and Back returns to our Home.
 - **History** lives in `NativeStore` (SQLite). The page calls `window.__tvChanged()` / `__tvReload()` when it changes.
+
+## The extension on youtube.com (desktop rebuild, 2026-12-15)
+One page, not a stack of frames. youtube.com loads as normal (it is the sign-in and the data source), but `host.ts` hides its `<body>` entirely
+(fixed, `visibility:hidden`, no pointer events; YouTube's own regions such as the masthead, guide, browse pages, comments are `display:none`) and
+appends a second `<body id="tv-body">` to `<html>` once YouTube's body exists, so YouTube's scripts still find their own `document.body`. In our
+isolated world `document.body` and `getElementById` answer for our body first. TurboViewer's whole client (stats.ts and the two screens) runs there
+from `app.js`. The engine's sheets are turned off for the document and copied, scoped, into our body and each screen's shadow root.
+
+- **Video.** `desktop-own.ts` moves YouTube's real `<video>` element into the screen's `video` slot (and YouTube's caption container into a
+  `.html5-video-player.tv-cc` box in the `cc` slot), and puts both back when the screen closes. YouTube's `#movie_player` stays laid out where our
+  video region is (`--tvp-*`), so it picks the quality for the real size. If YouTube takes the element back or swaps it, the 250 ms check takes it
+  again (`video-pulled-back`, `video-moved` events). Full screen is our watch host (`__tvFullEl`).
+- **Corner player** = the watch host made small (`.tv-corner`, `--tvm-*`), video still in it, our Home under it; the address stays /watch.
+- **Bridges.** The screens call `window.__tvDeskUi(kind, msg)` (desk-bridge.ts); the YouTube-side scripts (watch-page.ts, shorts-page.ts) call
+  `window.TVBridge`, which calls the screens' `window.__tv…` functions directly. host.ts's `window.__tvHost` / `__tvFromHost` replace the
+  old postMessage between the takeover frame and its page.
+- **What a content script lacks** goes through the background, only for our own page (extension pages, or our script in a youtube.com top frame):
+  the history (`db`), the updater helper (a `native:` port relayed to native messaging), `reload`, `badge`, `perm-has` (a permission *request*
+  opens the extension's own Data page), `xfetch` (only Twitch's GQL and a LAN sync address). `changed` is also sent to youtube.com tabs.
+- **Keys.** main-desk.ts wraps key listeners YouTube adds to window/document/html/body: real key presses skip them while `html.tv-host` is set.
+- **Blocking.** While our page is up, session rules for that tab drop YouTube's web fonts, its logging (log_event, csi_204, generate_204,
+  api/stats/qoe), seek-bar preview strips and play.google.com/log. Thumbnails are never blocked (our page uses them); YouTube's own hidden regions
+  are `display:none`, so their lazy pictures never start.
+- **Feedback toolbar** is an ordinary layer of our page (z-index above the screens and the corner).
 
 ## The extension and the helper
 - IndexedDB `turboviewer` (watches, meta). The service worker writes watches; the stats page reads, imports and merges. `BroadcastChannel('turboviewer')` tells open pages.
