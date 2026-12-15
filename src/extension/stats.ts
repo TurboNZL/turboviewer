@@ -298,13 +298,24 @@ function updateBanner(): string {
 }
 
 
-/** The one-time setup of the updater helper (Linux): the command downloads this release, unzips it and runs its install script. */
+/** Which installer fits this computer: Windows gets the PowerShell one (install.ps1), Linux the bash one; macOS has none yet. */
+function desktopOs(): 'windows' | 'linux' | 'mac' | 'other' {
+  const nav = navigator as Navigator & { userAgentData?: { platform?: string } };
+  const p = `${nav.userAgentData?.platform ?? ''} ${navigator.platform ?? ''} ${navigator.userAgent}`.toLowerCase();
+  return p.includes('win') ? 'windows' : p.includes('mac') ? 'mac' : p.includes('linux') || p.includes('x11') ? 'linux' : 'other';
+}
+/** The one-time setup of the updater helper: the command downloads the latest release, installs it and registers the helper. */
 function installCommand(_rel: { version: string; zipUrl: string | null }): string {
-  return 'curl -fsSL https://raw.githubusercontent.com/TurboNZL/turboviewer/main/install.sh | bash';
+  return desktopOs() === 'windows'
+    ? 'irm https://raw.githubusercontent.com/TurboNZL/turboviewer/main/install.ps1 | iex'
+    : 'curl -fsSL https://raw.githubusercontent.com/TurboNZL/turboviewer/main/install.sh | bash';
 }
 function helperSteps(rel: { version: string; zipUrl: string | null }): string {
+  const os = desktopOs();
+  if (os === 'mac') return '<p>Updating from here needs the TurboViewer helper, which is not made for macOS yet. Download the new release from GitHub and load it again.</p>';
   const cmd = installCommand(rel);
-  return `<p>To update from here, install the TurboViewer helper once on this computer (Linux). Paste this in a terminal:</p><pre class="cmd"><code id="updCmd">${esc(cmd)}</code></pre><div class="form"><button class="btn" id="updCopy">${state.copied ? 'Copied' : 'Copy command'}</button><button class="btn" id="updRetry">I've installed it</button></div><p class="muted">It asks which browser and profile, installs TurboViewer and the helper, and starts that profile with the extension loaded. Run it again any time to update.</p>`;
+  const where = os === 'windows' ? 'Windows: paste this in PowerShell (Start menu, type PowerShell)' : 'Linux: paste this in a terminal';
+  return `<p>To update from here, install the TurboViewer helper once on this computer (${where}):</p><pre class="cmd"><code id="updCmd">${esc(cmd)}</code></pre><div class="form"><button class="btn" id="updCopy">${state.copied ? 'Copied' : 'Copy command'}</button><button class="btn" id="updRetry">I've installed it</button></div><p class="muted">It asks which browser and profile, installs TurboViewer and the helper, and starts that profile with the extension loaded. After that, the Update now button here installs updates by itself.</p>`;
 }
 
 function updatesCard(): string {

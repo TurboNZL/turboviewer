@@ -5,7 +5,8 @@
 #     the extension loaded (--load-extension, allowed in browsers that are not Google Chrome);
 #   Google Chrome: shows the one-time "Load unpacked" steps (Chrome 137+ ignores --load-extension, and Windows allows silent installs
 #     only for extensions listed in the Chrome Web Store, which is how apps like Bing install theirs).
-# Not on Windows yet: the updater helper (the "Update now" button) and the safety copy; run this again to update.
+# It also installs the updater helper (native\turboviewer-updater.ps1, run by Windows PowerShell through native messaging), so the
+# extension's "Update now" button, plugin downloads (the feedback toolbar) and the safety copy of the history work without this command.
 $ErrorActionPreference = 'Stop'
 $repo = 'TurboNZL/turboviewer'
 $data = Join-Path $env:LOCALAPPDATA 'TurboViewer'
@@ -23,6 +24,22 @@ Expand-Archive -Path $zip -DestinationPath $ext -Force
 Remove-Item $zip
 $ver = (Get-Content (Join-Path $ext 'manifest.json') -Raw | ConvertFrom-Json).version
 Write-Host "TurboViewer $ver is in $ext"
+
+# the updater helper: the browser starts turboviewer-updater.cmd when the extension asks (Update now, plugin downloads, safety copy)
+$host_ = 'com.turbonzl.turboviewer'
+Copy-Item -Force (Join-Path $ext 'native\turboviewer-updater.ps1') (Join-Path $data 'turboviewer-updater.ps1')
+Copy-Item -Force (Join-Path $ext 'native\turboviewer-updater.cmd') (Join-Path $data 'turboviewer-updater.cmd')
+$key = (Get-Content (Join-Path $ext 'manifest.json') -Raw | ConvertFrom-Json).key
+$hash = [Security.Cryptography.SHA256]::Create().ComputeHash([Convert]::FromBase64String($key))
+$id = -join ((-join ($hash[0..15] | ForEach-Object { '{0:x2}' -f $_ })).ToCharArray() | ForEach-Object { [char](97 + [Convert]::ToInt32([string]$_, 16)) })
+$hostJson = Join-Path $data "$host_.json"
+$hm = [ordered]@{ name = $host_; description = 'TurboViewer updater'; path = (Join-Path $data 'turboviewer-updater.cmd'); type = 'stdio'; allowed_origins = @("chrome-extension://$id/") }
+[IO.File]::WriteAllText($hostJson, ($hm | ConvertTo-Json), (New-Object Text.UTF8Encoding($false)))
+foreach ($r in 'Google\Chrome', 'Chromium', 'BraveSoftware\Brave-Browser', 'Microsoft\Edge', 'Vivaldi', 'Thorium') {
+  $k = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey("Software\$r\NativeMessagingHosts\$host_")
+  $k.SetValue('', $hostJson); $k.Close()
+}
+Write-Host "Updater helper registered (extension ID $id)."
 
 $known = @(
   @{ Name = 'Brave'; Dir = "$env:LOCALAPPDATA\BraveSoftware\Brave-Browser\User Data"; Exe = @("$env:ProgramFiles\BraveSoftware\Brave-Browser\Application\brave.exe", "$env:LOCALAPPDATA\BraveSoftware\Brave-Browser\Application\brave.exe") },
@@ -73,4 +90,4 @@ foreach ($n in ($picks -split '\s+' | Where-Object { $_ })) {
   Write-Host "  Close $($p.Browser) completely first: the extension is loaded only when the browser starts from this shortcut."
 }
 Write-Host ''
-Write-Host 'Done. Open youtube.com: its Home and You pages are TurboViewer. Run this command again any time to update.'
+Write-Host 'Done. Open youtube.com: it is TurboViewer. Updates: press Update now in TurboViewer (Settings, This extension), or run this command again.'
