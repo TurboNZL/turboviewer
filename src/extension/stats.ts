@@ -409,10 +409,23 @@ function fillAcctMenu(): void {
   acctMenu.innerHTML = framed ? notesBody(true) : `${acctRows()}<p class="muted small">Your history in TurboViewer stays the same whichever account you use.</p>`;
 }
 const NOTE_SETTINGS = 'https://www.youtube.com/account_notifications';
+/** (16 Dec, owner) mark as read and remove, per notification, when YouTube gave the notification those tokens */
+function noteBtns(x: Note, i: number): string {
+  const read = !x.read && x.rd ? `<button class="btn btn-ghost note-btn" data-note-read="${i}" aria-label="Mark as read" title="Mark as read">${icon('<path d="M20 6 9 17l-5-5"/>')}</button>` : '';
+  const hide = x.hide ? `<button class="btn btn-ghost note-btn" data-note-hide="${i}" aria-label="Remove this notification" title="Remove">${icon('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>')}</button>` : '';
+  return read || hide ? `<span class="note-btns">${read}${hide}</span>` : '';
+}
+function noteAct(x: Note, what: 'read' | 'hide'): void {
+  const token = what === 'read' ? x.rd : x.hide; if (!token || !framed) return;
+  const n = ++actSeq; actWaiting.set(n, 'noteact');
+  toHost({ tvAct: what === 'read' ? { a: 'noteRead', token, n } : { a: 'fb', token, n } });
+  if (what === 'read') x.read = true; else notes.items = notes.items.filter((y) => y !== x);
+  setTimeout(() => { actWaiting.delete(n); }, 12_000);
+}
 function notesBody(menu = false): string {
-  const tc = notes.items.map((x) => `<li class="row note${x.read ? '' : ' unread'}${x.path ? ' note-link' : ''}"${x.path ? ` data-yt="${esc(x.path)}" role="link" tabindex="0"` : ''}>${state.channelPics && x.avatar ? `<img class="avatar avatar-img" loading="lazy" referrerpolicy="no-referrer" src="${esc(x.avatar)}" alt="">` : '<span class="avatar">•</span>'}<div class="grow"><div class="t">${esc(x.text)}</div><div class="s">${esc(x.when)}</div></div>${state.thumbs && x.thumb ? `<img class="thumb" loading="lazy" referrerpolicy="no-referrer" src="${esc(x.thumb)}" alt="">` : ''}</li>`).join('');
+  const tc = notes.items.map((x, i) => `<li class="row note${x.read ? '' : ' unread'}${x.path ? ' note-link' : ''}" data-ni="${i}"${x.path ? ` data-yt="${esc(x.path)}" role="link" tabindex="0"` : ''}>${state.channelPics && x.avatar ? `<img class="avatar avatar-img" loading="lazy" referrerpolicy="no-referrer" src="${esc(x.avatar)}" alt="">` : '<span class="avatar">•</span>'}<div class="grow"><div class="t">${esc(x.text)}</div><div class="s">${esc(x.when)}</div></div>${state.thumbs && x.thumb ? `<img class="thumb" loading="lazy" referrerpolicy="no-referrer" src="${esc(x.thumb)}" alt="">` : ''}${noteBtns(x, i)}</li>`).join('');
   const body = notes.state === 'loading' && !tc ? '<p class="muted">Loading…</p>' : notes.state === 'signin' ? '<p class="muted">Sign in to YouTube to see your notifications. You can sign in under Settings › General.</p>' : notes.state === 'failed' ? `<p class="muted">YouTube did not answer (${esc(notes.why || 'no reason given')}).</p>` : tc ? `<ul class="list note-list">${tc}</ul>` : '<p class="muted">No notifications.</p>';
-  const head = `<div class="note-head"><b>Notifications</b><span class="note-acts"><button class="btn btn-ghost small" data-notes-reload>Refresh</button><a class="btn btn-ghost small" href="${NOTE_SETTINGS}" data-yt="/account_notifications">Settings</a></span></div>`;
+  const head = `<div class="note-head"><b>Notifications</b><span class="note-acts">${notes.items.some((x) => !x.read && x.rd) ? '<button class="btn btn-ghost small" data-notes-allread>Mark all read</button>' : ''}<button class="btn btn-ghost small" data-notes-reload>Refresh</button><a class="btn btn-ghost small" href="${NOTE_SETTINGS}" data-yt="/account_notifications">Settings</a></span></div>`;
   return menu ? `${head}${body}` : body;
 }
 function notesCard(): string {
@@ -661,10 +674,11 @@ onHost((data) => {
   if (d?.tvActDone && was === 'notes' && actWaiting.delete(Number(d.tvActDone.n))) {
     const r = d.tvActDone as { ok?: boolean; why?: string; notes?: unknown };
     const why = String(r.why ?? '');
-    if (r.ok) notes = { state: 'ok', items: (Array.isArray(r.notes) ? r.notes : []).filter((x): x is Note => !!x && typeof (x as Note).text === 'string').map((x) => ({ text: String(x.text).slice(0, 300), when: String(x.when ?? '').slice(0, 40), path: /^\/[\w?=&@/%.-]*$/.test(String(x.path ?? '')) ? String(x.path) : '', thumb: /^https:\/\/i\d?\.ytimg\.com\//.test(String(x.thumb ?? '')) ? String(x.thumb) : '', avatar: /^https:\/\/yt3\.(ggpht|googleusercontent)\.com\//.test(String(x.avatar ?? '')) ? String(x.avatar) : '', read: !!x.read })), at: Date.now(), why: '' };
+    if (r.ok) notes = { state: 'ok', items: (Array.isArray(r.notes) ? r.notes : []).filter((x): x is Note => !!x && typeof (x as Note).text === 'string').map((x) => ({ text: String(x.text).slice(0, 300), when: String(x.when ?? '').slice(0, 40), path: /^\/[\w?=&@/%.-]*$/.test(String(x.path ?? '')) ? String(x.path) : '', thumb: /^https:\/\/i\d?\.ytimg\.com\//.test(String(x.thumb ?? '')) ? String(x.thumb) : '', avatar: /^https:\/\/yt3\.(ggpht|googleusercontent)\.com\//.test(String(x.avatar ?? '')) ? String(x.avatar) : '', read: !!x.read, ...(typeof x.hide === 'string' && /^[A-Za-z0-9_\-=%+/]{20,4000}$/.test(x.hide) ? { hide: x.hide } : {}), ...(typeof x.rd === 'string' && /^[A-Za-z0-9_\-=%+/]{20,4000}$/.test(x.rd) ? { rd: x.rd } : {}) })), at: Date.now(), why: '' };
     else notes = { state: why === 'not signed in' ? 'signin' : 'failed', items: [], at: Date.now(), why };
     fillAcctMenu(); rerenderYou(); return;
   }
+  if (d?.tvActDone && was === 'noteact' && actWaiting.delete(Number(d.tvActDone.n))) { if (!d.tvActDone.ok) { toast('YouTube did not take that change. Refreshing the list.'); loadNotes(true); fillAcctMenu(); } return; }
   if (d?.tvActDone && (was === 'ni' || was === 'nc') && actWaiting.delete(Number(d.tvActDone.n))) {
     const why = String(d.tvActDone.why ?? '');
     toast(d.tvActDone.ok ? (was === 'nc' ? 'YouTube won’t recommend this channel' : 'Got it, YouTube will show fewer like this') : why === 'not signed in' ? 'Sign in to YouTube for this.' : `YouTube did not take it (${why || 'no reason given'}).`);
@@ -1810,6 +1824,10 @@ function wire(): void {
     if (twc) { state.twChat.login = twc.dataset.twchat!; const inp = document.getElementById('twChatIn') as HTMLInputElement | null; if (inp) inp.value = twc.dataset.twchat!; startChat(); return; }
     if ((e.target as HTMLElement).closest('[data-twlive-reload]')) { loadTwLive(true); render(); return; }
     if ((e.target as HTMLElement).closest('[data-notes-reload]')) { loadNotes(true); fillAcctMenu(); return; }
+    const nb = (e.target as HTMLElement).closest<HTMLElement>('[data-note-read],[data-note-hide]');
+    if (nb) { e.preventDefault(); e.stopPropagation(); const x = notes.items[Number(nb.dataset.noteRead ?? nb.dataset.noteHide)]; if (x) noteAct(x, nb.dataset.noteRead !== undefined ? 'read' : 'hide'); fillAcctMenu(); return; }
+    if ((e.target as HTMLElement).closest('[data-notes-allread]')) { notes.items.filter((x) => !x.read && x.rd).forEach((x) => noteAct(x, 'read')); fillAcctMenu(); return; }
+    { const nl = (e.target as HTMLElement).closest<HTMLElement>('.note-link[data-ni]'); const x = nl ? notes.items[Number(nl.dataset.ni)] : null; if (x && !x.read && x.rd) noteAct(x, 'read'); } // opening one marks it read, as on YouTube
     // (16 Dec) inside youtube.com a YouTube link opens in this tab, the way YouTube's own links do (owner: a channel in a list opened a new tab)
     const ext = (e.target as HTMLElement).closest<HTMLAnchorElement>('a[target=_blank][href^="https://www.youtube.com/"]');
     if (ext && hosted && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.button === 0) { e.preventDefault(); const u = new URL(ext.href); openYoutube(u.pathname + u.search); return; }

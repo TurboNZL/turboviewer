@@ -18,5 +18,11 @@ describe('notifications', () => {
     expect(n[0]).toEqual({ text: 'Channel A uploaded: Video one', when: '2 hours ago', path: '/watch?v=aaaaaaaaaaa', thumb: 'https://i.ytimg.com/vi/aaaaaaaaaaa/hqdefault.jpg', avatar: 'https://yt3.ggpht.com/abc=s88', read: false });
     expect(n[1]).toMatchObject({ text: 'Channel B posted', path: '', avatar: '', read: true });
   });
+  it('reads the hide and mark-as-read tokens from a notification', () => {
+    const hide = 'H'.repeat(30), rd = 'R'.repeat(30);
+    const n = parseNotifications({ notificationRenderer: { shortMessage: { simpleText: 'x' }, recordClickEndpoint: { recordNotificationInteractionsEndpoint: { serializedInteractionsRequest: rd } },
+      contextualMenu: { menuRenderer: { items: [{ menuServiceItemRenderer: { serviceEndpoint: { feedbackEndpoint: { feedbackToken: hide } } } }, { menuServiceItemRenderer: { serviceEndpoint: { feedbackEndpoint: { feedbackToken: 'bad token!' } } } }] } } } });
+    expect(n[0]).toMatchObject({ hide, rd });
+  });
   it('copes with nothing', () => { expect(parseNotifications(null)).toEqual([]); expect(parseNotifications({})).toEqual([]); });
 });

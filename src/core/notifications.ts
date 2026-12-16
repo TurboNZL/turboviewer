@@ -2,7 +2,26 @@
  * YouTube's notification menu (the bell) as TurboViewer's own list. The desktop asks YouTube's own `notification/get_notification_menu` call, signed by the
  * page (main-desk.ts); this turns its answer into plain rows. Shapes guessed from what YouTube's web page receives (`notificationRenderer`), unverified.
  */
-export interface Note { text: string; when: string; path: string; thumb: string; avatar: string; read: boolean }
+export interface Note { text: string; when: string; path: string; thumb: string; avatar: string; read: boolean; hide?: string; rd?: string }
+
+const TOKEN = /^[A-Za-z0-9_\-=%+/]{20,4000}$/;
+/** (16 Dec, owner: no delete, no mark as read) the notification's own tokens: the "Hide this notification" feedback token from its menu, and the serialized
+ *  request YouTube sends when a notification is opened (which marks it read). Guessed shapes (feedbackEndpoint.feedbackToken,
+ *  recordNotificationInteractionsEndpoint.serializedInteractionsRequest), unverified on real YouTube; a missing token leaves that button out. */
+function tokensOf(r: unknown): { hide?: string; rd?: string } {
+  let hide = '', rd = '', budget = 3000;
+  const walk = (o: unknown): void => {
+    if (!o || typeof o !== 'object' || --budget < 0) return;
+    if (Array.isArray(o)) { for (const x of o) walk(x); return; }
+    const v = o as { feedbackEndpoint?: { feedbackToken?: unknown }; recordNotificationInteractionsEndpoint?: { serializedInteractionsRequest?: unknown } };
+    const f = v.feedbackEndpoint?.feedbackToken, q = v.recordNotificationInteractionsEndpoint?.serializedInteractionsRequest;
+    if (!hide && typeof f === 'string' && TOKEN.test(f)) hide = f;
+    if (!rd && typeof q === 'string' && TOKEN.test(q)) rd = q;
+    for (const x of Object.values(o)) walk(x);
+  };
+  walk(r);
+  return { ...(hide ? { hide } : {}), ...(rd ? { rd } : {}) };
+}
 
 const textOf = (t: unknown): string => {
   if (!t || typeof t !== 'object') return '';
@@ -41,7 +60,7 @@ export function parseNotifications(j: unknown): Note[] {
     const r = (o as { notificationRenderer?: Record<string, unknown> }).notificationRenderer;
     if (r && typeof r === 'object') {
       const text = textOf(r.shortMessage).trim().slice(0, 300);
-      if (text) out.push({ text, when: textOf(r.sentTimeText).slice(0, 40), path: pathOf(r.navigationEndpoint), thumb: picOf(r.videoThumbnail, THUMB), avatar: picOf(r.thumbnail, FACE), read: r.read === true });
+      if (text) out.push({ text, when: textOf(r.sentTimeText).slice(0, 40), path: pathOf(r.navigationEndpoint), thumb: picOf(r.videoThumbnail, THUMB), avatar: picOf(r.thumbnail, FACE), read: r.read === true, ...tokensOf(r) });
       return;
     }
     for (const v of Object.values(o)) walk(v);

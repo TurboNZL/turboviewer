@@ -120,6 +120,8 @@ if (!w.__tvMainDesk && location.hostname === 'www.youtube.com') {
       const notes = r.json ? parseNotifications(r.json) : [];
       fire('tv-act-done', JSON.stringify({ n, ok: !!r.json, why: r.why, notes }));
     });
+    // (16 Dec) a notification marked read: the request YouTube sends when one is opened (token from the notification itself, core/notifications.ts)
+    else if (m.a === 'noteRead' && typeof m.token === 'string' && /^[A-Za-z0-9_\-=%+/]{20,4000}$/.test(m.token)) void signedCall('/youtubei/v1/notification/record_interactions', { serializedRecordNotificationInteractionsRequest: m.token }).then(done);
     else if (m.a === 'fb' && typeof m.token === 'string' && /^[A-Za-z0-9_\-=%+/]{20,2000}$/.test(m.token)) void signedCall('/youtubei/v1/feedback', { feedbackTokens: [m.token], isFeedbackTokenUnencrypted: false, shouldMerge: false }).then(done);
   });
 
