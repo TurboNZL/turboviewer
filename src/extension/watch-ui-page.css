@@ -147,3 +147,14 @@ html.tw-desk .tw-home .tw-logo { width: 26px; height: 26px; display: block; }
 .tw-channel img { transition: transform .18s ease; }
 .tw-channel:hover span, .tw-channel:focus-visible span { color: #fff; text-decoration: underline; text-underline-offset: 3px; }
 .tw-channel:hover img, .tw-channel:focus-visible img { transform: scale(1.12); }
+/* (16 Dec, owner: "wider than needs be") a button with no count is a round icon button */
+.tw-act > span:empty { display: none; }
+.tw-act:has(> span:empty) { width: 40px; padding: 0 !important; justify-content: center; }
+/* (16 Dec) the quality and speed menus fit a phone's short video: two columns, kept inside the video */
+@media (max-width: 700px) { .tw-qmenu { display: grid; grid-template-columns: 1fr 1fr; bottom: 56px; max-height: calc(100% - 64px); } .tw-qmenu .btn { min-width: 0; min-height: 34px; padding: 0 10px; } }
+/* the volume level while dragging on the sound button */
+.tw-btns { position: relative; }
+.tw-vol { position: absolute; bottom: calc(100% + 8px); transform: translateX(-50%); padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; color: #fff; pointer-events: none;
+  background: linear-gradient(90deg, hsl(var(--accent)) calc(var(--v, 1) * 100%), rgb(0 0 0 / .6) calc(var(--v, 1) * 100%)); }
+.tw-vol[hidden] { display: none; }
+.tw-info { cursor: pointer; } .tw-info:hover .tw-more { color: hsl(var(--fg)); text-decoration: underline; }

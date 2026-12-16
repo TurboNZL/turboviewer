@@ -33,7 +33,7 @@ export function watchState(doc: Document): Record<string, unknown> {
   if (v.videoWidth > 0 && v.videoHeight > 0 && pw > 0 && ph > 0) { const s = Math.min(pw / v.videoWidth, ph / v.videoHeight), cw = v.videoWidth * s, ch = v.videoHeight * s; px += (pw - cw) / 2; py += (ph - ch) / 2; pw = cw; ph = ch; }
   return {
     on: true, id: idOf(doc), t: Math.round(v.currentTime * 10) / 10, d: Number.isFinite(v.duration) ? Math.round(v.duration * 10) / 10 : 0, live: !Number.isFinite(v.duration),
-    paused: v.paused, ended: v.ended, muted: v.muted || v.volume === 0, rate: v.playbackRate, q: pi.q || 'auto', qs: pi.qs,
+    paused: v.paused, ended: v.ended, muted: v.muted || v.volume === 0, vol: Math.round(v.volume * 100) / 100, rate: v.playbackRate, q: pi.q || 'auto', qs: pi.qs,
     cc: pi.cc, top: Math.round(r.top), left: Math.round(r.left), w: Math.round(r.width), h: Math.round(r.height),
     pic: [Math.round(px), Math.round(py), Math.round(pw), Math.round(ph)], vw: doc.defaultView?.innerWidth ?? 0,
   };
@@ -119,6 +119,8 @@ export function runWatchCommand(doc: Document, c: { a?: string; t?: number; d?: 
     case 'seek': { const t = num(c.t, 0, Number.isFinite(v.duration) ? v.duration : 1e9); if (!Number.isNaN(t)) v.currentTime = t; break; }
     case 'by': { const d = num(c.d, -600, 600); if (!Number.isNaN(d)) v.currentTime = Math.max(0, Math.min(Number.isFinite(v.duration) ? v.duration : 1e9, v.currentTime + d)); break; }
     case 'mute': v.muted = !v.muted; if (v.muted) userMutedId = idOf(doc); break;
+    // (16 Dec, owner) drag on the sound button sets the volume: the element and YouTube's own player, so YouTube does not set it back
+    case 'vol': { const x = num((c as { v?: number }).v, 0, 1); if (!Number.isNaN(x)) { v.volume = x; v.muted = x === 0; try { playerCall(doc, 'setVolume', Math.round(x * 100)); if (x > 0) playerCall(doc, 'unMute'); } catch { /* element only */ } if (x === 0) userMutedId = idOf(doc); } break; }
     case 'rate': { const r = num(c.r, 0.25, 2); if (!Number.isNaN(r)) v.playbackRate = r; break; }
     case 'quality': {
       if (typeof c.q !== 'string') break;

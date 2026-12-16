@@ -18,10 +18,11 @@ const KEY = 'turboviewer.appearance';
 // on a computer the engine runs once for TurboViewer's whole page (stats.ts); its look reaches this screen through the shadow root (app.ts)
 const themes = ui.hosted ? null : start({ persist: true, picker: false, appearance: { theme: 'system', ui: 'liquid' }, storagePrefix: 'turboviewer', fonts: 'none', source: false, autoUpdate: false, lens: () => false });
 
-export interface WatchState { on: boolean; id: string; t: number; d: number; paused: boolean; muted: boolean; rate: number; q: string; qs: string[]; cc: boolean; live: boolean; ended: boolean }
+export interface WatchState { on: boolean; id: string; t: number; d: number; paused: boolean; muted: boolean; vol?: number; rate: number; q: string; qs: string[]; cc: boolean; live: boolean; ended: boolean }
 import { QUALITY_NAMES, nextQuality, nextRate, clock } from '../core/watch.ts';
 import { cardPath, type FeedCard } from '../core/feed.ts';
 import { safePicture } from '../core/comments.ts';
+import { humanDate } from '../core/dates.ts';
 
 const svg = (d: string, s = 24) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const I = {
@@ -35,7 +36,7 @@ const I = {
 };
 const $ = <T extends HTMLElement>(id: string) => ui.byId<T>(id);
 const stage = $('stage'), vid = $('vid'), ctl = $('ctl'), seek = $<HTMLInputElement>('seek'), badge = $('badge');
-$('back').innerHTML = svg(I.back); $('fwd').innerHTML = svg(I.fwd); $('cc').innerHTML = svg(I.cc); $('full').innerHTML = svg(I.full); $('mx').innerHTML = svg(I.x); $('sheetClose').innerHTML = svg(I.x, 22);
+$('back').innerHTML = svg(I.back); $('nextv').innerHTML = svg('<path d="M5 4l10 8-10 8z"/><path d="M19 5v14"/>'); $('fwd').innerHTML = svg(I.fwd); $('cc').innerHTML = svg(I.cc); $('full').innerHTML = svg(I.full); $('mx').innerHTML = svg(I.x); $('sheetClose').innerHTML = svg(I.x, 22);
 
 let st: WatchState = { on: false, id: '', t: 0, d: 0, paused: true, muted: false, rate: 1, q: 'auto', qs: [], cc: false, live: false, ended: false };
 let hovering = false, modeSet = false, mode: 'full' | 'mini' | 'fs' = 'full', scrubbing = false, scrubAt = 0, hideAt = 0, hidden = false;
@@ -55,6 +56,21 @@ function openQuality(): void {
   m.addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-q]'); if (b) { cmd({ a: 'quality', q: b.dataset.q }); m.remove(); } e.stopPropagation(); });
   vid.appendChild(m);
   setTimeout(() => document.addEventListener('click', () => m.remove(), { once: true }), 0);
+}
+/** (16 Dec, owner) speed as a menu like quality, not a cycle */
+const RATES = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+function openRate(): void {
+  const old = ui.byId('qmenu'); if (old) { old.remove(); return; }
+  const m = document.createElement('div'); m.id = 'qmenu'; m.className = 'card tw-qmenu'; m.setAttribute('role', 'menu');
+  m.innerHTML = RATES.map((r) => `<button type="button" role="menuitemradio" class="btn${r === st.rate ? ' btn-accent' : ' btn-ghost'}" data-r="${r}" aria-checked="${r === st.rate}">${r === 1 ? 'Normal' : r + '×'}</button>`).join('');
+  m.addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-r]'); if (b) { cmd({ a: 'rate', r: Number(b.dataset.r) }); m.remove(); } e.stopPropagation(); });
+  vid.appendChild(m);
+  setTimeout(() => document.addEventListener('click', () => m.remove(), { once: true }), 0);
+}
+/** "2026-03-01" / an ISO time from YouTube's data -> "1 Mar 2026" (TurboSuite date rule); anything else as it came. */
+function dateText(s: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s.trim());
+  return m ? humanDate(new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime()) : s;
 }
 const wake = () => { setHidden(false); hideAt = Date.now() + 3200; };
 function render(): void {
@@ -155,7 +171,7 @@ vid.addEventListener('pointerup', (e) => {
   // on a computer a click pauses or plays, like youtube.com, and leaves the controls as they are (round 23, owner)
   if (isDesk() && e.pointerType === 'mouse') { cmd({ a: 'toggle' }); flash(st.paused ? I.play : I.pause); return; }
   const now = performance.now(), side = e.clientX < innerWidth / 2 ? -1 : 1;
-  if (now - lastTap < 280 && side === lastSide) { lastTap = 0; cmd({ a: 'by', d: side * 10 }); flash(side < 0 ? I.back : I.fwd); return; }
+  if (now - lastTap < 280 && side === lastSide) { lastTap = 0; cmd({ a: 'by', d: side * 5 }); flash(side < 0 ? I.back : I.fwd); return; }
   lastTap = now; lastSide = side;
   hidden ? wake() : setHidden(true);
 });
@@ -166,8 +182,28 @@ vid.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') { h
 // ---- buttons ----
 const press = (id: string, f: () => void) => $(id).addEventListener('click', () => { wake(); f(); });
 press('pp', () => cmd({ a: 'toggle' })); press('mpp', () => cmd({ a: 'toggle' }));
-press('back', () => cmd({ a: 'by', d: -10 })); press('fwd', () => cmd({ a: 'by', d: 10 }));
-press('mute', () => cmd({ a: 'mute' })); press('rate', () => cmd({ a: 'rate', r: nextRate(st.rate) }));
+// (16 Dec, owner) 5 s skips and a next button (the first video of Up next)
+press('back', () => cmd({ a: 'by', d: -5 })); press('fwd', () => cmd({ a: 'by', d: 5 }));
+press('nextv', () => { const c = related.find((x) => x.id !== info.id && (x.kind === 'video' || x.kind === 'live')); if (!c) return; startLoading(c.id); cmd({ a: 'open', path: cardPath(c) }); });
+// (16 Dec, owner: "take inspiration from turbomusic's volume: dragging on the button changes the volume, clicking just mutes") a drag left/right
+// (or up/down) on the sound button sets the volume and shows it as a small level; a click with no drag mutes
+{
+  const mb = $('mute'); let from: { x: number; y: number; v: number; id: number } | null = null, moved = false, lastSent = 0;
+  const lvl = document.createElement('span'); lvl.className = 'tw-vol'; lvl.hidden = true; mb.parentElement?.appendChild(lvl);
+  mb.addEventListener('pointerdown', (e) => { from = { x: e.clientX, y: e.clientY, v: st.muted ? 0 : (st.vol ?? 1), id: e.pointerId }; moved = false; try { mb.setPointerCapture(e.pointerId); } catch { /* ignore */ } });
+  mb.addEventListener('pointermove', (e) => {
+    if (!from || e.pointerId !== from.id) return;
+    const d = (e.clientX - from.x) - (e.clientY - from.y);
+    if (!moved && Math.abs(d) < 6) return;
+    moved = true; wake();
+    const x = Math.max(0, Math.min(1, from.v + d / 160));
+    lvl.hidden = false; lvl.style.left = (mb.offsetLeft + mb.offsetWidth / 2) + 'px'; lvl.style.setProperty('--v', String(x)); lvl.textContent = Math.round(x * 100) + '%';
+    if (Date.now() - lastSent > 60) { lastSent = Date.now(); cmd({ a: 'vol', v: Math.round(x * 100) / 100 }); }
+  });
+  const end = (e: PointerEvent) => { if (!from || e.pointerId !== from.id) return; if (moved) { const x = Number(lvl.style.getPropertyValue('--v')); if (Number.isFinite(x)) cmd({ a: 'vol', v: x }); setTimeout(() => { lvl.hidden = true; }, 600); } from = null; };
+  mb.addEventListener('pointerup', end); mb.addEventListener('pointercancel', end);
+  mb.addEventListener('click', (e) => { if (moved) { e.stopImmediatePropagation(); moved = false; return; } wake(); cmd({ a: 'mute' }); });
+} press('rate', () => openRate());
 press('qual', () => openQuality()); press('cc', () => cmd({ a: 'cc' }));
 press('full', () => cmd({ a: 'full' })); press('mx', () => cmd({ a: 'close' }));
 
@@ -187,7 +223,7 @@ const I2 = {
   down: '<path d="M17 14V2"/><path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z"/>',
   pin: '<path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>',
   heart: '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>',
-  chat: '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>', share: '<path d="m15 14 5-5-5-5"/><path d="M4 20v-7a4 4 0 0 1 4-4h12"/>',
+  chat: '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>', share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" x2="15.42" y1="13.51" y2="17.49"/><line x1="15.41" x2="8.59" y1="6.51" y2="10.49"/>',
 };
 export interface Info { id: string; title: string; channel: string; channelId: string; avatar: string; views: string; likes: string; date: string; desc: string; liked: boolean; disliked: boolean; canLike: boolean }
 export interface CommentsMsg { id: string; items: { author: string; text: string; likes: string; when: string; avatar: string; replies: string; pinned?: boolean; hearted?: boolean; creator?: boolean; rt?: string }[]; next: string; count: string; more: boolean; state: 'ok' | 'failed' | 'off'; rk?: string }
@@ -206,7 +242,7 @@ acts.innerHTML = [['like', '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0
 const setText = (id: string, t: string) => { const e = $(id); if (e.textContent !== t) e.textContent = t; };
 function renderInfo(): void {
   setText('title', info.title);
-  setText('meta', [info.views ? String(compact(info.views)).replace(/\s*views?$/i, '') + ' views' : '', info.date].filter(Boolean).join(' · '));
+  setText('meta', [info.views ? String(compact(info.views)).replace(/\s*views?$/i, '') + ' views' : '', dateText(info.date)].filter(Boolean).join(' · '));
   setText('channelName', info.channel);
   const img = $<HTMLImageElement>('avatar'), pic = flags.pics ? safePicture(info.avatar) : '';
   if (pic && img.getAttribute('src') !== pic) img.src = pic;
@@ -226,7 +262,7 @@ const dsheet = $('dsheet');
 function openD(): void {
   if (!info.id) return;
   const stat = (n: string, l: string) => n ? `<div class="tw-stat card"><b>${esc(n)}</b><span>${l}</span></div>` : '';
-  $('dBody').innerHTML = `<div class="tw-d-title">${esc(info.title)}</div>${info.channel ? `<div class="tw-d-chan"><span class="chip">${esc(info.channel)}</span></div>` : ''}<div class="tw-stats">${stat(compact(info.likes), 'Likes')}${stat(compact(info.views), 'Views')}${stat(info.date, 'Published')}</div>${info.desc ? `<div class="tw-d-text card">${esc(info.desc)}</div>` : '<div class="tw-note">No description.</div>'}`;
+  $('dBody').innerHTML = `<div class="tw-d-title">${esc(info.title)}</div>${info.channel ? `<div class="tw-d-chan"><span class="chip">${esc(info.channel)}</span></div>` : ''}<div class="tw-stats">${stat(compact(info.likes), 'Likes')}${stat(compact(info.views), 'Views')}${stat(dateText(info.date), 'Published')}</div>${info.desc ? `<div class="tw-d-text card">${esc(info.desc)}</div>` : '<div class="tw-note">No description.</div>'}`;
   dsheet.hidden = false; sheetScrim.hidden = false; dsheet.classList.remove('tw-closing'); $('dBody').scrollTop = 0;
 }
 function closeD(): void { dsheet.classList.add('tw-closing'); sheetScrim.hidden = true; setTimeout(() => { if (dsheet.classList.contains('tw-closing')) dsheet.hidden = true; }, 230); }
