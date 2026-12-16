@@ -1553,12 +1553,18 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void post(String json) {
-            if (json == null || !store.putOne(json)) return;
+            if (json == null || recordOff() || !store.putOne(json)) return; // (16 Dec) recording switched off in History
             long now = System.currentTimeMillis();
             if (now - lastNotify < 2000) return;
             lastNotify = now;
             runOnUiThread(MainActivity.this::tellStats);
         }
+    }
+
+    /** (16 Dec, owner) recording switched off in the History tab (meta recordOff, written by the stats page) */
+    private boolean recordOff() {
+        String v = store.getMeta("recordOff");
+        return v != null && v.trim().equals("true");
     }
 
     // ---------------------------------------------------------------- Stats

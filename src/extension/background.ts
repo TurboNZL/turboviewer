@@ -88,7 +88,9 @@ api.runtime.onMessage.addListener((m, _sender, send) => {
   }
   const msg = m as { type?: string; watch?: Watch };
   if (msg?.type === 'watch' && msg.watch) {
-    putWatches([msg.watch]).then(() => { soon(); changed(); send({ ok: true }); }, (e) => send({ ok: false, error: String(e) }));
+    // (16 Dec, owner) recording switched off in History: the watch is not kept
+    void getMeta('recordOff', false).then((off) => { if (off) { send({ ok: true, off: true }); return; }
+    putWatches([msg.watch!]).then(() => { soon(); changed(); send({ ok: true }); }, (e) => send({ ok: false, error: String(e) })); });
     return true; // answer asynchronously
   }
   // the history for the client page shown inside youtube.com (db.ts remote()): the extension's own pages, and TurboViewer's page in youtube.com's

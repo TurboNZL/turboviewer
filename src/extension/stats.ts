@@ -242,6 +242,7 @@ async function load(): Promise<void> {
     if (state.tab === 'app' || state.tab === 'yt') render();
   });
   state.safetyOn = await getMeta('safetyCopy', true);
+  recordOff = await getMeta('recordOff', false);
   void refreshSafety();
   // ask the browser not to evict this extension's storage (the extension also holds the unlimitedStorage permission)
   // (not awaited: inside youtube.com's frame the browser may never answer)
@@ -678,6 +679,12 @@ onHost((data) => {
     else notes = { state: why === 'not signed in' ? 'signin' : 'failed', items: [], at: Date.now(), why };
     fillAcctMenu(); rerenderYou(); return;
   }
+  if (d?.tvActDone && was === 'yhist' && actWaiting.delete(Number(d.tvActDone.n))) {
+    const r = d.tvActDone as { ok?: boolean; why?: string; cards?: unknown };
+    const cards = r.ok ? cleanCards(r.cards) : null;
+    ytHist = cards ? { state: 'ok', cards, at: Date.now() } : { ...ytHist, state: String(r.why ?? '') === 'not signed in' ? 'signin' : 'failed' };
+    if (state.tab === 'history') render(); return;
+  }
   if (d?.tvActDone && was === 'noteact' && actWaiting.delete(Number(d.tvActDone.n))) { if (!d.tvActDone.ok) { toast('YouTube did not take that change. Refreshing the list.'); loadNotes(true); fillAcctMenu(); } return; }
   if (d?.tvActDone && (was === 'ni' || was === 'nc') && actWaiting.delete(Number(d.tvActDone.n))) {
     const why = String(d.tvActDone.why ?? '');
@@ -984,15 +991,44 @@ function insightsTab(now: number): string {
 }
 const applyForInsights = () => filterWatches(visible(), { ...state.filter, range: 'all', minMs: 0 });
 
+/** (16 Dec, owner) the History tab is TurboViewer's history merged with YouTube's own, and recording here can be switched off */
+let ytHist: { state: '' | 'loading' | 'ok' | 'failed' | 'signin'; cards: FeedCard[]; at: number } = { state: '', cards: [], at: 0 };
+let recordOff = false;
+function loadYtHistory(force = false): void {
+  if (!framed || ytHist.state === 'loading' || (!force && ytHist.at && Date.now() - ytHist.at < 5 * 60_000)) return;
+  ytHist = { ...ytHist, state: 'loading', at: Date.now() };
+  const n = ++actSeq; actWaiting.set(n, 'yhist');
+  toHost({ tvAct: { a: 'yhist', n } });
+  setTimeout(() => { if (actWaiting.delete(n)) { ytHist = { ...ytHist, state: 'failed' }; if (state.tab === 'history') render(); } }, 15_000);
+}
+function historyHead(): string {
+  return `<div class="card hist-head"><label class="hist-sw"><input type="checkbox" role="switch" data-record-off ${recordOff ? '' : 'checked'}> <span>Record what I watch on this device</span></label>${recordOff ? '<span class="muted">Recording is off: nothing new is added here. YouTube still keeps its own history.</span>' : ''}</div>`;
+}
+/** YouTube's own history, minus what this history already has: YouTube gives no time for each entry, so these are listed after ours in YouTube's order */
+function ytHistoryCard(): string {
+  if (!framed) return '';
+  if (ytHist.state === 'loading' && !ytHist.cards.length) return '<h2>From YouTube’s history</h2><p class="muted">Loading…</p>';
+  if (ytHist.state === 'signin') return '<h2>From YouTube’s history</h2><p class="muted">Sign in to YouTube to see its history here.</p>';
+  if (ytHist.state === 'failed' && !ytHist.cards.length) return '<h2>From YouTube’s history</h2><p class="muted">YouTube did not send its history. <button class="btn btn-ghost small" data-yhist-reload>Try again</button></p>';
+  const mine = new Set(state.all.map((w) => w.videoId));
+  const extra = ytHist.cards.filter((c) => !mine.has(c.id));
+  if (!extra.length) return '';
+  return `<h2>From YouTube’s history</h2><p class="muted">Watched on YouTube but not recorded by TurboViewer (other devices, or recording off). YouTube gives no times, so they keep its order.</p><div class="card"><ul class="list">${extra.slice(0, 200).map((c) => {
+    const src = c.thumb || (c.kind === 'short' ? '' : thumbUrl(c.id));
+    const pic = state.thumbs && src ? `<img class="thumb" loading="lazy" referrerpolicy="no-referrer" src="${esc(src)}" alt="">` : '';
+    return `<li class="row">${pic}<div class="grow"><div class="t"><a href="https://www.youtube.com${esc(cardPath(c))}" target="_blank" rel="noreferrer noopener">${esc(c.title || 'Untitled')}</a><span class="badge">YouTube</span>${c.kind === 'short' ? '<span class="badge">Short</span>' : ''}</div><div class="s">${esc([c.channel, c.length].filter(Boolean).join(' · '))}</div></div></li>`;
+  }).join('')}</ul></div>`;
+}
 function history(now: number): string {
+  loadYtHistory();
   const rows = filterWatches(visible(), state.filter, now).sort((a, b) => b.ts - a.ts);
   const shown = rows.slice(0, state.historyLimit);
-  if (!rows.length) return '<p class="muted">No watches match.</p>';
-  return `${nowWatching(now)}<p class="muted">${rows.length} watches</p><div class="card"><ul class="list">${shown.map((w) => {
+  if (!rows.length) return historyHead() + '<p class="muted">No watches match.</p>' + ytHistoryCard();
+  return `${historyHead()}${nowWatching(now)}<p class="muted">${rows.length} watches</p><div class="card"><ul class="list">${shown.map((w) => {
     const c = completion(w);
     const pic = state.channelPics && w.avatar ? `<img class="thumb avatar-img" loading="lazy" referrerpolicy="no-referrer" src="${esc(w.avatar)}" alt="">` : state.thumbs && thumbUrl(w.videoId) ? `<img class="thumb" loading="lazy" referrerpolicy="no-referrer" src="${thumbUrl(w.videoId)}" alt="">` : `<span class="avatar">${initial(w.channel)}</span>`;
     return `<li class="row">${pic}<div class="grow"><div class="t"><a href="${esc(watchUrl(w))}" target="_blank" rel="noreferrer noopener">${esc(w.title)}</a>${isTwitchId(w.videoId) ? '<span class="badge">Twitch</span>' : ''}${w.kind !== 'video' ? `<span class="badge">${w.kind}</span>` : ''}${w.exact ? '' : '<span class="badge" title="From a Takeout import: no watch time">imported</span>'}</div><div class="s">${esc(w.channel)} · ${humanDateTime(w.ts)}</div></div><div class="num">${w.exact ? `<b>${formatDuration(w.ms)}</b>${c !== null ? `<div class="bar"><i style="width:${Math.round(c * 100)}%"></i></div>` : ''}` : ''}</div><button class="btn" data-del="${esc(w.id)}" title="Delete this watch" aria-label="Delete this watch">✕</button></li>`;
-  }).join('')}</ul></div>${rows.length > shown.length ? `<p><button class="btn" id="more">Show ${Math.min(200, rows.length - shown.length)} more</button></p>` : ''}`;
+  }).join('')}</ul></div>${rows.length > shown.length ? `<p><button class="btn" id="more">Show ${Math.min(200, rows.length - shown.length)} more</button></p>` : ''}${ytHistoryCard()}`;
 }
 
 /**
@@ -1796,6 +1832,8 @@ function wire(): void {
   // a tap on the search field itself: focus it by hand too (some WebViews only show the keyboard for a focus the page asks for)
   document.addEventListener('pointerup', (e) => { const f = (e.target as HTMLElement | null)?.closest?.('.tv-search'); const i = f?.querySelector('input'); if (i && document.activeElement !== i) { ev({ e: 'search-tap' }); i.focus(); } });
   document.addEventListener('change', (e) => { const t = e.target as HTMLInputElement | null; if (t?.matches?.('input[role=switch]') && t.id) void toggled(t.id, t.checked); });
+  // (16 Dec, owner) recording can be switched off; the background (extension) and the app's recorder bridge read the same setting
+  document.addEventListener('change', (e) => { const t = e.target as HTMLInputElement | null; if (!t?.matches?.('[data-record-off]')) return; recordOff = !t.checked; void setMeta('recordOff', recordOff).then(render); });
   document.addEventListener('click', async (e) => {
     const sw = (e.target as HTMLElement).closest<HTMLElement>('[role=switch]');
     if (sw?.id) return; // handled by the change event below (a click can arrive twice from the engine's glass switch)
@@ -1824,6 +1862,7 @@ function wire(): void {
     if (twc) { state.twChat.login = twc.dataset.twchat!; const inp = document.getElementById('twChatIn') as HTMLInputElement | null; if (inp) inp.value = twc.dataset.twchat!; startChat(); return; }
     if ((e.target as HTMLElement).closest('[data-twlive-reload]')) { loadTwLive(true); render(); return; }
     if ((e.target as HTMLElement).closest('[data-notes-reload]')) { loadNotes(true); fillAcctMenu(); return; }
+    if ((e.target as HTMLElement).closest('[data-yhist-reload]')) { loadYtHistory(true); render(); return; }
     const nb = (e.target as HTMLElement).closest<HTMLElement>('[data-note-read],[data-note-hide]');
     if (nb) { e.preventDefault(); e.stopPropagation(); const x = notes.items[Number(nb.dataset.noteRead ?? nb.dataset.noteHide)]; if (x) noteAct(x, nb.dataset.noteRead !== undefined ? 'read' : 'hide'); fillAcctMenu(); return; }
     if ((e.target as HTMLElement).closest('[data-notes-allread]')) { notes.items.filter((x) => !x.read && x.rd).forEach((x) => noteAct(x, 'read')); fillAcctMenu(); return; }
@@ -1836,6 +1875,7 @@ function wire(): void {
       e.preventDefault();
       closeAcctMenu();
       const path = yl.dataset.yt!;
+      if (path === '/feed/history' && yl.classList.contains('you-link')) { (window as unknown as { __tvTab?: (t: string) => void }).__tvTab?.('history'); return; } // (16 Dec, owner) History is ours, with YouTube's merged in
       const pl = /^\/playlist\?list=([\w-]{2,64})$/.exec(path)?.[1];
       if (pl && !yl.hasAttribute('data-list-yt') && openList(pl)) return;
       if (appNative()?.openYoutube) appNative()!.openYoutube!(path);

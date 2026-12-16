@@ -116,6 +116,11 @@ if (!w.__tvMainDesk && location.hostname === 'www.youtube.com') {
       const p = r.json ? parseFeed(r.json) : null;
       fire('tv-act-done', JSON.stringify({ n, ok: !!p, why: r.why, cards: p ? p.cards.filter((c) => c.kind !== 'playlist').slice(0, 200) : [], title: '' }));
     });
+    // (16 Dec, owner) YouTube's own watch history, merged into TurboViewer's History tab
+    else if (m.a === 'yhist') void signedJson('/youtubei/v1/browse', { browseId: 'FEhistory' }).then((r) => {
+      const p = r.json ? parseFeed(r.json) : null;
+      fire('tv-act-done', JSON.stringify({ n, ok: !!p, why: r.why, cards: p ? p.cards.filter((c) => c.kind !== 'playlist').slice(0, 300) : [] }));
+    });
     else if (m.a === 'notes') void signedJson('/youtubei/v1/notification/get_notification_menu', { notificationsMenuRequestType: 'NOTIFICATIONS_MENU_REQUEST_TYPE_INBOX' }).then((r) => {
       const notes = r.json ? parseNotifications(r.json) : [];
       fire('tv-act-done', JSON.stringify({ n, ok: !!r.json, why: r.why, notes }));
