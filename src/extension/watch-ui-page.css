@@ -189,3 +189,10 @@ html:not(.tw-desk) .tw-shade { top: 0; height: auto; background: rgba(0,0,0,.32)
 html:not(.tw-desk) .tw-seek { margin: 0 2px; }
 html:not(.tw-desk) .tw-vol { bottom: auto; top: calc(100% - 118px); }
 html:not(.tw-desk) .tw-stage.tw-mini-mode .tw-play, html:not(.tw-desk) .tw-stage.tw-mini-mode #nextv { display: none; }
+/* (16 Dec) Up next's Shorts: one row scrolled sideways */
+.tw-srow-h { font-weight: 700; font-size: 14px; margin: 4px 0 -4px; }
+.tw-srow { display: flex; gap: 10px; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; padding-bottom: 4px; scrollbar-width: thin; touch-action: pan-x pan-y; }
+.tw-srow > .tw-card { flex: 0 0 118px; flex-direction: column; gap: 6px; scroll-snap-align: start; }
+.tw-srow > .tw-card .tw-thumb { width: 100%; aspect-ratio: 9 / 16; }
+.tw-srow > .tw-card .tw-ct b { -webkit-line-clamp: 2; font-size: 12.5px; }
+.tw-srow > .tw-card .tw-ct span { display: none; }

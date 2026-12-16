@@ -539,7 +539,7 @@ function listView(): string {
   const back = `<button type="button" class="btn btn-ghost" data-list-back>‹ You</button>`;
   const body = l.state === 'loading' ? '<div class="card feed-wait"><p>Loading…</p></div>'
     : l.state === 'failed' ? `<div class="card"><p>${l.why === 'not signed in' ? 'Sign in to YouTube to see this list.' : l.q ? 'YouTube did not send results.' : 'YouTube did not send this list.'}</p><p><button type="button" class="btn" data-yt="${l.q ? `/results?search_query=${encodeURIComponent(l.q)}` : `/playlist?list=${esc(l.id)}`}" data-list-yt>Open it on YouTube</button></p></div>`
-    : l.cards.length ? `<div class="feed-grid">${l.cards.map((c) => feedCardHtml(c)).join('')}</div>` : '<p class="muted">Nothing here yet.</p>';
+    : l.cards.length ? cardsWithShortsRow(l.cards) : '<p class="muted">Nothing here yet.</p>';
   return `${back}<h2>${esc(l.title)}</h2>${body}`;
 }
 function closeCardMenu(): void { cardMenu?.remove(); cardMenu = null; }
@@ -767,18 +767,29 @@ function drawHome(view: HTMLElement): void {
   // more suggestions load by themselves as the end of the list comes near (the button stays as a fallback)
   if (more && feedObserver) { feedObserver.disconnect(); feedObserver.observe(more); }
 }
-/** The Shorts row has arrows instead of a scrollbar: back shows once the row has moved, forward until its end. */
+/** The Shorts rows (Home, search results, lists) have arrows instead of a scrollbar: back shows once the row has moved, forward until its end. */
 function syncShortsArrows(): void {
-  const r = document.getElementById('feedShorts'); if (!r) return;
-  (document.getElementById('shortsPrev') as HTMLElement).hidden = r.scrollLeft < 8;
-  (document.getElementById('shortsNext') as HTMLElement).hidden = r.scrollLeft + r.clientWidth >= r.scrollWidth - 8;
+  document.querySelectorAll<HTMLElement>('.feed-shorts-wrap').forEach((w) => {
+    const r = w.querySelector<HTMLElement>('.feed-shorts'); if (!r) return;
+    const p = w.querySelector<HTMLElement>('.shorts-nav.prev'), n = w.querySelector<HTMLElement>('.shorts-nav.next');
+    if (p) p.hidden = r.scrollLeft < 8; if (n) n.hidden = r.scrollLeft + r.clientWidth >= r.scrollWidth - 8;
+  });
 }
 document.addEventListener('click', (e) => {
-  const b = (e.target as HTMLElement).closest<HTMLElement>('#shortsPrev,#shortsNext'); if (!b) return;
-  const r = document.getElementById('feedShorts'); if (!r) return;
-  r.scrollBy({ left: (b.id === 'shortsNext' ? 1 : -1) * r.clientWidth * 0.9, behavior: 'smooth' });
+  const b = (e.target as HTMLElement).closest<HTMLElement>('.shorts-nav'); if (!b) return;
+  const r = b.closest('.feed-shorts-wrap')?.querySelector<HTMLElement>('.feed-shorts'); if (!r) return;
+  r.scrollBy({ left: (b.classList.contains('next') ? 1 : -1) * r.clientWidth * 0.9, behavior: 'smooth' });
 });
-document.addEventListener('scroll', (e) => { if ((e.target as HTMLElement)?.id === 'feedShorts') syncShortsArrows(); }, true);
+document.addEventListener('scroll', (e) => { if ((e.target as HTMLElement)?.classList?.contains('feed-shorts')) syncShortsArrows(); }, true);
+/** (16 Dec, owner) a list with Shorts in it (search results, playlists): the Shorts go in one carousel after the first two rows, like Home, so the video cards keep their shape */
+function cardsWithShortsRow(cards: FeedCard[]): string {
+  const shorts = cards.filter((c) => c.kind === 'short'), rest = cards.filter((c) => c.kind !== 'short');
+  if (!shorts.length) return `<div class="feed-grid">${rest.map((c) => feedCardHtml(c)).join('')}</div>`;
+  const cut = Math.min(rest.length, 6);
+  const row = `<h2>Shorts</h2><div class="feed-shorts-wrap"><button class="btn shorts-nav prev" aria-label="Back" hidden>‹</button><div class="feed-shorts">${shorts.map((c) => feedCardHtml(c)).join('')}</div><button class="btn shorts-nav next" aria-label="More Shorts">›</button></div>`;
+  setTimeout(syncShortsArrows, 50);
+  return `<div class="feed-grid">${rest.slice(0, cut).map((c) => feedCardHtml(c)).join('')}</div>${row}<div class="feed-grid">${rest.slice(cut).map((c) => feedCardHtml(c)).join('')}</div>`;
+}
 window.addEventListener('resize', syncShortsArrows);
 const feedObserver = typeof IntersectionObserver === 'function' ? new IntersectionObserver((es) => {
   const b = document.getElementById('feedMore') as HTMLButtonElement | null;

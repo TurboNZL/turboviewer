@@ -283,12 +283,16 @@ const rel = $('related');
 const thumbOf = (c: FeedCard) => c.thumb || (c.kind === 'short' ? `https://i.ytimg.com/vi/${encodeURIComponent(c.id)}/oardefault.jpg` : `https://i.ytimg.com/vi/${encodeURIComponent(c.id)}/mqdefault.jpg`);
 function renderRelated(): void {
   const list = related.filter((c) => c.id !== info.id).slice(0, 60);
-  rel.innerHTML = list.map((c) => {
+  // (16 Dec, owner) the Shorts in Up next go in one row you scroll sideways after the third video, so the video cards keep their shape
+  const shorts = list.filter((c) => c.kind === 'short'), vids = list.filter((c) => c.kind !== 'short');
+  const one = (c: FeedCard) => {
     const sub = [c.channel, c.views ? String(compact(c.views)).replace(/\s*views?$/i, '') + ' views' : '', c.age].filter(Boolean).map(esc).join(' · ');
     const pic = flags.thumbs && /^https:\/\/i\d?\.ytimg\.com\//.test(thumbOf(c)) ? `<img src="${esc(thumbOf(c))}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '';
     const len = c.kind === 'live' ? 'live' : c.length;
     return `<button class="tw-card${c.kind === 'short' ? ' tw-short' : ''}" type="button" data-path="${esc(cardPath(c))}"><span class="tw-thumb">${pic}${len ? `<span class="chip tw-len">${esc(len)}</span>` : ''}</span><span class="tw-ct"><b>${esc(c.title || 'Untitled')}</b><span>${sub}</span></span></button>`;
-  }).join('');
+  };
+  const row = shorts.length ? `<div class="tw-srow-h">Shorts</div><div class="tw-srow">${shorts.map(one).join('')}</div>` : '';
+  rel.innerHTML = vids.slice(0, 3).map(one).join('') + row + vids.slice(3).map(one).join('');
   $('scroll').classList.toggle('tw-norel', !list.length); $('side').classList.toggle('tw-norel', !list.length);
 }
 // (16 Dec, owner) while a video plays, Home's "load more" takes these as suggestions (stats.ts): the same window on a computer and in the app's page
