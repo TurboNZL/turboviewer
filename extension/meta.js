@@ -110,6 +110,8 @@
     if (p === '/watch' && v && /^[\w-]{6,20}$/.test(v)) return { commandMetadata: meta('WEB_PAGE_TYPE_WATCH', 3832), watchEndpoint: { videoId: v } };
     if (s) return { commandMetadata: meta('WEB_PAGE_TYPE_SHORTS', 37414), reelWatchEndpoint: { videoId: s[1] } };
     if (p === '/') return { commandMetadata: meta('WEB_PAGE_TYPE_BROWSE', 3854, '/youtubei/v1/browse'), browseEndpoint: { browseId: 'FEwhat_to_watch' } };
+    var ch = /^\/channel\/(UC[\w-]{20,24})$/.exec(p);
+    if (ch) return { commandMetadata: meta('WEB_PAGE_TYPE_CHANNEL', 3611, '/youtubei/v1/browse'), browseEndpoint: { browseId: ch[1], canonicalBaseUrl: p } };
     if (p === '/feed/you') return { commandMetadata: meta('WEB_PAGE_TYPE_BROWSE', 3854, '/youtubei/v1/browse'), browseEndpoint: { browseId: 'FEyou' } };
     return null;
   }

@@ -191,8 +191,9 @@ function changed(): void {
 
 /** The toolbar button (and the button on youtube.com) switches to the TurboViewer tab that is already open, and opens one only when there is none. */
 async function openStats(): Promise<void> {
-  // round 12: the client is youtube.com's Home and You (host.ts); the button opens You, in the tab already showing TurboViewer if there is one
-  const url = 'https://www.youtube.com/feed/you';
+  // round 12: the client is youtube.com's Home and You (host.ts); the button opens Home (owner, 16 Dec: "left click should open Home, not You"),
+  // in the tab already showing TurboViewer if there is one
+  const url = 'https://www.youtube.com/';
   let tabs: (Ctx & { id?: number; url?: string })[] = [];
   try { tabs = (await api.tabs.query?.({ url: 'https://www.youtube.com/*' })) ?? []; } catch { /* no access: open a new one */ }
   const open = tabs.find((t) => { try { const p = new URL(t.url ?? '').pathname; return p === '/' || p.startsWith('/feed/you'); } catch { return false; } });

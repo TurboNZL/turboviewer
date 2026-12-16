@@ -141,3 +141,9 @@ html.tw-desk .tw-home .tw-logo { width: 26px; height: 26px; display: block; }
 .tw-c-replies[hidden] { display: none; }
 .tw-c.tw-c-reply { padding: 6px 0; }
 .tw-c.tw-c-reply img, .tw-c.tw-c-reply .tw-c-ph { width: 26px; height: 26px; }
+/* (16 Dec, owner) the channel reads as a link: on hover or focus the name goes to full white and the picture grows a little */
+.tw-channel { cursor: pointer; }
+.tw-channel span { transition: color .15s ease; }
+.tw-channel img { transition: transform .18s ease; }
+.tw-channel:hover span, .tw-channel:focus-visible span { color: #fff; text-decoration: underline; text-underline-offset: 3px; }
+.tw-channel:hover img, .tw-channel:focus-visible img { transform: scale(1.12); }

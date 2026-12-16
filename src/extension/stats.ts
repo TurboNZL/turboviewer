@@ -394,18 +394,31 @@ function closeAcctMenu(): void { acctMenu?.remove(); acctMenu = null; document.q
 function toggleAcctMenu(btn: HTMLElement): void {
   if (acctMenu) { closeAcctMenu(); return; }
   const m = document.createElement('div');
-  m.className = 'card tv-acct-menu tk-arrive'; m.setAttribute('role', 'dialog'); m.setAttribute('aria-label', 'Accounts');
-  m.innerHTML = `${acctRows()}<p class="muted small">Your history in TurboViewer stays the same whichever account you use.</p>`;
+  // (16 Dec, owner: "this is where the notifications panel is meant to be - there's already account sign in in settings") on youtube.com the
+  // button opens the notifications; in the app (no signed call path for them yet) it keeps the account rows
+  const bell = framed;
+  m.className = 'card tv-acct-menu'; m.setAttribute('role', 'dialog'); m.setAttribute('aria-label', bell ? 'Notifications' : 'Accounts');
   btn.closest('.tv-search')?.appendChild(m);
   btn.setAttribute('aria-expanded', 'true');
   acctMenu = m;
+  if (bell) loadNotes();
+  fillAcctMenu();
+}
+function fillAcctMenu(): void {
+  if (!acctMenu) return;
+  acctMenu.innerHTML = framed ? notesBody(true) : `${acctRows()}<p class="muted small">Your history in TurboViewer stays the same whichever account you use.</p>`;
+}
+const NOTE_SETTINGS = 'https://www.youtube.com/account_notifications';
+function notesBody(menu = false): string {
+  const tc = notes.items.map((x) => `<li class="row note${x.read ? '' : ' unread'}${x.path ? ' note-link' : ''}"${x.path ? ` data-yt="${esc(x.path)}" role="link" tabindex="0"` : ''}>${state.channelPics && x.avatar ? `<img class="avatar avatar-img" loading="lazy" referrerpolicy="no-referrer" src="${esc(x.avatar)}" alt="">` : '<span class="avatar">•</span>'}<div class="grow"><div class="t">${esc(x.text)}</div><div class="s">${esc(x.when)}</div></div>${state.thumbs && x.thumb ? `<img class="thumb" loading="lazy" referrerpolicy="no-referrer" src="${esc(x.thumb)}" alt="">` : ''}</li>`).join('');
+  const body = notes.state === 'loading' && !tc ? '<p class="muted">Loading…</p>' : notes.state === 'signin' ? '<p class="muted">Sign in to YouTube to see your notifications. You can sign in under Settings › General.</p>' : notes.state === 'failed' ? `<p class="muted">YouTube did not answer (${esc(notes.why || 'no reason given')}).</p>` : tc ? `<ul class="list note-list">${tc}</ul>` : '<p class="muted">No notifications.</p>';
+  const head = `<div class="note-head"><b>Notifications</b><span class="note-acts"><button class="btn btn-ghost small" data-notes-reload>Refresh</button><a class="btn btn-ghost small" href="${NOTE_SETTINGS}" data-yt="/account_notifications">Settings</a></span></div>`;
+  return menu ? `${head}${body}` : body;
 }
 function notesCard(): string {
+  // the notifications live in the bell on youtube.com (16 Dec); the app only links YouTube's own page
   if (!framed) return appNative() ? `<h2>Notifications</h2><div class="card"><button class="btn" data-yt="/feed/notifications">Open YouTube’s notifications</button></div>` : '';
-  loadNotes();
-  const tc = notes.items.map((x) => `<li class="row note${x.read ? '' : ' unread'}">${state.channelPics && x.avatar ? `<img class="avatar avatar-img" loading="lazy" referrerpolicy="no-referrer" src="${esc(x.avatar)}" alt="">` : '<span class="avatar">•</span>'}<div class="grow"><div class="t">${x.path ? `<a href="#" data-yt="${esc(x.path)}">${esc(x.text)}</a>` : esc(x.text)}</div><div class="s">${esc(x.when)}</div></div>${state.thumbs && x.thumb ? `<img class="thumb" loading="lazy" referrerpolicy="no-referrer" src="${esc(x.thumb)}" alt="">` : ''}</li>`).join('');
-  const body = notes.state === 'loading' && !tc ? '<p class="muted">Loading…</p>' : notes.state === 'signin' ? '<p class="muted">Sign in to YouTube to see your notifications.</p>' : notes.state === 'failed' ? `<p class="muted">YouTube did not answer (${esc(notes.why || 'no reason given')}).</p>` : tc ? `<ul class="list">${tc}</ul>` : '<p class="muted">No notifications.</p>';
-  return `<h2>Notifications <button class="btn btn-ghost small" data-notes-reload>Refresh</button></h2><div class="card">${body}</div>`;
+  return '';
 }
 const YOU_LINKS: [string, string, string][] = [
   ['Subscriptions', 'New videos from your channels', '/feed/subscriptions'], ['History', 'What YouTube remembers you watched', '/feed/history'],
@@ -650,7 +663,7 @@ onHost((data) => {
     const why = String(r.why ?? '');
     if (r.ok) notes = { state: 'ok', items: (Array.isArray(r.notes) ? r.notes : []).filter((x): x is Note => !!x && typeof (x as Note).text === 'string').map((x) => ({ text: String(x.text).slice(0, 300), when: String(x.when ?? '').slice(0, 40), path: /^\/[\w?=&@/%.-]*$/.test(String(x.path ?? '')) ? String(x.path) : '', thumb: /^https:\/\/i\d?\.ytimg\.com\//.test(String(x.thumb ?? '')) ? String(x.thumb) : '', avatar: /^https:\/\/yt3\.(ggpht|googleusercontent)\.com\//.test(String(x.avatar ?? '')) ? String(x.avatar) : '', read: !!x.read })), at: Date.now(), why: '' };
     else notes = { state: why === 'not signed in' ? 'signin' : 'failed', items: [], at: Date.now(), why };
-    rerenderYou(); return;
+    fillAcctMenu(); rerenderYou(); return;
   }
   if (d?.tvActDone && (was === 'ni' || was === 'nc') && actWaiting.delete(Number(d.tvActDone.n))) {
     const why = String(d.tvActDone.why ?? '');
@@ -708,8 +721,9 @@ function feedLists(cards: FeedCard[]): { top: FeedCard[]; shorts: FeedCard[]; re
   return { top: videos.slice(0, n), shorts, rest: full > 0 ? rest.slice(0, full) : rest };
 }
 /** The search field at the top of Home and You (owner, round 13). Results are still YouTube's own results page for now (our own list is a next step). */
+const BELL_ICON = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></svg>';
 const ACCT_ICON = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="10" r="3"/><path d="M7 20.662V19a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v1.662"/></svg>';
-const searchBar = () => `<form class="tv-search" role="search" id="tvSearch"><input type="search" name="q" enterkeyhint="search" autocomplete="off" placeholder="Search YouTube" aria-label="Search YouTube">${canSignIn() ? `<button type="button" class="btn btn-ghost tv-acct" data-acct aria-haspopup="dialog" aria-expanded="false" aria-label="Accounts" title="Accounts">${ACCT_ICON}</button>` : ''}</form>`;
+const searchBar = () => `<form class="tv-search" role="search" id="tvSearch"><input type="search" name="q" enterkeyhint="search" autocomplete="off" placeholder="Search YouTube" aria-label="Search YouTube">${framed ? `<button type="button" class="btn btn-ghost tv-acct" data-acct aria-haspopup="dialog" aria-expanded="false" aria-label="Notifications" title="Notifications">${BELL_ICON}</button>` : canSignIn() ? `<button type="button" class="btn btn-ghost tv-acct" data-acct aria-haspopup="dialog" aria-expanded="false" aria-label="Accounts" title="Accounts">${ACCT_ICON}</button>` : ''}</form>`;
 // no page header: like TurboMusic, Home starts with the cards (and the search field) (tapping Home in the dock again loads new suggestions)
 const feedWaiting = () => `<div class="card tk-swap feed-wait"><p>Loading YouTube’s suggestions…</p>${inExtension() ? '' : '<p class="muted">If nothing appears, tap Home again.</p>'}</div>`;
 /** Fill one list in place: when the old cards are the start of the new list (Load more), only the new ones are added, with the engine's arrive motion, so the cards already
@@ -1769,10 +1783,14 @@ function wire(): void {
     const twc = (e.target as HTMLElement).closest<HTMLElement>('[data-twchat]');
     if (twc) { state.twChat.login = twc.dataset.twchat!; const inp = document.getElementById('twChatIn') as HTMLInputElement | null; if (inp) inp.value = twc.dataset.twchat!; startChat(); return; }
     if ((e.target as HTMLElement).closest('[data-twlive-reload]')) { loadTwLive(true); render(); return; }
-    if ((e.target as HTMLElement).closest('[data-notes-reload]')) { loadNotes(true); render(); return; }
+    if ((e.target as HTMLElement).closest('[data-notes-reload]')) { loadNotes(true); fillAcctMenu(); return; }
+    // (16 Dec) inside youtube.com a YouTube link opens in this tab, the way YouTube's own links do (owner: a channel in a list opened a new tab)
+    const ext = (e.target as HTMLElement).closest<HTMLAnchorElement>('a[target=_blank][href^="https://www.youtube.com/"]');
+    if (ext && hosted && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.button === 0) { e.preventDefault(); const u = new URL(ext.href); openYoutube(u.pathname + u.search); return; }
     const yl = (e.target as HTMLElement).closest<HTMLElement>('[data-yt]');
     if (yl) {
       e.preventDefault();
+      closeAcctMenu();
       const path = yl.dataset.yt!;
       const pl = /^\/playlist\?list=([\w-]{2,64})$/.exec(path)?.[1];
       if (pl && !yl.hasAttribute('data-list-yt') && openList(pl)) return;
@@ -1791,7 +1809,7 @@ function wire(): void {
     if ((e.target as HTMLElement).closest('#shortsStop')) { shortsFix.stop = true; return; }
     if ((e.target as HTMLElement).closest('#feedRetry')) { state.feed = null; void fetchHomeExt(); return; }
     const fb = (e.target as HTMLElement).closest<HTMLElement>('#feedMore,#feedReload');
-    if (fb) { if (fb.id === 'feedMore') { const b = fb as HTMLButtonElement; b.textContent = 'Loading…'; b.disabled = true; b.dataset.busy = String(state.feed?.cards.length ?? 0); setTimeout(() => { if (b.disabled) { b.textContent = 'Load more'; b.disabled = false; } }, 8000); if (framed) toHost({ tvHomeMore: 1 }); else appNative()?.feedMore?.(); } else { state.feed = null; render(); appNative()?.feedReload?.(); } return; }
+    if (fb) { if (fb.id === 'feedMore') { const b = fb as HTMLButtonElement; b.textContent = 'Loading…'; b.disabled = true; b.dataset.busy = String(state.feed?.cards.length ?? 0); setTimeout(() => { if (b.disabled) { b.textContent = 'Nothing new yet. Try again'; b.disabled = false; } }, 8000); /* (16 Dec) it used to go back to "Load more" silently, which looked broken */ if (framed) toHost({ tvHomeMore: 1 }); else appNative()?.feedMore?.(); } else { state.feed = null; render(); appNative()?.feedReload?.(); } return; }
     const t = (e.target as HTMLElement).closest<HTMLElement>('#syncFind,#qrShow,#qrStop,#pairAccept,#pairDecline,#askYes,#askNo,#twChatGo,#twChatStop,[data-phone],[data-peer-sync],[data-peer-forget],#safetyRestore,#syncServe,#syncStop,#syncNow,#updCheck,#updNow,#updCopy,#updRetry,#updApk,#updPick,#updInstall,[data-tab],[data-go],[data-kind],[data-by],[data-metric],[data-del],[data-imp-hide],[data-imp-del],[data-acctdel],#lk-reset-cap,#acctAdd,#more,#export,#exportEnc,#wipe,#clear');
     // <body data-tab=…> (set for the CSS) matched [data-tab], so a click on anything unhandled switched to the current tab, scrolled to the top and moved focus (owner: "clicking anything snaps me to the top")
     if (!t || t === document.body || t === document.documentElement) return;

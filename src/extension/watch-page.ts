@@ -7,7 +7,7 @@
 import type { Look } from '../core/look.ts';
 import { pickQuality } from '../core/look.ts';
 import { playerVideo } from './active-video.ts';
-import { playerCall, playerInfo, ytCfg } from './player-api.ts';
+import { playerCall, playerInfo, spaNavigate, ytCfg } from './player-api.ts';
 import { findCommentsToken, parseComments, safePicture } from '../core/comments.ts';
 
 type Api = HTMLElement & { getAvailableQualityLevels?: () => string[]; getPlaybackQuality?: () => string; setPlaybackQualityRange?: (a: string, b?: string) => void; setPlaybackQuality?: (q: string) => void; toggleSubtitles?: () => void; isSubtitlesOn?: () => boolean };
@@ -47,13 +47,19 @@ const likeButton = (doc: Document) => doc.querySelector<HTMLElement>('like-butto
 const dislikeButton = (doc: Document) => doc.querySelector<HTMLElement>('dislike-button-view-model button, ytm-dislike-button-renderer button, button[aria-label*="dislike this video" i]');
 const countText = (el: Element | null | undefined): string => { const t = (el?.textContent || '').trim(); return t.length <= 12 && /\d/.test(t) ? t : ''; };
 
+/** (16 Dec, owner: the channel picture is sometimes missing) when YouTube's data gave no picture for this channel id, the owner block's own picture
+ *  under the player (desktop and mobile names; guesses), passed through the same host check. */
+function ownerPicture(doc: Document): string {
+  const img = doc.querySelector<HTMLImageElement>('ytd-video-owner-renderer #avatar img, #owner #avatar img, ytm-slim-owner-renderer img, yt-video-attribution-view-model img');
+  return safePicture(img?.currentSrc || img?.src || '');
+}
 /** What the screen shows around the video (title, channel, counts, description); text and counts only, sent when something changes. */
 export function watchInfo(doc: Document): Record<string, unknown> {
   const id = idOf(doc), m = meta(doc, id), lb = likeButton(doc), db = dislikeButton(doc);
   let pics: Record<string, string> = {};
   try { pics = JSON.parse(doc.documentElement.getAttribute('data-tv-avatars') || '{}') as Record<string, string>; } catch { /* none */ }
   return {
-    id, title: m.title || '', channel: m.channel || '', channelId: m.channelId || '', avatar: safePicture(pics[m.channelId || ''] || ''), views: m.views || '', likes: countText(lb) || m.likes || '',
+    id, title: m.title || '', channel: m.channel || '', channelId: m.channelId || '', avatar: safePicture(pics[m.channelId || ''] || '') || ownerPicture(doc), views: m.views || '', likes: countText(lb) || m.likes || '',
     date: m.date || '', desc: m.desc || '', liked: lb?.getAttribute('aria-pressed') === 'true', disliked: db?.getAttribute('aria-pressed') === 'true', canLike: !!lb,
   };
 }
@@ -95,7 +101,8 @@ export function runWatchCommand(doc: Document, c: { a?: string; t?: number; d?: 
   if (c.a === 'like') { likeButton(doc)?.click(); setTimeout(() => { infoLast = ''; }, 400); return; }
   if (c.a === 'dislike') { dislikeButton(doc)?.click(); setTimeout(() => { infoLast = ''; }, 400); return; }
   if (c.a === 'comments') { void comments?.(typeof c.token === 'string' ? c.token : '', typeof c.rk === 'string' && /^r\d{1,5}$/.test(c.rk) ? c.rk : ''); return; }
-  if (c.a === 'channel') { const m = meta(doc, idOf(doc)); if (m.channelId && /^UC[\w-]{20,24}$/.test(m.channelId)) w.location.assign('/channel/' + m.channelId); return; }
+  if (c.a === 'channel') { const m = meta(doc, idOf(doc)); if (m.channelId && /^UC[\w-]{20,24}$/.test(m.channelId)) { const to = '/channel/' + m.channelId; // (16 Dec) YouTube's own in-page move first: a full load flashed
+    let ok = false; try { ok = spaNavigate(doc, to); } catch { /* fall back */ } if (!ok) w.location.assign(to); } return; }
   if (c.a === 'open') { const p = c.path; if (typeof p === 'string' && /^\/(watch\?v=[\w-]{6,20}|shorts\/[\w-]{6,20})$/.test(p)) { const g = (w as unknown as { __tvGo?: (p: string) => void }).__tvGo; g ? g(p) : w.location.assign(p); } return; }
   const v = playerVideo(doc); if (!v) return;
   const num = (x: unknown, lo: number, hi: number) => (typeof x === 'number' && Number.isFinite(x) ? Math.max(lo, Math.min(hi, x)) : NaN);
