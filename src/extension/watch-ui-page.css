@@ -53,7 +53,7 @@ html.tw-mini-doc, html.tw-mini-doc body { background: transparent !important; }
 .tw-desc.tw-open .tw-desc-t { display: block; -webkit-line-clamp: unset; }
 .tw-link { padding: 4px 8px; margin-top: 4px; color: hsl(var(--accent)); font-weight: 600; font-size: 13px; }
 .tw-h { margin: 14px 14px 6px; font-size: 15px !important; font-weight: 700 !important; letter-spacing: normal !important; text-transform: none !important; }
-.tw-norel .tw-h, .tw-norel + .tw-h { display: none; }
+.tw-norel > .tw-h, .tw-norel + .tw-h { display: none; }
 .tw-rel { display: flex; flex-direction: column; gap: 12px; padding: 0 14px; }
 .tw-card { appearance: none; border: 0; background: none; padding: 0; display: flex; gap: 10px; text-align: left; color: inherit; width: 100%; }
 .tw-card:active { opacity: .8; }
@@ -158,3 +158,19 @@ html.tw-desk .tw-home .tw-logo { width: 26px; height: 26px; display: block; }
   background: linear-gradient(90deg, hsl(var(--accent)) calc(var(--v, 1) * 100%), rgb(0 0 0 / .6) calc(var(--v, 1) * 100%)); }
 .tw-vol[hidden] { display: none; }
 .tw-info { cursor: pointer; } .tw-info:hover .tw-more { color: hsl(var(--fg)); text-decoration: underline; }
+/* (16 Dec, owner) a wide computer window: Up next in a side bar on the right (core/watch-layout.ts gives its place), the comments under the video in our column,
+   the description sheet over the side bar instead of over the video */
+.tw-side { position: absolute; left: var(--tvsl, 70vw); width: var(--tvsw, 30vw); top: var(--vt); bottom: 0; overflow-y: auto; overscroll-behavior: contain; color: hsl(var(--fg)); padding: 0 0 24px; user-select: text; touch-action: pan-y; }
+.tw-side[hidden], .tw-cwrap[hidden] { display: none; }
+.tw-side > .tw-h { margin: 0 0 10px; }
+.tw-side .tw-rel { padding: 0; gap: 10px; }
+.tw-side .tw-thumb { width: 44%; }
+.tw-side .tw-short .tw-thumb { width: 22%; }
+.tw-stage.tw-mini-mode .tw-side, .tw-stage.tw-fs-mode .tw-side { display: none; }
+.tw-wide .tw-scroll { padding-bottom: 48px; }
+.tw-cwrap { padding: 4px 14px 0; }
+.tw-cwrap > .tw-h { margin: 14px 0 4px; }
+.tw-cwrap .tw-list { padding: 0; overflow: visible; }
+.tw-card { cursor: pointer; } .tw-card:hover .tw-ct b { text-decoration: underline; text-underline-offset: 3px; }
+#dsheet.tw-wide { left: var(--tvsl); width: var(--tvsw); right: auto; top: var(--vt, 56px); bottom: 0; height: auto; border-radius: var(--radius-lg, 22px); box-shadow: 0 10px 40px rgb(0 0 0 / .35); }
+#dsheet.tw-wide.tw-closing { transform: translateX(110%); }

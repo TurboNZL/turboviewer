@@ -23,6 +23,7 @@ import { QUALITY_NAMES, nextQuality, nextRate, clock } from '../core/watch.ts';
 import { cardPath, type FeedCard } from '../core/feed.ts';
 import { safePicture } from '../core/comments.ts';
 import { humanDate } from '../core/dates.ts';
+import { deskSide, deskSideLeft, DESK_GAP } from '../core/watch-layout.ts';
 
 const svg = (d: string, s = 24) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const I = {
@@ -254,7 +255,7 @@ function renderInfo(): void {
   const lc = acts.querySelector('[data-count="like"]')!; const t = compact(info.likes) || 'Like'; if (lc.textContent !== t) lc.textContent = t;
 }
 let infoJson = '';
-w2().__tvWatchInfo = (json) => { if (json === infoJson) return; infoJson = json; let n: Info; try { n = JSON.parse(json) as Info; } catch { return; } if (n.id !== info.id) { if (!sheet.hidden) closeSheet(); if (!dsheet.hidden) closeD(); shownFor = ''; $('scroll').scrollTop = 0; } info = n; renderInfo(); renderRelated(); };
+w2().__tvWatchInfo = (json) => { if (json === infoJson) return; infoJson = json; let n: Info; try { n = JSON.parse(json) as Info; } catch { return; } if (n.id !== info.id) { if (!sheet.hidden) closeSheet(); if (!dsheet.hidden) closeD(); shownFor = ''; $('scroll').scrollTop = 0; } info = n; renderInfo(); renderRelated(); loadInline(); };
 function w2() { return window as unknown as { __tvWatchInfo?: (j: string) => void; __tvWatchRelated?: (j: string) => void; __tvWatchComments?: (j: string) => void; __tvWatchFlags?: (j: string) => void }; }
 w2().__tvWatchFlags = (json) => { try { const f = JSON.parse(json) as { thumbs?: boolean; pics?: boolean }; flags = { thumbs: f.thumbs !== false, pics: f.pics !== false }; renderInfo(); renderRelated(); } catch { /* keep */ } };
 // the description: a slide-up sheet from tapping the title, like the comments (and like YouTube's own)
@@ -263,7 +264,7 @@ function openD(): void {
   if (!info.id) return;
   const stat = (n: string, l: string) => n ? `<div class="tw-stat card"><b>${esc(n)}</b><span>${l}</span></div>` : '';
   $('dBody').innerHTML = `<div class="tw-d-title">${esc(info.title)}</div>${info.channel ? `<div class="tw-d-chan"><span class="chip">${esc(info.channel)}</span></div>` : ''}<div class="tw-stats">${stat(compact(info.likes), 'Likes')}${stat(compact(info.views), 'Views')}${stat(dateText(info.date), 'Published')}</div>${info.desc ? `<div class="tw-d-text card">${esc(info.desc)}</div>` : '<div class="tw-note">No description.</div>'}`;
-  dsheet.hidden = false; sheetScrim.hidden = false; dsheet.classList.remove('tw-closing'); $('dBody').scrollTop = 0;
+  dsheet.hidden = false; sheetScrim.hidden = wide; dsheet.classList.remove('tw-closing'); $('dBody').scrollTop = 0;
 }
 function closeD(): void { dsheet.classList.add('tw-closing'); sheetScrim.hidden = true; setTimeout(() => { if (dsheet.classList.contains('tw-closing')) dsheet.hidden = true; }, 230); }
 $('infoBtn').addEventListener('click', openD); $('dClose').addEventListener('click', closeD);
@@ -288,7 +289,7 @@ function renderRelated(): void {
     const len = c.kind === 'live' ? 'live' : c.length;
     return `<button class="tw-card${c.kind === 'short' ? ' tw-short' : ''}" type="button" data-path="${esc(cardPath(c))}"><span class="tw-thumb">${pic}${len ? `<span class="chip tw-len">${esc(len)}</span>` : ''}</span><span class="tw-ct"><b>${esc(c.title || 'Untitled')}</b><span>${sub}</span></span></button>`;
   }).join('');
-  $('scroll').classList.toggle('tw-norel', !list.length);
+  $('scroll').classList.toggle('tw-norel', !list.length); $('side').classList.toggle('tw-norel', !list.length);
 }
 w2().__tvWatchRelated = (json) => { try { related = (JSON.parse(json) as { cards?: FeedCard[] }).cards ?? []; } catch { return; } renderRelated(); };
 rel.addEventListener('click', (e) => { const c = (e.target as HTMLElement).closest<HTMLElement>('[data-path]'); if (!c?.dataset.path) return; if (c.dataset.path.startsWith('/watch')) startLoading(/[?&]v=([\w-]{6,20})/.exec(c.dataset.path)?.[1] ?? ''); cmd({ a: 'open', path: c.dataset.path }); });
@@ -296,12 +297,21 @@ rel.addEventListener('click', (e) => { const c = (e.target as HTMLElement).close
 // comments: a sheet, loaded from YouTube's own data endpoint by the page
 const sheet = $('sheet'), sheetScrim = $('sheetScrim'), list = $('list');
 let nextTok = '', loading = false, shownFor = '';
-const io = typeof IntersectionObserver === 'function' ? new IntersectionObserver((es) => { if (es.some((x) => x.isIntersecting) && nextTok && !loading) moreComments(); }, { root: list, rootMargin: '300px' }) : null;
+const io = typeof IntersectionObserver === 'function' ? new IntersectionObserver((es) => { if (es.some((x) => x.isIntersecting) && nextTok && !loading) moreComments(); }, { root: null, rootMargin: '300px' }) : null;
+function setCTitle(t: string): void { $('sheetTitle').textContent = t; $('cHead').textContent = t; }
 function openSheet(): void {
+  if (wide) { $('cwrap').scrollIntoView({ behavior: 'smooth', block: 'start' }); loadInline(); return; }
   sheet.hidden = false; sheetScrim.hidden = false; sheet.classList.remove('tw-closing');
   if (shownFor === info.id && list.children.length) return;
   shownFor = info.id; nextTok = ''; loading = true;
-  $('sheetTitle').textContent = 'Comments';
+  setCTitle('Comments');
+  list.innerHTML = '<div class="tw-skel"></div><div class="tw-skel"></div><div class="tw-skel"></div>';
+  cmd({ a: 'comments' });
+}
+/** wide window: the comments sit in the column under the video and load by themselves once per video */
+function loadInline(): void {
+  if (!wide || !info.id || shownFor === info.id) return;
+  shownFor = info.id; nextTok = ''; loading = true; setCTitle('Comments');
   list.innerHTML = '<div class="tw-skel"></div><div class="tw-skel"></div><div class="tw-skel"></div>';
   cmd({ a: 'comments' });
 }
@@ -311,7 +321,7 @@ sheetScrim.addEventListener('click', () => { if (!sheet.hidden) closeSheet(); if
 let headY = -1;
 $('sheetHead').addEventListener('pointerdown', (e) => { headY = e.clientY; });
 $('sheetHead').addEventListener('pointerup', (e) => { if (headY >= 0 && e.clientY - headY > 60) closeSheet(); headY = -1; });
-list.addEventListener('click', (e) => { if ((e.target as HTMLElement).closest('#retry')) { shownFor = ''; openSheet(); } });
+list.addEventListener('click', (e) => { if ((e.target as HTMLElement).closest('#retry')) { shownFor = ''; if (wide) loadInline(); else openSheet(); } });
 // (round 23) replies open under their comment; each reply list keeps its own "more replies" token
 const replyTok = new Map<string, string>(); let rkSeq = 0;
 export function commentHtml(c: CommentsMsg['items'][number], reply = false): string {
@@ -344,13 +354,26 @@ w2().__tvWatchComments = (json) => {
     return;
   }
   loading = false; list.querySelectorAll('.tw-skel').forEach((x) => x.remove());
-  if (m.count) $('sheetTitle').textContent = 'Comments  ' + m.count.replace(/\s*comments?$/i, '');
+  if (m.count) setCTitle('Comments  ' + m.count.replace(/\s*comments?$/i, ''));
   if (m.state === 'failed' && !m.more) { list.innerHTML = '<div class="tw-note">Couldn\'t load the comments.<br><button id="retry" class="btn btn-accent" type="button">Try again</button></div>'; return; }
   if (m.state === 'off' || (!m.items.length && !m.more)) { list.innerHTML = '<div class="tw-note">No comments here.</div>'; return; }
   list.insertAdjacentHTML('beforeend', m.items.map((c) => commentHtml(c)).join(''));
   nextTok = m.next; list.querySelector('.tw-sentinel')?.remove();
   if (nextTok) { list.insertAdjacentHTML('beforeend', '<div class="tw-sentinel" style="height:1px"></div>'); const sn = list.querySelector('.tw-sentinel'); if (sn && io) io.observe(sn); }
 };
+// (16 Dec, owner) a wide computer window: Up next in a side bar on the right, the comments under the video (loaded by themselves), the description over the side bar
+let wide = false;
+function layoutWide(): void {
+  const on = isDesk() && deskSide(innerWidth) > 0;
+  const side = $('side'), cw = $('cwrap'), head = ui.root.querySelector<HTMLElement>('#scroll > .tw-h, #side > .tw-h');
+  const r = ui.root.style; r.setProperty('--tvsl', deskSideLeft(innerWidth) + 'px'); r.setProperty('--tvsw', deskSide(innerWidth) + 'px'); r.setProperty('--tvgap', DESK_GAP + 'px');
+  if (on === wide) return;
+  wide = on; stage.classList.toggle('tw-wide', on); dsheet.classList.toggle('tw-wide', on); side.hidden = !on; cw.hidden = !on;
+  if (on) { if (head) side.appendChild(head); side.appendChild(rel); cw.appendChild(list); if (!sheet.hidden) { sheet.hidden = true; sheetScrim.hidden = true; } shownFor = ''; loadInline(); }
+  else { const sc = $('scroll'); if (head) sc.appendChild(head); sc.appendChild(rel); $('sheet').appendChild(list); shownFor = ''; }
+}
+addEventListener('resize', layoutWide);
+layoutWide();
 stage.classList.add('tw-nostate'); // until the first state arrives
 place(); renderInfo(); renderRelated();
 

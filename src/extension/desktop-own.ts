@@ -9,6 +9,7 @@ import type { Look } from '../core/look.ts';
 import { activeVideo } from './active-video.ts';
 import { startShortsPage } from './shorts-page.ts';
 import { goTo } from './yt-nav.ts';
+import { deskPlayer } from '../core/watch-layout.ts';
 
 type Rt = { runtime: { getURL: (p: string) => string; sendMessage?: (m: unknown) => unknown } };
 const rt = (): Rt['runtime'] => ((globalThis as unknown as { browser?: Rt }).browser ?? (globalThis as unknown as { chrome: Rt }).chrome).runtime;
@@ -196,11 +197,10 @@ function setBox(l: number, t: number, wd: number, ht: number): void {
   r.setProperty('--tvp-l', l + 'px'); r.setProperty('--tvp-t', t + 'px'); r.setProperty('--tvp-w', wd + 'px'); r.setProperty('--tvp-h', ht + 'px');
   if (was !== wd + 'px') { try { window.dispatchEvent(new Event('resize')); } catch { /* ignore */ } } // YouTube sizes the picture to its player on a resize
 }
-/** Where the video goes on a computer: 56 px down (our bar), centred, as wide as fits while leaving room below for the title. */
+/** Where the video goes on a computer: left of the Up next side bar on a wide window, centred otherwise (core/watch-layout.ts, shared with watch-ui.ts). */
 function layoutPlayer(): void {
-  const W = innerWidth, H = innerHeight, top = 56;
-  const wd = Math.round(Math.max(240, Math.min(W - 48, 1600, Math.max(320, (H - top - 150) * 16 / 9))));
-  setBox(Math.round((W - wd) / 2), top, wd, Math.round(wd * 9 / 16));
+  const b = deskPlayer(innerWidth, innerHeight);
+  setBox(b.l, b.t, b.w, b.h);
 }
 addEventListener('resize', () => { if (mounted === 'watch' && !mini && !document.fullscreenElement) layoutPlayer(); else if (mini) placeMini(); });
 
