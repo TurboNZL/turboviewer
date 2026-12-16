@@ -24,7 +24,8 @@ describe('call trace', () => {
     const fired: string[] = [];
     const w = {
       location: { href: 'https://www.youtube.com/watch?v=x', pathname: '/watch' },
-      sessionStorage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v); } },
+      document: { addEventListener: () => undefined },
+      localStorage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v); } },
       fetch: async () => new Response(JSON.stringify({ actionResults: [{ status: 'STATUS_SUCCEEDED' }] }), { status: 200 }),
     };
     const seen = startCallTrace(w as never, (t, d) => fired.push(t + ' ' + d));

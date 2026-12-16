@@ -1057,8 +1057,9 @@ public class MainActivity extends Activity {
         shortsStepDir = dir;
         float h = yt.getHeight();
         yt.animate().cancel();
-        yt.animate().translationY(-dir * h * 0.08f).alpha(0.2f).setDuration(120).start();
-        ui.postDelayed(this::shortsStepEnd, 1100); // never leave it faded if the step did not happen
+        // (17 Dec) the video goes on out the way the finger moved it (shortsDrag), the next Short comes in from the other side in shortsStepEnd
+        yt.animate().translationY(-dir * h).setDuration(200).start();
+        ui.postDelayed(this::shortsStepEnd, 1100); // never leave it out of view if the step did not happen
     }
 
     private void shortsStepEnd() {
@@ -1067,7 +1068,7 @@ public class MainActivity extends Activity {
         shortsStepDir = 0;
         float h = yt.getHeight();
         yt.animate().cancel();
-        yt.setTranslationY(dir * h * 0.08f);
+        yt.setTranslationY(dir * h * 0.3f);
         yt.animate().translationY(0f).alpha(1f).setDuration(240).start();
     }
 
@@ -1703,6 +1704,20 @@ public class MainActivity extends Activity {
         public void uiReady(String kind) {
             if (!"watch".equals(kind) && !"shorts".equals(kind)) return;
             ui.post(() -> onDocReady(null, kind));
+        }
+
+        /** (17 Dec) The finger dragging the Shorts screen (CSS px, + is down): YouTube's Shorts view, which shows the video under our page, moves with it;
+         *  ms > 0 animates there (the drag let go). Ignored while a step to the next Short is moving the view. */
+        @JavascriptInterface
+        public void shortsDrag(float dy, int ms) {
+            if (Float.isNaN(dy) || Math.abs(dy) > 10000 || ms < 0 || ms > 1000) return;
+            ui.post(() -> {
+                if (yt != ytShorts || ytShorts == null || shortsStepDir != 0) return;
+                float px = dy * getResources().getDisplayMetrics().density;
+                ytShorts.animate().cancel();
+                if (ms > 0) ytShorts.animate().translationY(px).alpha(1f).setDuration(ms).start();
+                else { ytShorts.setAlpha(1f); ytShorts.setTranslationY(px); }
+            });
         }
 
         /** A command from the player or Shorts screen: the app's own part (full screen, the corner player, a Short from Up next) here, the rest to the YouTube view. */

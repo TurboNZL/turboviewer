@@ -5,7 +5,7 @@
  *
  * Nothing that identifies you or anything you wrote is kept: for each call only its endpoint path, the NAMES of the keys in what it sent and got back
  * (strings as their length only; the `context` block not at all), and, for each long token it sent, the key path in YouTube's own page data where that
- * token came from (key names only). The notes stay in this tab (sessionStorage, the last 40, for a day) and reach a recording through the feedback
+ * token came from (key names only). The notes stay on this computer (youtube.com's localStorage, the last 40, for a day) and reach a recording through the feedback
  * toolbar's breadcrumbs (`yt-call`, replayed when a recording starts; plugins-boot.ts).
  */
 const TRACED = /^\/youtubei\/v1\/(comment\/|like\/|feedback\b|next\b)/;
@@ -66,9 +66,9 @@ export function startCallTrace(w: Window & { ytInitialData?: unknown }, fire: (t
   const store = (n: CallNote): void => {
     try {
       const day = Date.now() - 864e5;
-      const list = (JSON.parse(w.sessionStorage.getItem(CALLS_KEY) || '[]') as CallNote[]).filter((c) => c.at > day);
+      const list = (JSON.parse(w.localStorage.getItem(CALLS_KEY) || '[]') as CallNote[]).filter((c) => c.at > day);
       list.push(n);
-      w.sessionStorage.setItem(CALLS_KEY, JSON.stringify(list.slice(-40)));
+      w.localStorage.setItem(CALLS_KEY, JSON.stringify(list.slice(-40)));
     } catch { /* storage full or off */ }
     fire('tv-yt-call', JSON.stringify(n));
   };
@@ -92,6 +92,10 @@ export function startCallTrace(w: Window & { ytInitialData?: unknown }, fire: (t
     if (!res) { store(n); return; }
     res.then((r) => { n.status = r.status; if (r.json !== undefined) n.got = shapeOf(r.json, 4); store(n); }, () => { n.status = -1; store(n); });
   };
+
+  // (17 Dec, the owner's first recording held none: likely made in another tab) the notes are kept in youtube.com's own storage, so every tab sees
+  // them; TurboViewer's isolated world asks for them with a plain event (its own localStorage is not the page's)
+  w.document?.addEventListener('tv-yt-calls-ask', () => { try { fire('tv-yt-calls-list', w.localStorage.getItem(CALLS_KEY) || '[]'); } catch { fire('tv-yt-calls-list', '[]'); } });
 
   const origFetch = w.fetch;
   w.fetch = function (input: RequestInfo | URL, init?: RequestInit) {

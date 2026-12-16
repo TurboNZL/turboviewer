@@ -137,9 +137,15 @@ function flash(icon: string): void {
 // 0.4 s on the left or right quarter plays at 2x until the finger lifts, holding in the middle pauses and hides our UI until it lifts.
 let held: '' | 'rate' | 'pause' = '', holdTimer = 0, dragging = false;
 const DRAG = 12;
+// (17 Dec, owner on the phone: "the player doesn't move and the controls only go ~20% of the way") in the app the video is YouTube's own view under
+// this page, so the app is told where the finger is and moves that view with the controls (TVNative.shortsDrag); the controls follow 1:1
+const appDrag = (dy: number, ms: number): void => {
+  try { (window as unknown as { TVNative?: { shortsDrag?: (dy: number, ms: number) => void } }).TVNative?.shortsDrag?.(dy, ms); } catch { /* not the app */ }
+};
 function setDrag(dy: number, animate = false): void {
   stage.style.transition = animate ? 'transform .22s ease' : '';
   stage.style.transform = dy ? `translateY(${dy}px)` : '';
+  appDrag(dy, animate ? 220 : 0);
 }
 function endHold(): void {
   clearTimeout(holdTimer);
@@ -164,7 +170,7 @@ stage.addEventListener('pointermove', (e) => {
   if (!down || e.pointerId !== down.id || held) return;
   const dx = e.clientX - down.x, dy = e.clientY - down.y;
   if (!dragging && Math.abs(dy) > DRAG && Math.abs(dy) > Math.abs(dx)) { dragging = true; clearTimeout(holdTimer); }
-  if (dragging) setDrag(dy * 0.9);
+  if (dragging) setDrag(dy);
 });
 function release(e: PointerEvent, cancelled: boolean): void {
   if (!down || e.pointerId !== down.id) return;
@@ -179,10 +185,11 @@ function release(e: PointerEvent, cancelled: boolean): void {
     dragging = false;
     // the screen goes on out of view, the Short changes under it, then the screen comes back from the other side
     const out = dy < 0 ? -window.innerHeight : window.innerHeight;
-    setDrag(out * 0.35, true);
+    setDrag(out, true);
     ui.root.classList.add('tv-stepping');
     cmd({ a: dy < 0 ? 'next' : 'prev' });
-    setTimeout(() => { setDrag(0, true); }, 220);
+    // the next Short comes in from the other side once it shows (the app brings its view back the same way, shortsStepEnd)
+    setTimeout(() => { stage.style.transition = ''; stage.style.transform = `translateY(${-out * 0.3}px)`; void stage.offsetWidth; stage.style.transition = 'transform .22s ease'; stage.style.transform = ''; }, 230);
     clearTimeout(stepTimer); stepTimer = window.setTimeout(() => { ui.root.classList.remove('tv-stepping'); if (!sLoading) ui.body.style.backgroundImage = ''; }, 1500);
     return;
   }

@@ -14,7 +14,11 @@ import { dbg as crumb, setDebugReplay } from '../plugins/debug.ts';
 if (typeof location !== 'undefined' && location.hostname === 'www.youtube.com') {
   setDebugReplay((fn) => {
     let list: unknown[] = [];
-    try { list = JSON.parse(sessionStorage.getItem('tv-yt-calls') || '[]') as unknown[]; } catch { list = []; }
+    const take = (e: Event) => { try { list = JSON.parse(String((e as CustomEvent).detail)) as unknown[]; } catch { list = []; } };
+    document.addEventListener('tv-yt-calls-list', take);
+    document.dispatchEvent(new CustomEvent('tv-yt-calls-ask')); // answered at once by call-trace.ts in the page's world
+    document.removeEventListener('tv-yt-calls-list', take);
+    if (!Array.isArray(list)) list = [];
     for (const c of list) fn('yt-call', c);
     fn('yt-calls', { kept: list.length });
   });
