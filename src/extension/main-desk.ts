@@ -10,6 +10,7 @@ import { parseFeed } from '../core/feed.ts';
 import { parseNotifications } from '../core/notifications.ts';
 import { startFeeds } from './feed-collect.ts';
 import { sequenceIds } from './shorts-page.ts';
+import { startCallTrace } from './call-trace.ts';
 
 const w = window as unknown as Window & { __tvAnySeen?: (o: unknown) => void; __tvMainDesk?: boolean };
 
@@ -85,7 +86,9 @@ if (!w.__tvMainDesk && location.hostname === 'www.youtube.com') {
   };
 
   let lastSeq = '';
+  const traceSeen = startCallTrace(w as never, fire); // YouTube's own comment like / reply calls, as key names only (call-trace.ts)
   w.__tvAnySeen = (o) => {
+    traceSeen(o);
     // the order of Shorts only matters on a Shorts page (or for the response that lines them up)
     if (!/^\/shorts\//.test(location.pathname) && !Array.isArray((o as { entries?: unknown } | null)?.entries)) return;
     try {

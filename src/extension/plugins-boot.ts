@@ -7,3 +7,16 @@ export { installPlugin, setPluginOn, startPlugins, usePlugins } from '../plugins
 export { dbg } from '../plugins/debug.ts';
 export { checkPluginHelper, downloadsAllowed, loadPackaged, setLookExtra } from '../plugins/host.ts';
 export { mountPluginsTab } from './plugins-tab.ts';
+
+// (17 Dec) YouTube's own comment like / reply calls, noted in youtube.com's page world (call-trace.ts), go into recordings as `yt-call` breadcrumbs:
+// the ones noted earlier in this tab (on YouTube's own page, where the toolbar does not show) when a recording starts, new ones as they happen
+import { dbg as crumb, setDebugReplay } from '../plugins/debug.ts';
+if (typeof location !== 'undefined' && location.hostname === 'www.youtube.com') {
+  setDebugReplay((fn) => {
+    let list: unknown[] = [];
+    try { list = JSON.parse(sessionStorage.getItem('tv-yt-calls') || '[]') as unknown[]; } catch { list = []; }
+    for (const c of list) fn('yt-call', c);
+    fn('yt-calls', { kept: list.length });
+  });
+  document.addEventListener('tv-yt-call', (e) => { try { crumb('yt-call', JSON.parse(String((e as CustomEvent).detail))); } catch { /* ignore */ } });
+}

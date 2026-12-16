@@ -206,5 +206,9 @@ html.tw-desk .tw-top { z-index: 3; }
    starts at the top of the video with the video's height as room above the title, and the video moves up with it (--sy, set as the column scrolls);
    the wheel over the video scrolls the column. Up next keeps its own scroll. */
 .tw-stage.tw-wide:not(.tw-mini-mode):not(.tw-fs-mode) { background: hsl(var(--bg)); }
-.tw-stage.tw-wide:not(.tw-mini-mode):not(.tw-fs-mode) .tw-video { z-index: 2; box-shadow: none; transform: translateY(calc(-1 * var(--sy, 0px))); }
+/* (17 Dec, owner: scrolling moved the controls and not the video) the video box moves by its own place, not a transform: the real <video> sits in a
+   slot inside it and follows a layout move whatever the browser does with transformed slots; the comments are at least a window tall, so the whole video
+   can always be scrolled away (the column used to end after a fifth of it when the comments had not loaded) */
+.tw-stage.tw-wide:not(.tw-mini-mode):not(.tw-fs-mode) .tw-video { z-index: 2; box-shadow: none; top: calc(var(--vt) - var(--sy, 0px)); }
+.tw-stage.tw-wide:not(.tw-mini-mode):not(.tw-fs-mode) .tw-cwrap { min-height: calc(100vh - var(--vt)); }
 .tw-stage.tw-wide:not(.tw-mini-mode):not(.tw-fs-mode) .tw-scroll { top: var(--vt); padding-top: var(--vh); background: transparent; }

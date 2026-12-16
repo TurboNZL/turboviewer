@@ -1,0 +1,126 @@
+/**
+ * (17 Dec, owner: "update the diagnostic recording recipe and tell me what to do so it can find what calls it needs to make") Runs in youtube.com's
+ * own page world (main-desk.ts). It notes the calls YouTube's own page makes when you like a comment, open its replies or post a reply, so TurboViewer
+ * can make the same calls from its own buttons instead of guessing them.
+ *
+ * Nothing that identifies you or anything you wrote is kept: for each call only its endpoint path, the NAMES of the keys in what it sent and got back
+ * (strings as their length only; the `context` block not at all), and, for each long token it sent, the key path in YouTube's own page data where that
+ * token came from (key names only). The notes stay in this tab (sessionStorage, the last 40, for a day) and reach a recording through the feedback
+ * toolbar's breadcrumbs (`yt-call`, replayed when a recording starts; plugins-boot.ts).
+ */
+const TRACED = /^\/youtubei\/v1\/(comment\/|like\/|feedback\b|next\b)/;
+export const CALLS_KEY = 'tv-yt-calls';
+const KEY_OK = /^[A-Za-z_$][\w$]{0,60}$/;
+
+/** The shape of a value: key names kept, strings as "s<length>", numbers "n", booleans "b", arrays as [length, shape of the first]. */
+export function shapeOf(v: unknown, depth = 6): unknown {
+  if (v === null) return 'null';
+  if (typeof v === 'string') return 's' + v.length;
+  if (typeof v === 'number') return 'n';
+  if (typeof v === 'boolean') return 'b';
+  if (Array.isArray(v)) return depth <= 0 ? ['a' + v.length] : [v.length, shapeOf(v[0], depth - 1)];
+  if (typeof v !== 'object') return typeof v;
+  if (depth <= 0) return 'o';
+  const out: Record<string, unknown> = {};
+  let n = 0;
+  for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
+    if (n++ >= 30) { out['…'] = 'more'; break; }
+    if (k === 'context') { out.context = 'o'; continue; }
+    out[KEY_OK.test(k) ? k : '*'] = shapeOf(x, depth - 1);
+  }
+  return out;
+}
+
+/** The long strings a request sends (tokens), never the text you typed. */
+export function tokensIn(v: unknown, out: string[] = [], key = '', depth = 0): string[] {
+  if (out.length >= 6 || depth > 8) return out;
+  if (typeof v === 'string') { if (v.length >= 16 && !/text|comment(?!Id)|query/i.test(key) && /^[\w%=+/.-]+$/.test(v)) out.push(v); return out; }
+  if (Array.isArray(v)) { for (const x of v) tokensIn(x, out, key, depth + 1); return out; }
+  if (v && typeof v === 'object') for (const [k, x] of Object.entries(v as Record<string, unknown>)) { if (k !== 'context') tokensIn(x, out, k, depth + 1); }
+  return out;
+}
+
+/** Where in an object a string sits, as a path of key names ("a.b[].c"), or '' when it is not there. */
+export function pathOf(root: unknown, want: string, budget = { n: 300_000 }): string {
+  const walk = (v: unknown, path: string, depth: number): string => {
+    if (--budget.n < 0 || depth > 60) return '';
+    if (typeof v === 'string') return v === want ? path || '.' : '';
+    if (Array.isArray(v)) { for (const x of v) { const p = walk(x, path + '[]', depth + 1); if (p) return p; } return ''; }
+    if (v && typeof v === 'object') for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
+      const p = walk(x, path + (path ? '.' : '') + (KEY_OK.test(k) ? k : '*'), depth + 1); if (p) return p;
+    }
+    return '';
+  };
+  return walk(root, '', 0);
+}
+
+export interface CallNote { at: number; path: string; page: string; sent: unknown; from: string[]; status?: number; got?: unknown }
+
+export function startCallTrace(w: Window & { ytInitialData?: unknown }, fire: (type: string, detail: string) => void): (o: unknown) => void {
+  const ring: unknown[] = [];
+  const seen = (o: unknown): void => {
+    const x = o as Record<string, unknown> | null;
+    if (!x || typeof x !== 'object' || !(x.frameworkUpdates || x.onResponseReceivedEndpoints || x.contents || x.continuationContents)) return;
+    ring.push(o); if (ring.length > 25) ring.shift();
+  };
+  const store = (n: CallNote): void => {
+    try {
+      const day = Date.now() - 864e5;
+      const list = (JSON.parse(w.sessionStorage.getItem(CALLS_KEY) || '[]') as CallNote[]).filter((c) => c.at > day);
+      list.push(n);
+      w.sessionStorage.setItem(CALLS_KEY, JSON.stringify(list.slice(-40)));
+    } catch { /* storage full or off */ }
+    fire('tv-yt-call', JSON.stringify(n));
+  };
+  const page = () => { const p = w.location.pathname; return p === '/' ? 'home' : (p.split('/')[1] || 'other').slice(0, 20); };
+  const note = (url: string, body: unknown, res: Promise<{ status: number; json?: unknown }> | null): void => {
+    let path = '';
+    try { path = new URL(url, w.location.href).pathname; } catch { return; }
+    if (!TRACED.test(path)) return;
+    let sent: unknown = null;
+    try { sent = typeof body === 'string' ? JSON.parse(body) : null; } catch { sent = null; }
+    // a plain "next" is the watch page itself; only its continuations (comments, replies) matter here
+    if (path === '/youtubei/v1/next' && !(sent as { continuation?: unknown } | null)?.continuation) return;
+    const from: string[] = [];
+    const roots = [w.ytInitialData, ...ring.slice().reverse()];
+    for (const t of tokensIn(sent)) {
+      let where = '';
+      for (const r of roots) { where = pathOf(r, t); if (where) break; }
+      from.push(where || 'not found');
+    }
+    const n: CallNote = { at: Date.now(), path, page: page(), sent: shapeOf(sent), from };
+    if (!res) { store(n); return; }
+    res.then((r) => { n.status = r.status; if (r.json !== undefined) n.got = shapeOf(r.json, 4); store(n); }, () => { n.status = -1; store(n); });
+  };
+
+  const origFetch = w.fetch;
+  w.fetch = function (input: RequestInfo | URL, init?: RequestInit) {
+    const p = origFetch.call(w, input, init) as Promise<Response>;
+    try {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : (input as Request).url;
+      if (TRACED.test((() => { try { return new URL(url, w.location.href).pathname; } catch { return ''; } })())) {
+        const body = init?.body ?? null;
+        const bodyP = typeof body === 'string' ? Promise.resolve(body) : input instanceof Request ? input.clone().text() : Promise.resolve('');
+        void bodyP.then((b) => note(url, b, p.then(async (r) => ({ status: r.status, json: await r.clone().json().catch(() => undefined) })))).catch(() => undefined);
+      }
+    } catch { /* never break the page */ }
+    return p;
+  } as typeof fetch;
+
+  const X = (w as unknown as { XMLHttpRequest?: typeof XMLHttpRequest }).XMLHttpRequest?.prototype;
+  if (X) {
+    const open = X.open, send = X.send;
+    X.open = function (this: XMLHttpRequest & { __tvUrl?: string }, ...a: unknown[]) { try { this.__tvUrl = String(a[1]); } catch { /* ignore */ } return (open as (...x: unknown[]) => void).apply(this, a); } as typeof X.open;
+    X.send = function (this: XMLHttpRequest & { __tvUrl?: string }, body?: Document | XMLHttpRequestBodyInit | null) {
+      try {
+        const url = this.__tvUrl;
+        if (url && /\/youtubei\/v1\//.test(url)) {
+          const xhr = this;
+          note(url, body, new Promise((ok) => xhr.addEventListener('loadend', () => { let j: unknown; try { j = JSON.parse(xhr.responseText); } catch { j = undefined; } ok({ status: xhr.status, json: j }); }, { once: true })));
+        }
+      } catch { /* ignore */ }
+      return send.call(this, body);
+    };
+  }
+  return seen;
+}

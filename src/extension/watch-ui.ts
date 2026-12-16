@@ -383,7 +383,22 @@ layoutWide();
 // (16 Dec, owner) in the wide layout the page scrolls past the video: the video follows our column's scroll, and the wheel over the video scrolls the column
 {
   const sc = $('scroll'); let sy = -1;
-  const follow = () => { const y = wide && mode === 'full' ? Math.round(sc.scrollTop) : 0; if (y !== sy) { sy = y; stage.style.setProperty('--sy', y + 'px'); } };
+  let told = 0;
+  const follow = () => {
+    const y = wide && mode === 'full' ? Math.round(sc.scrollTop) : 0;
+    if (y === sy) return;
+    sy = y; stage.style.setProperty('--sy', y + 'px');
+    // (17 Dec, owner: only the controls moved) a recording shows where the real video sits against our video box while scrolling (boxes only)
+    const now = performance.now();
+    if (y > 0 && now - told > 1500 && ui.hosted) {
+      told = now;
+      requestAnimationFrame(() => {
+        const host = (ui.root.getRootNode() as ShadowRoot).host as HTMLElement | undefined, v = host?.querySelector('video');
+        const b = (e: Element | null | undefined) => { if (!e) return null; const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; };
+        (window as unknown as { __tvDbg?: (k: string, d?: unknown) => void }).__tvDbg?.('watch-scroll', { y, max: Math.round(sc.scrollHeight - sc.clientHeight), box: b(vid), video: b(v), slotted: !!v?.assignedSlot, inHost: v?.parentElement === host });
+      });
+    }
+  };
   sc.addEventListener('scroll', follow, { passive: true });
   addEventListener('resize', follow);
   vid.addEventListener('wheel', (e) => { if (!wide || mode !== 'full' || e.ctrlKey) return; e.preventDefault(); sc.scrollBy({ top: e.deltaY * (e.deltaMode === 1 ? 32 : 1) }); }, { passive: false });

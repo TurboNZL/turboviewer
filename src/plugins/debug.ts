@@ -10,7 +10,12 @@ export function dbg(kind: string, data?: unknown) {
   for (const l of listeners) { try { l(kind, data); } catch { /* a listener's own problem */ } }
 }
 
+let replay: ((fn: Listener) => void) | null = null;
+/** Breadcrumbs kept from before anyone listened (e.g. calls noted on a page where the recorder could not run), handed to each new listener. */
+export function setDebugReplay(f: ((fn: Listener) => void) | null) { replay = f; }
+
 export function listenDebug(fn: Listener): () => void {
   listeners.add(fn);
+  try { replay?.(fn); } catch { /* the app's own problem */ }
   return () => { listeners.delete(fn); };
 }

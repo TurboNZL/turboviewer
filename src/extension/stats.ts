@@ -1547,6 +1547,7 @@ let plugLoad: Promise<Plugins | null> | null = null;
 const plugins = (): Promise<Plugins | null> => (plugLoad ??= (import(/* the extension's own file */ extUrl('plugins.js')) as Promise<Plugins>)
   .then((m) => (plug = m)).catch((e: unknown) => { console.warn('[TurboViewer] plugins not loaded:', e); return null; }));
 const dbg = (kind: string, data?: unknown) => plug?.dbg(kind, data);
+(window as unknown as { __tvDbg?: typeof dbg }).__tvDbg = dbg; // the player and Shorts screens (same world on a computer) leave breadcrumbs through this
 const pendingExtra: Record<string, string> = {};
 const setLookExtra = (k: string, v: string) => { if (plug) plug.setLookExtra(k, v); else pendingExtra[k] = v; };
 /**

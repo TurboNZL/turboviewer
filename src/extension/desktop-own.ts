@@ -290,11 +290,13 @@ function videoChanged(): void {
 }
 
 /** Called with every look the page gets (and when the address changes): turns the desktop screens on or off. */
+const tvOff = typeof location !== 'undefined' && new URLSearchParams(location.search).get('tv') === 'off';
 export function desktopOwn(look: Look): void {
-  const want = !!look.ownPlayer && location.hostname === 'www.youtube.com';
+  // (17 Dec) ?tv=off keeps YouTube's own pages in this tab until it reloads, its video page included (host.ts stays out too)
+  const want = !!look.ownPlayer && location.hostname === 'www.youtube.com' && !tvOff;
   if (want !== on || w.__tvDeskWanted === undefined) { // the first call always decides: host.ts waits for a video's screen only when this says yes
     on = want;
-    why = !look.ownPlayer ? 'switch off' : want ? 'on' : 'not www';
+    why = !look.ownPlayer ? 'switch off' : tvOff ? 'tv=off' : want ? 'on' : 'not www';
     w.__TV_OWN_WATCH = want; w.__tvDeskWanted = want; // host.ts keeps its loading screen over a video page until this screen is ready
     w.__tvDeskShorts = want;
     if (want) { wire(); if (!shortsStarted) { shortsStarted = true; w.__TV_OWN_SHORTS = true; startShortsPage(w as never, () => undefined); } }
