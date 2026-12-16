@@ -14,7 +14,7 @@ import { findCommentsToken, parseComments, safePicture } from '../core/comments.
 
 type Ev = Record<string, string | number | boolean>;
 interface Bridge { shorts?(json: string): void; shortsComments?(json: string): void; event?(json: string): void }
-interface Meta { title?: string; channel?: string; channelId?: string; views?: string; likes?: string; length?: number }
+interface Meta { title?: string; channel?: string; channelId?: string; views?: string; likes?: string; length?: number; desc?: string; date?: string }
 type W = Window & typeof globalThis & {
   TVBridge?: Bridge; __TV_OWN_SHORTS?: boolean; __tvOwnShortsOn?: boolean; __tvOwnShorts?: (on: boolean) => void; __tvShortsCmd?: (json: string) => void;
   __tvShortsGo?: (dir: number) => string; __tvAnySeen?: (o: unknown) => void; __tvPlayPauseAt?: number;
@@ -131,7 +131,7 @@ export function startShortsPage(w: W, report: (e: Ev) => void): void {
       title: m.title || domTitle(), channel: handleOr(domChannel(), m.channel), channelId: m.channelId || '', avatar: avatar(m.channelId || ''),
       views: m.views || '', likes: countText(lb) || m.likes || '', liked: lb?.getAttribute('aria-pressed') === 'true',
       disliked: db?.getAttribute('aria-pressed') === 'true', comments: countText(commentButton()),
-      canLike: !!lb, canComment: true,
+      canLike: !!lb, canComment: true, desc: (m.desc || '').slice(0, 5000), date: m.date || '', // (16 Dec) for the description sheet
       t: v ? Math.round(v.currentTime * 10) / 10 : 0, d: v && isFinite(v.duration) ? Math.round(v.duration * 10) / 10 : (m.length || 0),
       paused: v ? v.paused : true, muted: v ? v.muted : false, waiting: v ? v.readyState < 3 && !v.paused : false,
     };

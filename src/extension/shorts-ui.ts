@@ -8,6 +8,7 @@
 import { start } from 'turbothemes';
 import { installDeskBridge, isDesk } from './desk-bridge.ts';
 import { uiRoot } from './ui-root.ts';
+import { humanDate } from '../core/dates.ts';
 // (2026-12-15) on a computer this screen is a shadow root in youtube.com's own document (app.ts), so its elements are found there, not in `document`
 const ui = uiRoot('shorts');
 installDeskBridge('TVShorts');
@@ -20,6 +21,7 @@ const KEY = 'turboviewer.appearance';
 const themes = ui.hosted ? null : start({ persist: true, picker: false, appearance: { theme: 'system', ui: 'liquid' }, storagePrefix: 'turboviewer', fonts: 'none', source: false, autoUpdate: false, lens: () => false });
 
 export interface State {
+  desc?: string; date?: string;
   on: boolean; id: string; title: string; channel: string; channelId: string; avatar: string; views: string; likes: string;
   liked: boolean; disliked: boolean; comments: string; canLike: boolean; t: number; d: number; paused: boolean; muted: boolean; waiting: boolean;
 }
@@ -243,6 +245,18 @@ function openSheet(): void {
   list.innerHTML = '<div class="tv-skel"></div><div class="tv-skel"></div><div class="tv-skel"></div>';
   cmd({ a: 'comments' });
 }
+/** (16 Dec, owner) tapping the title opens the Short's description in the same sheet as the comments (beside the Short on a wide window) */
+function openDesc(): void {
+  if (!st.id) return;
+  sheet.hidden = false; sheetScrim.hidden = false; sheet.classList.remove('tv-closing');
+  shownFor = ''; next = ''; loading = false; // the comments load again next time
+  $('sheetTitle').textContent = 'Description';
+  const when = /^\d{4}-\d{2}-\d{2}/.test(st.date || '') ? humanDate(new Date(st.date!.slice(0, 10) + 'T12:00:00').getTime()) : '';
+  const facts = [st.views, st.likes ? st.likes + ' likes' : '', when].filter(Boolean).map((x) => `<span class="chip">${esc(x)}</span>`).join(' ');
+  list.innerHTML = `<div class="tv-d"><p class="tv-d-title">${esc(st.title)}</p>${facts ? `<p class="tv-d-facts">${facts}</p>` : ''}${st.desc ? `<p class="tv-d-text">${esc(st.desc)}</p>` : '<p class="tv-note">No description.</p>'}</div>`;
+  list.scrollTop = 0;
+}
+$('descBtn').addEventListener('click', openDesc);
 function more(): void { loading = true; list.querySelector('.tv-more')?.remove(); list.insertAdjacentHTML('beforeend', '<div class="tv-skel tv-more"></div>'); cmd({ a: 'comments', token: next }); }
 function closeSheet(): void {
   sheet.classList.add('tv-closing'); sheetScrim.hidden = true;
@@ -260,6 +274,7 @@ export function commentHtml(c: CommentsMsg['items'][number]): string {
   return `<article class="tv-c">${pic ? `<img src="${esc(pic)}" alt="" loading="lazy">` : '<span class="tv-c-ph"></span>'}<div class="tv-c-body"><div class="tv-c-meta"><b>${esc(c.author)}</b>${esc(c.when)}</div><p class="tv-c-text">${esc(c.text)}</p><div class="tv-c-foot">${c.likes ? `<span>${svg(I.up, 14)}${esc(c.likes)}</span>` : ''}${c.replies ? `<span>${esc(c.replies)} ${c.replies === '1' ? 'reply' : 'replies'}</span>` : ''}</div></div></article>`;
 }
 w.__tvShortsComments = (json) => {
+  if ($("sheetTitle").textContent === "Description") return; // a late answer while the description shows
   let m: CommentsMsg;
   try { m = JSON.parse(json) as CommentsMsg; } catch { return; }
   if (m.id !== shownFor) return;

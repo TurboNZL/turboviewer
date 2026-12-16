@@ -78,3 +78,12 @@ html.tv-stepping body { background-color: #000 !important; background-position: 
 /* hold in the middle: our UI steps aside until the finger lifts; hold a side: 2x, with a small badge */
 html.tv-hideui .tv-info, html.tv-hideui .tv-actions, html.tv-hideui .tv-bar, html.tv-hideui .tv-top { opacity: 0; pointer-events: none; transition: opacity .15s ease; }
 html.tv-fast .tv-stage::after { content: "2x \25B8\25B8"; position: absolute; top: 18px; left: 50%; transform: translateX(-50%); padding: 4px 12px; border-radius: 999px; background: rgb(0 0 0 / .55); color: #fff; font-weight: 700; font-size: 14px; pointer-events: none; }
+/* (16 Dec) the title and view count are one button that opens the description sheet */
+.tv-descbtn { appearance: none; border: 0; background: none; padding: 0; margin: 0; color: inherit; font: inherit; text-align: left; display: block; width: 100%; cursor: pointer; text-shadow: inherit; }
+.tv-descbtn .tv-title, .tv-descbtn .tv-views { display: block; }
+.tv-descbtn .tv-title { display: -webkit-box; }
+.tv-descbtn:hover .tv-title { text-decoration: underline; text-underline-offset: 3px; }
+.tv-d { padding: 4px 0 24px; user-select: text; }
+.tv-d-title { font-size: 16px; font-weight: 700; margin: 4px 0 10px; }
+.tv-d-facts { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+.tv-d-text { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; font-size: 14px; }
