@@ -73,3 +73,8 @@ html.tw-desk .tv-sheet-scrim { background: transparent; }
   html.tw-desk .tv-sheet { left: calc(50% + var(--sw) / 2 + 16px); right: auto; width: min(440px, calc(50% - var(--sw) / 2 - 32px)); top: 24px; bottom: 24px; height: auto; border-radius: var(--card-r, 22px); transition: transform .22s ease, opacity .22s ease; }
   html.tw-desk .tv-sheet.tv-closing { transform: translateX(24px); opacity: 0; }
 }
+/* (16 Dec, phone) while the Short changes, YouTube's page under the see-through gap is covered (the next Short's picture once its id is known) */
+html.tv-stepping body { background-color: #000 !important; background-position: center; background-size: cover; background-repeat: no-repeat; }
+/* hold in the middle: our UI steps aside until the finger lifts; hold a side: 2x, with a small badge */
+html.tv-hideui .tv-info, html.tv-hideui .tv-actions, html.tv-hideui .tv-bar, html.tv-hideui .tv-top { opacity: 0; pointer-events: none; transition: opacity .15s ease; }
+html.tv-fast .tv-stage::after { content: "2x \25B8\25B8"; position: absolute; top: 18px; left: 50%; transform: translateX(-50%); padding: 4px 12px; border-radius: 999px; background: rgb(0 0 0 / .55); color: #fff; font-weight: 700; font-size: 14px; pointer-events: none; }

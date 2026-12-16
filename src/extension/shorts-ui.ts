@@ -101,7 +101,7 @@ const quiet = () => Date.now() < quietUntil;
 w.__tvShortsShown = () => { quietUntil = Date.now() + 700; down = null; };
 // A Short opened from Home: until YouTube's view shows it, this screen covers the view with the Short's own picture (owner: YouTube's page must not show
 // through, and the Short tapped replaces the one in view)
-let sLoading = '', sLoadTimer = 0;
+let sLoading = '', sLoadTimer = 0, stepTimer = 0;
 function endShortLoading(): void { sLoading = ''; clearTimeout(sLoadTimer); ui.root.classList.remove('tv-sloading'); ui.body.style.backgroundImage = ''; }
 w.__tvShortsLoading = (id) => {
   if (!/^[\w-]{6,20}$/.test(id)) return;
@@ -114,6 +114,11 @@ w.__tvShortsState = (json) => {
   try { next = JSON.parse(json) as State; } catch { return; }
   if (sLoading && (next as { id?: string }).id === sLoading && !(next as { paused?: boolean }).paused) endShortLoading();
   if (next.id !== st.id) { if (sheet.hidden === false) closeSheet(); quietUntil = Math.max(quietUntil, Date.now() + 500); stage.classList.remove('tv-swap'); void stage.offsetWidth; stage.classList.add('tv-swap'); }
+  if (next.id !== st.id && ui.root.classList.contains('tv-stepping') && /^[\w-]{6,20}$/.test(next.id || '')) {
+    // the new Short's own picture until YouTube's view has scrolled to it (owner: YouTube's page showed while the Short changed)
+    ui.body.style.backgroundImage = `url("https://i.ytimg.com/vi/${next.id}/oardefault.jpg")`;
+    clearTimeout(stepTimer); stepTimer = window.setTimeout(() => { ui.root.classList.remove('tv-stepping'); if (!sLoading) ui.body.style.backgroundImage = ''; }, 450);
+  }
   st = next;
   render();
 };
@@ -125,18 +130,62 @@ function flash(icon: string): void {
   badge.classList.add('tv-show');
   setTimeout(() => badge.classList.remove('tv-show'), 450);
 }
+// (16 Dec, owner on the phone: "I have to swipe fast", "I can't slowly drag between this video and its neighbours", "hold the sides to speed it up 2x",
+// "hold the centre to pause and hide the UI") the screen follows the finger; a drag past a fifth of the height (or a flick) steps; holding still for
+// 0.4 s on the left or right quarter plays at 2x until the finger lifts, holding in the middle pauses and hides our UI until it lifts.
+let held: '' | 'rate' | 'pause' = '', holdTimer = 0, dragging = false;
+const DRAG = 12;
+function setDrag(dy: number, animate = false): void {
+  stage.style.transition = animate ? 'transform .22s ease' : '';
+  stage.style.transform = dy ? `translateY(${dy}px)` : '';
+}
+function endHold(): void {
+  clearTimeout(holdTimer);
+  if (held === 'rate') { cmd({ a: 'rate', r: 1 }); ui.root.classList.remove('tv-fast'); }
+  if (held === 'pause') { cmd({ a: 'play' }); ui.root.classList.remove('tv-hideui'); }
+  held = '';
+}
 stage.addEventListener('pointerdown', (e) => {
   if (quiet() || (e.target as HTMLElement).closest('button, .tv-bar')) return;
-  down = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId };
+  down = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId }; dragging = false;
+  try { stage.setPointerCapture(e.pointerId); } catch { /* not every browser */ }
+  clearTimeout(holdTimer);
+  const third = e.clientX / Math.max(1, window.innerWidth);
+  holdTimer = window.setTimeout(() => {
+    if (!down || dragging) return;
+    clearTimeout(tapTimer); lastTap = 0;
+    if (third < 0.25 || third > 0.75) { held = 'rate'; cmd({ a: 'rate', r: 2 }); ui.root.classList.add('tv-fast'); }
+    else if (!st.paused) { held = 'pause'; cmd({ a: 'pause' }); ui.root.classList.add('tv-hideui'); }
+  }, 400);
 });
-stage.addEventListener('pointerup', (e) => {
+stage.addEventListener('pointermove', (e) => {
+  if (!down || e.pointerId !== down.id || held) return;
+  const dx = e.clientX - down.x, dy = e.clientY - down.y;
+  if (!dragging && Math.abs(dy) > DRAG && Math.abs(dy) > Math.abs(dx)) { dragging = true; clearTimeout(holdTimer); }
+  if (dragging) setDrag(dy * 0.9);
+});
+function release(e: PointerEvent, cancelled: boolean): void {
   if (!down || e.pointerId !== down.id) return;
   const dx = e.clientX - down.x, dy = e.clientY - down.y, ms = performance.now() - down.t;
   const at = { x: e.clientX, y: e.clientY };
   down = null;
-  const fast = Math.abs(dy) / Math.max(ms, 1) > 0.5;
-  if (Math.abs(dy) > Math.abs(dx) && (Math.abs(dy) > 70 || (fast && Math.abs(dy) > 30))) { cmd({ a: dy < 0 ? 'next' : 'prev' }); return; }
-  if (Math.abs(dx) > 18 || Math.abs(dy) > 18) return;
+  if (held) { endHold(); return; }
+  clearTimeout(holdTimer);
+  const fast = Math.abs(dy) / Math.max(ms, 1) > 0.4;
+  const far = Math.abs(dy) > window.innerHeight / 5;
+  if ((dragging || Math.abs(dy) > Math.abs(dx)) && (far || (fast && Math.abs(dy) > 30))) {
+    dragging = false;
+    // the screen goes on out of view, the Short changes under it, then the screen comes back from the other side
+    const out = dy < 0 ? -window.innerHeight : window.innerHeight;
+    setDrag(out * 0.35, true);
+    ui.root.classList.add('tv-stepping');
+    cmd({ a: dy < 0 ? 'next' : 'prev' });
+    setTimeout(() => { setDrag(0, true); }, 220);
+    clearTimeout(stepTimer); stepTimer = window.setTimeout(() => { ui.root.classList.remove('tv-stepping'); if (!sLoading) ui.body.style.backgroundImage = ''; }, 1500);
+    return;
+  }
+  if (dragging) { dragging = false; setDrag(0, true); return; }
+  if (cancelled || Math.abs(dx) > 18 || Math.abs(dy) > 18) return;
   const now = performance.now();
   if (now - lastTap < 280) {
     clearTimeout(tapTimer); lastTap = 0;
@@ -147,8 +196,10 @@ stage.addEventListener('pointerup', (e) => {
   }
   lastTap = now;
   tapTimer = window.setTimeout(() => { flash(st.paused ? I.play : I.pause); cmd({ a: 'toggle' }); }, 260);
-});
-stage.addEventListener('pointercancel', () => { down = null; });
+}
+stage.addEventListener('pointerup', (e) => release(e, false));
+// a cancelled pointer (the browser took the gesture) still counts as a swipe when it moved far enough
+stage.addEventListener('pointercancel', (e) => release(e, true));
 
 actions.addEventListener('click', (e) => {
   const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-act]');

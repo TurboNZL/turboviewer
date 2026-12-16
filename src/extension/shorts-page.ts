@@ -245,13 +245,15 @@ export function startShortsPage(w: W, report: (e: Ev) => void): void {
 
   // ---- what the app's screen asks ----
   w.__tvShortsCmd = (json) => {
-    let c: { a?: string; t?: number; token?: string };
+    let c: { a?: string; t?: number; token?: string; r?: number };
     try { c = JSON.parse(json) as typeof c; } catch { return; }
     const v = activeVideo(doc) as HTMLVideoElement | null;
     switch (c.a) {
       case 'toggle': w.__tvPlayPauseAt = Date.now(); if (v) { if (v.paused) void v.play()?.catch(() => {}); else v.pause(); } break;
       case 'play': w.__tvPlayPauseAt = Date.now(); void v?.play()?.catch(() => {}); break;
       case 'pause': w.__tvPlayPauseAt = Date.now(); v?.pause(); break;
+      // (16 Dec, owner) hold a side of the Short for 2x while held
+      case 'rate': if (v && (c.r === 1 || c.r === 2)) v.playbackRate = c.r; break;
       case 'seek': if (v && typeof c.t === 'number' && isFinite(c.t)) v.currentTime = Math.max(0, Math.min(c.t, (v.duration || c.t) - 0.2)); break;
       case 'mute': w.__tvPlayPauseAt = Date.now(); if (v) v.muted = !v.muted; break;
       case 'like': likeButton()?.click(); w.setTimeout(publish, 300); w.setTimeout(publish, 1200); break;
