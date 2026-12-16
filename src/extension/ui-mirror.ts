@@ -34,12 +34,16 @@ export function mirrorEngine(hosts: UiHost[], docCopy: boolean, keepDoc = false)
       copies.set(id, raw);
       if (docCopy) {
         let doc = d.getElementById(`${id}-doc`) as HTMLStyleElement | null;
-        if (!doc) { doc = d.createElement('style'); doc.id = `${id}-doc`; (d.head ?? html).appendChild(doc); }
+        // (16 Dec, second look) in <html> after TurboViewer's own sheet (#tv-stats-css, which starts with the engine's base.css): each look's tokens
+        // and the base defaults are equally strong, so the later sheet wins. In <head> the copy came BEFORE our sheet and the defaults won (owner:
+        // outlined cards where Expressive shades them, no hover). The old iframe page had the same order: base, ours, then the look.
+        if (!doc) { doc = d.createElement('style'); doc.id = `${id}-doc`; html.appendChild(doc); }
         doc.textContent = raw ? scopeDocCss(raw) : '';
       }
       for (const h of hosts) {
         let s = h.shadow.querySelector<HTMLStyleElement>(`style[data-tv-sheet="${id}"]`);
-        if (!s) { s = d.createElement('style'); s.dataset.tvSheet = id; h.shadow.insertBefore(s, h.shadow.firstChild!.nextSibling); }
+        // after the screen's own sheet (base.css + the page), for the same reason as above: the look must come last
+        if (!s) { s = d.createElement('style'); s.dataset.tvSheet = id; h.shadow.insertBefore(s, h.root.parentNode === h.shadow ? h.root : null); }
         s.textContent = raw ? scopeCss(raw) : '';
       }
     }

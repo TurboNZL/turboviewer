@@ -100,7 +100,7 @@
   // element in THIS world; a content script sees the same element without them (why quality and captions did nothing on youtube.com). It asks here with
   // a 'tv-main' event whose detail is a JSON string, and reads the answer from <html data-tv-player>. The Android app runs its scripts in this world and
   // calls the player directly. Also: moving to another YouTube page without loading a new document (the page's own navigation).
-  var PLAYER_CALLS = { setPlaybackQualityRange: 1, setPlaybackQuality: 1, toggleSubtitles: 1, unMute: 1, setVolume: 1, playVideo: 1, pauseVideo: 1 };
+  var PLAYER_CALLS = { setPlaybackQualityRange: 1, setPlaybackQuality: 1, toggleSubtitles: 1, unMute: 1, setVolume: 1, playVideo: 1, pauseVideo: 1, seekTo: 1 };
   function player() { return document.querySelector('#movie_player') || document.querySelector('.html5-video-player'); }
   function endpointFor(url) {
     var u; try { u = new URL(url, location.origin); } catch (e) { return null; }

@@ -35,7 +35,7 @@ export function playerInfo(doc: Document): PlayerInfo {
 }
 
 /** Calls one of the player's own functions (a short list: quality, captions, sound, play). */
-export function playerCall(doc: Document, m: 'setPlaybackQualityRange' | 'setPlaybackQuality' | 'toggleSubtitles' | 'unMute' | 'setVolume' | 'playVideo' | 'pauseVideo', ...args: (string | number)[]): void {
+export function playerCall(doc: Document, m: 'setPlaybackQualityRange' | 'setPlaybackQuality' | 'toggleSubtitles' | 'unMute' | 'setVolume' | 'playVideo' | 'pauseVideo' | 'seekTo', ...args: (string | number)[]): void {
   const a = playerEl(doc); if (!a) return;
   if (typeof a[m] === 'function') { try { (a[m] as Fn).apply(a, args); } catch { /* not ready */ } return; }
   askMain(doc, { a: 'call', m, args });

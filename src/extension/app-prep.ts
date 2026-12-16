@@ -79,7 +79,7 @@ hostCss.textContent = ''
   + '.tv-ui-host>video{position:absolute!important;inset:0!important;left:0!important;top:0!important;width:100%!important;height:100%!important;transform:none!important;object-fit:contain!important;margin:0!important;max-width:none!important;max-height:none!important;display:block!important;visibility:visible!important;opacity:1!important;background:#000}'
   + '#tv-shorts-host>video{object-fit:cover!important}'
   // YouTube's captions, moved in with the video, inside a box that carries the player's class so YouTube's caption rules still apply
-  + '.tv-ui-host>.tv-cc{position:absolute!important;inset:0!important;pointer-events:none;background:transparent!important;overflow:hidden}';
+  + '.tv-ui-host>.tv-cc{position:absolute!important;inset:0!important;pointer-events:none;background:transparent!important;overflow:hidden}.tv-ui-host>.tv-cc *{pointer-events:none!important}';
 (d.head ?? html).appendChild(hostCss);
 
 const SHELL: Record<string, string> = {

@@ -380,6 +380,14 @@ function layoutWide(): void {
 }
 addEventListener('resize', layoutWide);
 layoutWide();
+// (16 Dec, owner) in the wide layout the page scrolls past the video: the video follows our column's scroll, and the wheel over the video scrolls the column
+{
+  const sc = $('scroll'); let sy = -1;
+  const follow = () => { const y = wide && mode === 'full' ? Math.round(sc.scrollTop) : 0; if (y !== sy) { sy = y; stage.style.setProperty('--sy', y + 'px'); } };
+  sc.addEventListener('scroll', follow, { passive: true });
+  addEventListener('resize', follow);
+  vid.addEventListener('wheel', (e) => { if (!wide || mode !== 'full' || e.ctrlKey) return; e.preventDefault(); sc.scrollBy({ top: e.deltaY * (e.deltaMode === 1 ? 32 : 1) }); }, { passive: false });
+}
 stage.classList.add('tw-nostate'); // until the first state arrives
 place(); renderInfo(); renderRelated();
 

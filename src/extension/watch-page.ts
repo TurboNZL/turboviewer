@@ -87,10 +87,10 @@ function commentsFor(w: W, doc: Document) {
       if (!t) { t = findCommentsToken(await innertube({ videoId: id })); if (!t) { send({ id, items: [], next: '', count: '', state: 'off' }); ev({ e: 'watch-comments', ok: 'no-token' }); return; } }
       const page = parseComments(await innertube({ continuation: t }));
       send({ id, ...page, more: !!token, state: 'ok', ...(rk ? { rk } : {}) });
-      ev({ e: 'watch-comments', ok: 'yes', n: page.items.length, ms: Date.now() - started });
+      ev({ e: rk ? 'watch-replies' : 'watch-comments', ok: 'yes', n: page.items.length, more: !!page.next, ms: Date.now() - started });
     } catch (err) {
       send({ id, items: [], next: '', count: '', more: !!token, state: 'failed', ...(rk ? { rk } : {}) });
-      ev({ e: 'watch-comments', ok: 'no', why: String((err as Error)?.message || 'error').slice(0, 40) });
+      ev({ e: rk ? 'watch-replies' : 'watch-comments', ok: 'no', why: String((err as Error)?.message || 'error').slice(0, 40) });
     }
   };
 }
@@ -116,7 +116,14 @@ export function runWatchCommand(doc: Document, c: { a?: string; t?: number; d?: 
       setTimeout(() => { if (v.paused === wasPaused) { if (wasPaused) void v.play()?.catch(() => undefined); else v.pause(); } }, 150);
       break;
     }
-    case 'seek': { const t = num(c.t, 0, Number.isFinite(v.duration) ? v.duration : 1e9); if (!Number.isNaN(t)) v.currentTime = t; break; }
+    case 'seek': {
+      // (16 Dec, owner: the seek bar did nothing on a computer) through YouTube's own player first, which keeps its own idea of the position and moved the
+      // element back; the element itself when the player did not follow
+      const t = num(c.t, 0, Number.isFinite(v.duration) ? v.duration : 1e9); if (Number.isNaN(t)) break;
+      playerCall(doc, 'seekTo', t, 1);
+      setTimeout(() => { if (Math.abs(v.currentTime - t) > 2) { try { v.currentTime = t; } catch { /* not seekable yet */ } } }, 250);
+      break;
+    }
     case 'by': { const d = num(c.d, -600, 600); if (!Number.isNaN(d)) v.currentTime = Math.max(0, Math.min(Number.isFinite(v.duration) ? v.duration : 1e9, v.currentTime + d)); break; }
     case 'mute': v.muted = !v.muted; if (v.muted) userMutedId = idOf(doc); break;
     // (16 Dec, owner) drag on the sound button sets the volume: the element and YouTube's own player, so YouTube does not set it back

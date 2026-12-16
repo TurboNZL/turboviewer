@@ -118,7 +118,8 @@ function start(): void {
   void fetch(api.runtime.getURL('stats.css')).then((r) => r.text()).then((css) => {
     const s = d.createElement('style'); s.id = 'tv-stats-css'; s.textContent = scopeDocCss(css);
     // (16 Dec) after <head>, in <html> itself: YouTube adds its own sheets to <head> as it runs, and their resets (h2 margins…) came after ours and won (owner: the headings lost their padding)
-    root.appendChild(s);
+    // and before the look's own sheets when they are already there (ui-mirror.ts puts them in <html> too): the look has to come last to win
+    root.insertBefore(s, [...root.children].find((e) => e.tagName === 'STYLE' && e.id.endsWith('-css-doc')) ?? null);
   }).catch((e: unknown) => { stages.push('no css'); console.warn('[TurboViewer] css', e); });
 
   // ---- the loading screen for a video or a Short ---------------------------------------------------------------------------------------------------

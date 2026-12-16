@@ -123,7 +123,9 @@ function wire(): void {
 // what the screens say (desk-bridge.ts): commands for YouTube's player, ready, share
 w.__tvDeskUi = (kind: 'watch' | 'shorts', m: { t?: string; j?: string; id?: string }): void => {
   if (kind !== 'watch' && kind !== 'shorts') return;
-  if (m.t === 'cmd' && typeof m.j === 'string' && m.j.length < 2000) {
+  // (16 Dec, owner: replies don't load on a computer) the reply and next-page tokens YouTube hands out can run past 2,000 characters, and a
+  // command that long was dropped here without a word
+  if (m.t === 'cmd' && typeof m.j === 'string' && m.j.length < 16_000) {
     // the corner player on a computer: i, the screen's Home, swipe down -> corner; tap -> back; close -> pause and leave it
     if (kind === 'watch' && /^\{"a":"(mini|home)"\}$/.test(m.j)) { enterMini(); return; }
     if (kind === 'watch' && m.j === '{"a":"expand"}') { exitMini(true); return; }
