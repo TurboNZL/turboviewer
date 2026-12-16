@@ -174,3 +174,18 @@ html.tw-desk .tw-home .tw-logo { width: 26px; height: 26px; display: block; }
 .tw-card { cursor: pointer; } .tw-card:hover .tw-ct b { text-decoration: underline; text-underline-offset: 3px; }
 #dsheet.tw-wide { left: var(--tvsl); width: var(--tvsw); right: auto; top: var(--vt, 56px); bottom: 0; height: auto; border-radius: var(--radius-lg, 22px); box-shadow: 0 10px 40px rgb(0 0 0 / .35); }
 #dsheet.tw-wide.tw-closing { transform: translateX(110%); }
+/* (16 Dec, owner) phone controls: the bar at the very bottom of the video, a large play/pause in the middle with next beside it, the other buttons in a row
+   above the bar; skipping is a double tap on a side (no skip buttons). A computer keeps its row of buttons. */
+html:not(.tw-desk) .tw-ctl { top: 0; display: flex; flex-direction: column-reverse; justify-content: flex-start; padding: 0 4px 0; pointer-events: none; }
+html:not(.tw-desk) .tw-ctl button, html:not(.tw-desk) .tw-ctl input, html:not(.tw-desk) .tw-ctl .tw-time { pointer-events: auto; }
+html:not(.tw-desk) .tw-stage.tw-idle .tw-ctl * { pointer-events: none !important; }
+html:not(.tw-desk) .tw-btns { position: static; }
+html:not(.tw-desk) #back, html:not(.tw-desk) #fwd { display: none; }
+html:not(.tw-desk) .tw-play { position: absolute; left: 50%; top: 50%; width: 64px; min-width: 64px; height: 64px; margin: -32px 0 0 -32px; }
+html:not(.tw-desk) .tw-play svg { width: 30px; height: 30px; }
+html:not(.tw-desk) #nextv { position: absolute; left: calc(50% + 52px); top: 50%; width: 48px; min-width: 48px; height: 48px; margin-top: -24px; border-radius: 50%; }
+html:not(.tw-desk) #nextv svg { width: 26px; height: 26px; }
+html:not(.tw-desk) .tw-shade { top: 0; height: auto; background: rgba(0,0,0,.32); }
+html:not(.tw-desk) .tw-seek { margin: 0 2px; }
+html:not(.tw-desk) .tw-vol { bottom: auto; top: calc(100% - 118px); }
+html:not(.tw-desk) .tw-stage.tw-mini-mode .tw-play, html:not(.tw-desk) .tw-stage.tw-mini-mode #nextv { display: none; }
