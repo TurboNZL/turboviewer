@@ -64,3 +64,12 @@ html.tw-desk, html.tw-desk body { background: transparent !important; color-sche
 html.tv-sloading body { background-color: hsl(var(--bg, 0 0% 6%)) !important; background-position: center; background-size: cover; background-repeat: no-repeat; }
 /* round 23: the like is a heart, filled when liked */
 .tv-act[data-act="like"][aria-pressed="true"] svg path { fill: currentColor; }
+
+/* (16 Dec, owner) on a computer the comments sit in the free space to the right of the Short, not over it, and the view count stays off the Short */
+html.tw-desk { --sw: min(calc((100vh - 48px) * 9 / 16), calc(100vw - 24px)); }
+html.tw-desk .tv-views { display: none; }
+html.tw-desk .tv-sheet-scrim { background: transparent; }
+@media (min-width: 900px) {
+  html.tw-desk .tv-sheet { left: calc(50% + var(--sw) / 2 + 16px); right: auto; width: min(440px, calc(50% - var(--sw) / 2 - 32px)); top: 24px; bottom: 24px; height: auto; border-radius: var(--card-r, 22px); transition: transform .22s ease, opacity .22s ease; }
+  html.tw-desk .tv-sheet.tv-closing { transform: translateX(24px); opacity: 0; }
+}

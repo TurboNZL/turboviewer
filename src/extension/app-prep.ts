@@ -72,7 +72,8 @@ ourBody.innerHTML = __STATS_BODY__.replace(/\b(src|href)="(icons\/[^"]+)"/g, (_m
 const hostCss = d.createElement('style');
 hostCss.id = 'tv-ui-host-css';
 hostCss.textContent = ''
-  + 'body#tv-body>.tv-ui-host{position:fixed;inset:0;z-index:2147482000;display:block;background:var(--bg,#0f0f0f);color:var(--fg,#eee);contain:strict}'
+  // (16 Dec) the engine's --bg is three numbers for hsl(), not a colour: `background:var(--bg)` drew nothing (owner: Home showed behind the Shorts screen)
+  + 'body#tv-body>.tv-ui-host{position:fixed;inset:0;z-index:2147482000;display:block;background:hsl(var(--bg,0 0% 6%));color:hsl(var(--fg,0 0% 93%));contain:strict}'
   + 'body#tv-body>.tv-ui-host[hidden]{display:none}'
   // the real video, moved in from YouTube's player (desktop-own.ts): it fills its slot whatever YouTube writes on it
   + '.tv-ui-host>video{position:absolute!important;inset:0!important;left:0!important;top:0!important;width:100%!important;height:100%!important;transform:none!important;object-fit:contain!important;margin:0!important;max-width:none!important;max-height:none!important;display:block!important;visibility:visible!important;opacity:1!important;background:#000}'
@@ -85,7 +86,9 @@ const SHELL: Record<string, string> = {
   watch: ':host{all:initial}.tv-root{position:absolute;inset:0;overflow:hidden;display:block}.tv-body{position:absolute;inset:0;margin:0}'
     + 'slot[name=video],slot[name=cc]{position:absolute;inset:0;display:block}slot[name=cc]{pointer-events:none;z-index:1}',
   // the Short is a 9:16 box in the middle of the window (it used to be a frame of that size)
-  shorts: ':host{all:initial}.tv-root{position:absolute;top:24px;bottom:24px;left:50%;transform:translateX(-50%);aspect-ratio:9/16;max-width:calc(100% - 24px);overflow:hidden;border-radius:16px;display:block}.tv-body{position:absolute;inset:0;margin:0}'
+  // (16 Dec) an explicit height (the page sheet's html{height:100%} became this box's and ran it off the bottom) and no transform (a transformed box holds
+  // the comments sheet inside the Short; without it the sheet can sit in the free space to the right)
+  shorts: ':host{all:initial}.tv-root{position:absolute;top:24px;left:0;right:0;margin:0 auto;height:min(calc(100vh - 48px),calc((100vw - 24px) * 16 / 9))!important;width:min(calc((100vh - 48px) * 9 / 16),calc(100vw - 24px))!important;overflow:hidden;border-radius:16px;display:block}.tv-body{position:absolute;inset:0;margin:0}'
     + 'slot[name=video]{position:absolute;inset:0;display:block}'
     + '.tv-back{all:unset;position:fixed;top:16px;left:16px;z-index:5;cursor:pointer;padding:9px 16px;border-radius:999px;background:rgba(255,255,255,.12);color:#fff;font:15px system-ui,sans-serif}',
 };

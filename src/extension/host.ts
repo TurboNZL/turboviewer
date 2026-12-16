@@ -31,15 +31,17 @@ const w = window as unknown as W;
 
 const HOST_CSS = ''
   // TurboViewer up: YouTube's body is laid out (its player and scripts keep working) but never seen and never touched
-  + 'html.tv-host{font-size:16px!important;background:var(--bg,#0f0f0f)!important;overflow:auto!important}'
+  + 'html.tv-host{font-size:16px!important;background:hsl(var(--bg,0 0% 6%))!important;overflow:auto!important}'
   + 'html.tv-host>body:not(#tv-body){visibility:hidden!important;position:fixed!important;inset:0!important;overflow:hidden!important;pointer-events:none!important;z-index:-1!important}'
   + 'html>body#tv-body{display:none;margin:0}html.tv-host>body#tv-body{display:block}'
+  // (16 Dec) our body never scrolls by itself (YouTube's rules for <body> reach it too): the page scrolls, so the side bar stays put while it does (owner)
+  + 'html.tv-host>body#tv-body{overflow:visible!important;contain:none!important;transform:none!important;height:auto!important;min-height:100vh}'
   // YouTube's own screens are never drawn while ours are up (nothing lazy-loads in them: no pictures, no comments)
   + 'html.tv-host :is(ytd-masthead,#masthead-container,#guide,tp-yt-app-drawer,ytd-mini-guide-renderer,ytd-browse,ytd-search,#secondary,ytd-comments,#chat-container,ytd-miniplayer,ytd-popup-container,tp-yt-iron-overlay-backdrop){display:none!important}'
   // a full-window screen (video, Shorts): our page does not scroll under it
   + 'html.tv-host.tv-screen{overflow:hidden!important}'
   // while a video or a Short opens: TurboViewer's own loading screen, never YouTube's page
-  + 'html>#tv-wait{position:fixed;inset:0;z-index:2147483000;display:none;align-items:center;justify-content:center;flex-direction:column;gap:14px;background:var(--bg,#0f0f0f);color:var(--fg,#eee);font:15px system-ui,sans-serif}'
+  + 'html>#tv-wait{position:fixed;inset:0;z-index:2147483000;display:none;align-items:center;justify-content:center;flex-direction:column;gap:14px;background:hsl(var(--bg,0 0% 6%));color:hsl(var(--fg,0 0% 93%));font:15px system-ui,sans-serif}'
   + 'html.tv-host.tv-wait>#tv-wait{display:flex}#tv-wait i{width:34px;height:34px;border-radius:50%;border:3px solid rgba(255,255,255,.18);border-top-color:#fff;animation:tvspin .8s linear infinite}'
   + '#tv-wait p{margin:0;max-width:420px;text-align:center;line-height:1.4}#tv-wait p[hidden],#tv-wait span[hidden]{display:none}#tv-wait button{all:unset;cursor:pointer;padding:9px 16px;margin:0 6px;border-radius:999px;background:rgba(255,255,255,.12)}'
   + '@keyframes tvspin{to{transform:rotate(1turn)}}'
@@ -115,7 +117,8 @@ function start(): void {
   // TurboViewer's style sheet (the engine's base, motion and the stats page), read from the extension and limited to our body
   void fetch(api.runtime.getURL('stats.css')).then((r) => r.text()).then((css) => {
     const s = d.createElement('style'); s.id = 'tv-stats-css'; s.textContent = scopeDocCss(css);
-    (d.head ?? root).appendChild(s);
+    // (16 Dec) after <head>, in <html> itself: YouTube adds its own sheets to <head> as it runs, and their resets (h2 margins…) came after ours and won (owner: the headings lost their padding)
+    root.appendChild(s);
   }).catch((e: unknown) => { stages.push('no css'); console.warn('[TurboViewer] css', e); });
 
   // ---- the loading screen for a video or a Short ---------------------------------------------------------------------------------------------------
