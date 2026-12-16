@@ -291,6 +291,8 @@ function renderRelated(): void {
   }).join('');
   $('scroll').classList.toggle('tw-norel', !list.length); $('side').classList.toggle('tw-norel', !list.length);
 }
+// (16 Dec, owner) while a video plays, Home's "load more" takes these as suggestions (stats.ts): the same window on a computer and in the app's page
+(window as unknown as { __tvUpNext?: () => FeedCard[] }).__tvUpNext = () => (info.id ? related.filter((c) => c.id !== info.id) : []);
 w2().__tvWatchRelated = (json) => { try { related = (JSON.parse(json) as { cards?: FeedCard[] }).cards ?? []; } catch { return; } renderRelated(); };
 rel.addEventListener('click', (e) => { const c = (e.target as HTMLElement).closest<HTMLElement>('[data-path]'); if (!c?.dataset.path) return; if (c.dataset.path.startsWith('/watch')) startLoading(/[?&]v=([\w-]{6,20})/.exec(c.dataset.path)?.[1] ?? ''); cmd({ a: 'open', path: c.dataset.path }); });
 

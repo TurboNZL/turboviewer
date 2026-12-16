@@ -800,6 +800,21 @@ function cleanCards(list: unknown): FeedCard[] | null {
     ...(typeof c.ni === 'string' && /^[A-Za-z0-9_\-=%+/]{20,2000}$/.test(c.ni) ? { ni: c.ni } : {}), ...(typeof c.nc === 'string' && /^[A-Za-z0-9_\-=%+/]{20,2000}$/.test(c.nc) ? { nc: c.nc } : {}),
   }));
 }
+/** (16 Dec, owner) While a video plays (the corner player, or a video under Home in the app), Home's next cards are the video's Up next list, so scrolling
+ *  keeps going without reloading YouTube's Home under the video. Adds up to 12 cards not shown yet; false when there are none (then the usual load more runs). */
+function upNextMore(): boolean {
+  if (!state.feed) return false;
+  if (framed && !location.pathname.startsWith('/watch')) return false; // on youtube.com a video is playing only while the address is still the video's
+  const up = cleanCards((window as unknown as { __tvUpNext?: () => unknown }).__tvUpNext?.() ?? []);
+  if (!up?.length) return false;
+  const have = new Set(state.feed.cards.map((c) => c.id));
+  const add = up.filter((c) => !have.has(c.id) && c.kind !== 'playlist').slice(0, 12);
+  if (!add.length) return false;
+  state.feed = { ...state.feed, cards: [...state.feed.cards, ...add.map((c) => ({ ...c, from: 'upnext' }))], more: true };
+  dbg('home', 'upnext +' + add.length);
+  render();
+  return true;
+}
 async function loadFeed(): Promise<void> {
   if (inExtension()) return fetchHomeExt();
   const raw = appNative()?.feed?.('home');
@@ -1809,7 +1824,7 @@ function wire(): void {
     if ((e.target as HTMLElement).closest('#shortsStop')) { shortsFix.stop = true; return; }
     if ((e.target as HTMLElement).closest('#feedRetry')) { state.feed = null; void fetchHomeExt(); return; }
     const fb = (e.target as HTMLElement).closest<HTMLElement>('#feedMore,#feedReload');
-    if (fb) { if (fb.id === 'feedMore') { const b = fb as HTMLButtonElement; b.textContent = 'Loading…'; b.disabled = true; b.dataset.busy = String(state.feed?.cards.length ?? 0); setTimeout(() => { if (b.disabled) { b.textContent = 'Nothing new yet. Try again'; b.disabled = false; } }, 8000); /* (16 Dec) it used to go back to "Load more" silently, which looked broken */ if (framed) toHost({ tvHomeMore: 1 }); else appNative()?.feedMore?.(); } else { state.feed = null; render(); appNative()?.feedReload?.(); } return; }
+    if (fb) { if (fb.id === 'feedMore') { const b = fb as HTMLButtonElement; b.textContent = 'Loading…'; b.disabled = true; b.dataset.busy = String(state.feed?.cards.length ?? 0); setTimeout(() => { if (b.disabled) { b.textContent = 'Nothing new yet. Try again'; b.disabled = false; } }, 8000); /* (16 Dec) it used to go back to "Load more" silently, which looked broken */ if (upNextMore()) { b.textContent = 'Load more'; b.disabled = false; } else if (framed) toHost({ tvHomeMore: 1 }); else appNative()?.feedMore?.(); } else { state.feed = null; render(); appNative()?.feedReload?.(); } return; }
     const t = (e.target as HTMLElement).closest<HTMLElement>('#syncFind,#qrShow,#qrStop,#pairAccept,#pairDecline,#askYes,#askNo,#twChatGo,#twChatStop,[data-phone],[data-peer-sync],[data-peer-forget],#safetyRestore,#syncServe,#syncStop,#syncNow,#updCheck,#updNow,#updCopy,#updRetry,#updApk,#updPick,#updInstall,[data-tab],[data-go],[data-kind],[data-by],[data-metric],[data-del],[data-imp-hide],[data-imp-del],[data-acctdel],#lk-reset-cap,#acctAdd,#more,#export,#exportEnc,#wipe,#clear');
     // <body data-tab=…> (set for the CSS) matched [data-tab], so a click on anything unhandled switched to the current tab, scrolled to the top and moved focus (owner: "clicking anything snaps me to the top")
     if (!t || t === document.body || t === document.documentElement) return;
