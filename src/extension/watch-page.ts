@@ -16,7 +16,7 @@ type W = Window & { TVBridge?: { watch?: (j: string) => void; watchInfo?: (j: st
 let adOn = false, adAt = 0, adCount = 0, coverId = '';
 let infoLast = '', userMutedId = '', unmuteId = '', unmuteTries = 0, holdId = '', holdUntil = 0, holdReports = 0;
 const lastBy = (doc: Document, k: string): string => { try { return String((JSON.parse(doc.documentElement.getAttribute(k) || '{}') as { by?: string }).by ?? ''); } catch { return ''; } };
-let timer = 0, last = '', curLook: Look | null = null, wasOn = false;
+let timer = 0, last = '', curLook: Look | null = null, wasOn = false, sentAt = 0;
 const onWatch = (doc: Document) => /^\/watch/.test(doc.defaultView?.location.pathname ?? '');
 const playerOf = (doc: Document) => doc.querySelector('#movie_player, .html5-video-player') as Api | null;
 const idOf = (doc: Document) => /[?&]v=([\w-]{6,20})/.exec(doc.defaultView?.location.search ?? '')?.[1] ?? '';
@@ -183,9 +183,12 @@ function pass(doc: Document): void {
     if (r.top < -20 && doc.defaultView) doc.defaultView.scrollTo(0, 0);
   }
   const j = JSON.stringify(watchState(doc));
-  if (j !== last) { last = j; wasOn = true; try { { const a = j; w.TVBridge?.watch?.(a); } } catch { /* the app is gone */ } }
+  // (16 Dec) also sent again every 2 s: on a computer the first states can arrive before TurboViewer's screen is made (app.js loads after this script), and a
+  // paused video's state never changes, so the screen stayed without one (owner: the player was too big for the window, with no controls)
+  const again = Date.now() - sentAt > 2000;
+  if (j !== last || again) { last = j; wasOn = true; sentAt = Date.now(); try { { const a = j; w.TVBridge?.watch?.(a); } } catch { /* the app is gone */ } }
   const info = JSON.stringify(watchInfo(doc));
-  if (info !== infoLast && idOf(doc)) { infoLast = info; try { { const a = info; w.TVBridge?.watchInfo?.(a); } } catch { /* the app is gone */ } }
+  if ((info !== infoLast || again) && idOf(doc)) { infoLast = info; try { { const a = info; w.TVBridge?.watchInfo?.(a); } } catch { /* the app is gone */ } }
 }
 
 /** Start or stop reporting for this page according to the look (cheap and idempotent). */

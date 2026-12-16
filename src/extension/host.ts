@@ -167,7 +167,7 @@ function start(): void {
 
   w.__tvMiniApp = (on: boolean, keep?: boolean): void => {
     miniOn = on;
-    if (on) { tellTab('home'); setMode('app'); } else if (!keep) setMode('off');
+    if (on) { appTab = 'home'; toApp({ tvTab: 'home' }); setMode('app'); } // always: the page may be on a tab host.ts never heard of (Plugins) else if (!keep) setMode('off');
   };
   const apply = (): void => {
     const path = location.pathname, tab = tabFor(path, location.search);
@@ -193,7 +193,9 @@ function start(): void {
       return;
     }
     if (goPath(m.tvGo)) { // a card, a link or the Shorts tab: YouTube's page moves underneath with its own navigation, ours stays
-      const p = m.tvGo === '/shorts' && lastShort ? lastShort : m.tvGo || '/';
+      // a bare /shorts has no page of its own YouTube can move to without loading a new document (owner: Shorts from the corner player reloaded the page and the
+      // video was gone): the last Short seen, else the first Short on YouTube's Home
+      const p = m.tvGo === '/shorts' ? (lastShort || firstShort() || '/shorts') : m.tvGo || '/';
       if (miniOn) { w.__tvDeskMiniExpand?.(); if (/^\/watch/.test(p)) { w.__tvDeskLoading?.(p); goTo(p); return; } }
       if (/^\/(watch|shorts)/.test(p) && w.__tvDeskWanted !== false) { w.__tvDeskReady = false; setMode('wait'); } else if (!tabFor(p.split('?')[0], '')) setMode('off');
       w.__tvDeskLoading?.(p);
@@ -224,6 +226,9 @@ function start(): void {
 
   // YouTube's own Home suggestions, read in its page world (main-desk.ts) from the signed-in page: TurboViewer's Home shows them
   let home = '', homeCards = -1, homeRn = '';
+  function firstShort(): string {
+    try { const c = (JSON.parse(home || '{}') as { cards?: { id?: unknown; kind?: unknown }[] }).cards?.find((x) => x?.kind === 'short' && typeof x.id === 'string' && /^[\w-]{6,20}$/.test(x.id)); return c ? '/shorts/' + String(c.id) : ''; } catch { return ''; }
+  }
   d.addEventListener('tv-home', (e) => {
     const j = String((e as CustomEvent).detail || '');
     if (!j || j.length > 2_000_000 || j === home) return;

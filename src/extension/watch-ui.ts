@@ -110,6 +110,11 @@ w.__tvWatchLoading = (id) => startLoading(id);
 /** The video region sits exactly where YouTube's page has the video (its position and height in CSS px; the strip under the top bar), our page below it. */
 function place(top?: number, h?: number, left?: number, wd?: number): void {
   const desk = isDesk(); // on a computer the page's own player is wherever YouTube put it: this page's column follows that box
+  // (16 Dec) until the page says where the player is, a computer uses the box desktop-own.ts gave YouTube's player (it used to fill the width from the top, taller than the window)
+  if (desk && (top === undefined || !wd)) {
+    const r = document.documentElement.style, n = (k: string) => parseFloat(r.getPropertyValue(k)) || 0;
+    if (n('--tvp-w') > 100) { top = n('--tvp-t'); h = n('--tvp-h'); left = n('--tvp-l'); wd = n('--tvp-w'); }
+  }
   const t = desk && top !== undefined ? Math.max(0, Math.round(top)) : 0;
   // (round 23) until the video has loaded YouTube's player box is not its final size (owner: the controls and the line under the video looked wrong until it loaded):
   // on a phone the 16:9 strip is used until the video has a length, and the box is never taller than most of the screen
@@ -212,7 +217,8 @@ function renderInfo(): void {
   b('like').disabled = !info.canLike;
   const lc = acts.querySelector('[data-count="like"]')!; const t = compact(info.likes) || 'Like'; if (lc.textContent !== t) lc.textContent = t;
 }
-w2().__tvWatchInfo = (json) => { let n: Info; try { n = JSON.parse(json) as Info; } catch { return; } if (n.id !== info.id) { if (!sheet.hidden) closeSheet(); if (!dsheet.hidden) closeD(); shownFor = ''; $('scroll').scrollTop = 0; } info = n; renderInfo(); renderRelated(); };
+let infoJson = '';
+w2().__tvWatchInfo = (json) => { if (json === infoJson) return; infoJson = json; let n: Info; try { n = JSON.parse(json) as Info; } catch { return; } if (n.id !== info.id) { if (!sheet.hidden) closeSheet(); if (!dsheet.hidden) closeD(); shownFor = ''; $('scroll').scrollTop = 0; } info = n; renderInfo(); renderRelated(); };
 function w2() { return window as unknown as { __tvWatchInfo?: (j: string) => void; __tvWatchRelated?: (j: string) => void; __tvWatchComments?: (j: string) => void; __tvWatchFlags?: (j: string) => void }; }
 w2().__tvWatchFlags = (json) => { try { const f = JSON.parse(json) as { thumbs?: boolean; pics?: boolean }; flags = { thumbs: f.thumbs !== false, pics: f.pics !== false }; renderInfo(); renderRelated(); } catch { /* keep */ } };
 // the description: a slide-up sheet from tapping the title, like the comments (and like YouTube's own)

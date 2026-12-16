@@ -21,9 +21,13 @@ const TOKEN_KEY = 'turbo.plugins.token';
 const tokenNow = () => { try { return localStorage.getItem(TOKEN_KEY) ?? ''; } catch { return ''; } };
 
 /** The plugin whose page is open, from the address (`?plugin=<id>`). */
-export function pluginFromUrl(): string | null { return new URLSearchParams(location.search).get('plugin'); }
+export function pluginFromUrl(): string | null { return onYoutube() ? null : new URLSearchParams(location.search).get('plugin'); }
+/** (16 Dec) on youtube.com the address is YouTube's own (a /watch page under the corner player): the open plugin is never written there (owner: the
+ * feedback plugin's page showed up empty in the corner player, with a Back button that did nothing) */
+const onYoutube = (): boolean => /(^|\.)youtube\.com$/.test(location.hostname);
 
 function setPluginUrl(id: string | null): void {
+  if (onYoutube()) return;
   try { const u = new URL(location.href); if (id) u.searchParams.set('plugin', id); else u.searchParams.delete('plugin'); history.replaceState(history.state, '', u); } catch { /* no address to change */ }
 }
 

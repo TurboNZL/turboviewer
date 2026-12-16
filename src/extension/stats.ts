@@ -728,7 +728,7 @@ function fillFeedList(el: HTMLElement, cards: FeedCard[], first: boolean): void 
 /** Draw TurboViewer's own Home into the page, patching what is already there instead of rebuilding it. */
 function drawHome(view: HTMLElement): void {
   const f = state.feed;
-  const first = view.dataset.page !== 'home';
+  const first = view.dataset.page !== 'home' || !view.querySelector('#feedBody'); // (16 Dec) another screen drew over Home without saying so: Home never came back after Plugins
   if (first) { view.dataset.page = 'home'; view.innerHTML = `${searchBar()}<div id="feedBody"></div>`; }
   const body = $('feedBody');
   if (!f || !f.cards.length) {
@@ -1537,7 +1537,7 @@ function render(): void {
   else if (state.tab === 'plugins') {
     // Settings > Plugins draws itself (plain DOM, plugin pages with the app's React) and is only mounted once per visit
     if (!pluginsOff || !view.querySelector('#tvPlugins')) {
-      pluginsOff?.(); view.innerHTML = '<div id="tvPlugins"><div class="card"><p class="muted">Loading…</p></div></div>'; view.dataset.morph = 'plugins';
+      pluginsOff?.(); delete view.dataset.page; view.innerHTML = '<div id="tvPlugins"><div class="card"><p class="muted">Loading…</p></div></div>'; view.dataset.morph = 'plugins';
       let off: (() => void) | null = null, gone = false;
       pluginsOff = () => { gone = true; off?.(); };
       void plugins().then((p) => { const box = view.querySelector<HTMLElement>('#tvPlugins'); if (gone || !box) return; if (p) off = p.mountPluginsTab(box); else box.innerHTML = '<div class="card"><p class="bad">The plugins could not be loaded.</p></div>'; });

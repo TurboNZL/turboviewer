@@ -11,6 +11,7 @@ const lw = window as unknown as { __tvNavLog?: string[] };
 export const navLog: string[] = (lw.__tvNavLog ??= []);
 const same = (want: string): boolean => {
   const u = new URL(want, location.origin);
+  if (u.pathname === '/shorts' && /^\/shorts\/[\w-]{6,20}$/.test(location.pathname)) return true; // any Short counts as the Shorts page
   return location.pathname === u.pathname && (u.searchParams.get('v') ?? '') === (new URLSearchParams(location.search).get('v') ?? '');
 };
 
