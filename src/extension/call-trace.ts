@@ -10,6 +10,8 @@
  */
 const TRACED = /^\/youtubei\/v1\/(comment\/|like\/|feedback\b|next\b)/;
 export const CALLS_KEY = 'tv-yt-calls';
+export const LOADS_KEY = 'tv-yt-trace-loads';
+export const TRACE_V = 3;
 const KEY_OK = /^[A-Za-z_$][\w$]{0,60}$/;
 
 /** The shape of a value: key names kept, strings as "s<length>", numbers "n", booleans "b", arrays as [length, shape of the first]. */
@@ -96,6 +98,16 @@ export function startCallTrace(w: Window & { ytInitialData?: unknown }, fire: (t
   // (17 Dec, the owner's first recording held none: likely made in another tab) the notes are kept in youtube.com's own storage, so every tab sees
   // them; TurboViewer's isolated world asks for them with a plain event (its own localStorage is not the page's)
   w.document?.addEventListener('tv-yt-calls-ask', () => { try { fire('tv-yt-calls-list', w.localStorage.getItem(CALLS_KEY) || '[]'); } catch { fire('tv-yt-calls-list', '[]'); } });
+
+  // (17 Dec, third recording empty too) every page load that runs this tracer is noted (time, page kind, ?tv=off, this tracer's version), so a recording
+  // can tell whether the tab where the calls were made ran it at all (a tab opened before an update keeps the old scripts until it is reloaded)
+  try {
+    const day = Date.now() - 864e5;
+    const loads = (JSON.parse(w.localStorage.getItem(LOADS_KEY) || '[]') as { at: number }[]).filter((c) => c.at > day);
+    loads.push({ at: Date.now(), page: page(), off: /[?&]tv=off\b/.test(w.location.search), tv: TRACE_V } as never);
+    w.localStorage.setItem(LOADS_KEY, JSON.stringify(loads.slice(-20)));
+  } catch { /* storage off */ }
+  w.document?.addEventListener('tv-yt-loads-ask', () => { try { fire('tv-yt-loads-list', w.localStorage.getItem(LOADS_KEY) || '[]'); } catch { fire('tv-yt-loads-list', '[]'); } });
 
   const origFetch = w.fetch;
   w.fetch = function (input: RequestInfo | URL, init?: RequestInit) {
