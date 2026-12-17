@@ -11,7 +11,7 @@
 const TRACED = /^\/youtubei\/v1\/(comment\/|like\/|feedback\b|next\b)/;
 export const CALLS_KEY = 'tv-yt-calls';
 export const LOADS_KEY = 'tv-yt-trace-loads';
-export const TRACE_V = 3;
+export const TRACE_V = 4;
 const KEY_OK = /^[A-Za-z_$][\w$]{0,60}$/;
 
 /** The shape of a value: key names kept, strings as "s<length>", numbers "n", booleans "b", arrays as [length, shape of the first]. */
@@ -75,10 +75,11 @@ export function startCallTrace(w: Window & { ytInitialData?: unknown }, fire: (t
     fire('tv-yt-call', JSON.stringify(n));
   };
   const page = () => { const p = w.location.pathname; return p === '/' ? 'home' : (p.split('/')[1] || 'other').slice(0, 20); };
-  const note = (url: string, body: unknown, res: Promise<{ status: number; json?: unknown }> | null): void => {
+  const note = (url: string, body: unknown, res: Promise<{ status: number; json?: unknown }> | null, bodyOnly = false): void => {
     let path = '';
-    try { path = new URL(url, w.location.href).pathname; } catch { return; }
-    if (!TRACED.test(path)) return;
+    if (bodyOnly) path = url;
+    else { try { path = new URL(url, w.location.href).pathname; } catch { return; } }
+    if (!bodyOnly && !TRACED.test(path)) return;
     let sent: unknown = null;
     try { sent = typeof body === 'string' ? JSON.parse(body) : null; } catch { sent = null; }
     // a plain "next" is the watch page itself; only its continuations (comments, replies) matter here
@@ -101,19 +102,38 @@ export function startCallTrace(w: Window & { ytInitialData?: unknown }, fire: (t
 
   // (17 Dec, third recording empty too) every page load that runs this tracer is noted (time, page kind, ?tv=off, this tracer's version), so a recording
   // can tell whether the tab where the calls were made ran it at all (a tab opened before an update keeps the old scripts until it is reloaded)
+  const loadAt = Date.now();
   try {
     const day = Date.now() - 864e5;
     const loads = (JSON.parse(w.localStorage.getItem(LOADS_KEY) || '[]') as { at: number }[]).filter((c) => c.at > day);
-    loads.push({ at: Date.now(), page: page(), off: /[?&]tv=off\b/.test(w.location.search), tv: TRACE_V } as never);
+    loads.push({ at: loadAt, page: page(), off: /[?&]tv=off\b/.test(w.location.search), tv: TRACE_V } as never);
     w.localStorage.setItem(LOADS_KEY, JSON.stringify(loads.slice(-20)));
   } catch { /* storage off */ }
+  // (17 Dec, fifth recording: the tracer ran on /?tv=off, the owner liked, replied and opened replies there, yet nothing was noted) counts per page
+  // load of which way YouTube's own calls went, written onto this load's entry every few seconds: so the next recording says whether they pass
+  // through window.fetch, XMLHttpRequest or neither, and whether our fetch is still the page's fetch
+  const count: Record<string, number> = { fetch: 0, fetchYt: 0, xhrYt: 0, beaconYt: 0, bodies: 0 };
+  let lastCount = '';
+  const saveCount = () => {
+    const c = JSON.stringify({ ...count, ours: w.fetch === ourFetch ? 1 : 0 });
+    if (c === lastCount) return;
+    lastCount = c;
+    try {
+      const loads = JSON.parse(w.localStorage.getItem(LOADS_KEY) || '[]') as { at: number; n?: unknown }[];
+      const me = loads.find((l) => l.at === loadAt);
+      if (me) { me.n = JSON.parse(c); w.localStorage.setItem(LOADS_KEY, JSON.stringify(loads)); }
+    } catch { /* storage off */ }
+  };
+  w.setInterval?.(saveCount, 4000);
   w.document?.addEventListener('tv-yt-loads-ask', () => { try { fire('tv-yt-loads-list', w.localStorage.getItem(LOADS_KEY) || '[]'); } catch { fire('tv-yt-loads-list', '[]'); } });
 
   const origFetch = w.fetch;
-  w.fetch = function (input: RequestInfo | URL, init?: RequestInit) {
+  const ourFetch = function (input: RequestInfo | URL, init?: RequestInit) {
     const p = origFetch.call(w, input, init) as Promise<Response>;
     try {
+      count.fetch!++;
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : (input as Request).url;
+      if (/\/youtubei\/v1\//.test(url)) count.fetchYt!++;
       if (TRACED.test((() => { try { return new URL(url, w.location.href).pathname; } catch { return ''; } })())) {
         const body = init?.body ?? null;
         const bodyP = typeof body === 'string' ? Promise.resolve(body) : input instanceof Request ? input.clone().text() : Promise.resolve('');
@@ -122,6 +142,43 @@ export function startCallTrace(w: Window & { ytInitialData?: unknown }, fire: (t
     } catch { /* never break the page */ }
     return p;
   } as typeof fetch;
+  // a page may refuse a fetch that does not look like the browser's own and fall back to another way of sending (unproven for YouTube); ours
+  // answers like the original when asked what it is
+  try { const native = Function.prototype.toString.call(origFetch); Object.defineProperty(ourFetch, 'toString', { value: () => native }); Object.defineProperty(ourFetch, 'name', { value: 'fetch' }); } catch { /* ignore */ }
+  w.fetch = ourFetch;
+
+  // the body YouTube builds for its own calls goes through JSON.stringify whatever sends it afterwards: an innertube body (one with
+  // context.client) is noted here by its key names, so the shapes arrive even when the call itself goes past fetch and XMLHttpRequest
+  const J = (w as unknown as { JSON?: JSON }).JSON ?? JSON;
+  const stringify = J.stringify;
+  let lastBody = 0;
+  J.stringify = function (this: unknown, v: unknown, ...rest: unknown[]) {
+    const out = (stringify as (...a: unknown[]) => string).call(this, v, ...rest);
+    try {
+      const o = v as { context?: { client?: unknown } } | null;
+      if (o && typeof o === 'object' && o.context && typeof o.context === 'object' && o.context.client) {
+        count.bodies!++;
+        const keys = Object.keys(o).filter((k) => k !== 'context');
+        if (keys.some((k) => /action|comment|reply|like|target|create|delete|feedback/i.test(k)) || (keys.includes('continuation') && page() === 'watch')) {
+          const now = Date.now();
+          if (now - lastBody > 50) { lastBody = now; pendingBody = { keys: keys.join(','), at: now }; setTimeout(() => noteBody(o, out), 400); }
+        }
+      }
+    } catch { /* never break the page */ }
+    return out;
+  } as typeof J.stringify;
+  let pendingBody: { keys: string; at: number } | null = null;
+  const noteBody = (o: unknown, text: string) => {
+    // the call itself was noted by fetch or XMLHttpRequest when its body matches one stored in the last second
+    try {
+      const day = Date.now() - 864e5;
+      const list = (JSON.parse(w.localStorage.getItem(CALLS_KEY) || '[]') as CallNote[]).filter((c) => c.at > day);
+      const same = list.some((c) => Date.now() - c.at < 2000 && JSON.stringify(c.sent) === JSON.stringify(shapeOf(o)));
+      if (same) return;
+    } catch { /* ignore */ }
+    note('/youtubei/v1/(body only)', text, null, true);
+    pendingBody = null;
+  };
 
   const X = (w as unknown as { XMLHttpRequest?: typeof XMLHttpRequest }).XMLHttpRequest?.prototype;
   if (X) {
@@ -131,12 +188,18 @@ export function startCallTrace(w: Window & { ytInitialData?: unknown }, fire: (t
       try {
         const url = this.__tvUrl;
         if (url && /\/youtubei\/v1\//.test(url)) {
+          count.xhrYt!++;
           const xhr = this;
           note(url, body, new Promise((ok) => xhr.addEventListener('loadend', () => { let j: unknown; try { j = JSON.parse(xhr.responseText); } catch { j = undefined; } ok({ status: xhr.status, json: j }); }, { once: true })));
         }
       } catch { /* ignore */ }
       return send.call(this, body);
     };
+  }
+  const nav = (w as unknown as { navigator?: Navigator }).navigator;
+  if (nav?.sendBeacon) {
+    const beacon = nav.sendBeacon.bind(nav);
+    try { nav.sendBeacon = (url: string | URL, data?: BodyInit | null) => { try { if (/\/youtubei\/v1\//.test(String(url))) count.beaconYt!++; } catch { /* ignore */ } return beacon(url, data); }; } catch { /* read-only */ }
   }
   return seen;
 }

@@ -23,11 +23,11 @@ if (typeof location !== 'undefined' && location.hostname === 'www.youtube.com') 
   const ask = () => askFor('calls');
   /** Which build this is and which YouTube pages ran the call tracer in the last day (no addresses, only page kinds and ?tv=off). */
   const where = () => {
-    const loads = askFor('loads') as { at?: number; page?: string; off?: boolean; tv?: number }[];
+    const loads = askFor('loads') as { at?: number; page?: string; off?: boolean; tv?: number; n?: Record<string, number> }[];
     const now = Date.now();
     let v = '';
     try { v = (globalThis as { chrome?: { runtime?: { getManifest?: () => { version: string } } } }).chrome?.runtime?.getManifest?.().version || ''; } catch { /* ignore */ }
-    return { v, loads: loads.length, offLoads: loads.filter((l) => l.off).length, last: loads.slice(-6).map((l) => `${l.page}${l.off ? ' off' : ''} ${Math.round((now - (l.at || 0)) / 1000)}s ago t${l.tv}`) };
+    return { v, loads: loads.length, offLoads: loads.filter((l) => l.off).length, last: loads.slice(-6).map((l) => `${l.page}${l.off ? ' off' : ''} ${Math.round((now - (l.at || 0)) / 1000)}s ago t${l.tv}${l.n ? ' ' + Object.entries(l.n).map(([k, x]) => k + '=' + x).join(' ') : ''}`) };
   };
   const sent = new Set<number>();
   const key = (c: unknown) => Number((c as { at?: unknown } | null)?.at) || 0;
