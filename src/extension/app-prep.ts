@@ -90,6 +90,9 @@ const SHELL: Record<string, string> = {
   // the comments sheet inside the Short; without it the sheet can sit in the free space to the right)
   shorts: ':host{all:initial}.tv-root{position:absolute;top:24px;left:0;right:0;margin:0 auto;height:min(calc(100vh - 48px),calc((100vw - 24px) * 16 / 9))!important;width:min(calc((100vh - 48px) * 9 / 16),calc(100vw - 24px))!important;overflow:hidden;border-radius:16px;display:block}.tv-body{position:absolute;inset:0;margin:0}'
     + 'slot[name=video]{position:absolute;inset:0;display:block}'
+    // (17 Dec, owner: "the shorts player is fullscreen") the screen's own sheet makes the stage `position:fixed`, which is the whole window once this box
+    // has no transform (16 Dec), and the video sits in the stage: here the stage is the Short's box; the comments sheet stays fixed beside it
+    + '.tv-root .tv-stage{position:absolute!important;inset:0!important}'
     + '.tv-back{all:unset;position:fixed;top:16px;left:16px;z-index:5;cursor:pointer;padding:9px 16px;border-radius:999px;background:rgba(255,255,255,.12);color:#fff;font:15px system-ui,sans-serif}',
 };
 
