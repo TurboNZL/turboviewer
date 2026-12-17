@@ -23,7 +23,7 @@ import { QUALITY_NAMES, nextQuality, nextRate, clock } from '../core/watch.ts';
 import { cardPath, type FeedCard } from '../core/feed.ts';
 import { safePicture } from '../core/comments.ts';
 import { humanDate } from '../core/dates.ts';
-import { deskSide, deskSideLeft, DESK_GAP } from '../core/watch-layout.ts';
+import { deskSide, deskSideLeft, deskPlayer, DESK_GAP } from '../core/watch-layout.ts';
 
 const svg = (d: string, s = 24) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const I = {
@@ -84,7 +84,8 @@ function render(): void {
   if (scrubbing && Date.now() - scrubAt > 4000) scrubbing = false;
   if (!scrubbing) drawPos(st.d && !st.live ? st.t / st.d : 0);
   if (isDesk()) { // (round 23, owner) on a computer the controls show whenever the mouse is over the video, paused or playing, and a click never changes that
-    const h = !hovering && !st.paused && !scrubbing && mode !== 'mini'; if (h !== hidden) setHidden(h); return;
+    // (17 Dec, owner) and they fade out after a moment with no mouse movement, full screen or not; moving the mouse brings them back
+    const h = !st.paused && !scrubbing && mode !== 'mini' && !ui.byId('qmenu') && (!hovering || Date.now() > hideAt); if (h !== hidden) setHidden(h); return;
   }
   if (!st.paused && !hidden && Date.now() > hideAt && !scrubbing) setHidden(true);
   if (st.paused) hideAt = Date.now() + 3200;
@@ -93,6 +94,7 @@ function setMode(m: 'full' | 'mini' | 'fs'): void {
   const changed = m !== mode || !modeSet; modeSet = true; // the app sends the mode with every state update: only a real change may show the controls again (they never hid while playing)
   mode = m; stage.classList.toggle('tw-mini-mode', m === 'mini'); stage.classList.toggle('tw-fs-mode', m === 'fs'); $('full').innerHTML = svg(m === 'fs' ? I.unfull : I.full); ui.root.classList.toggle('tw-mini-doc', m === 'mini'); $('mini').hidden = m !== 'mini'; ctl.hidden = m === 'mini';
   if (m !== 'mini' && changed) wake();
+  if (changed && isDesk()) place();
   placeMiniButtons();
 }
 const w = window as unknown as { __tvWatchLoading?: (id: string) => void; __tvWatchState?: (j: string) => void; __tvWatchMode?: (m: string) => void; __tvTheme?: () => void };
@@ -128,7 +130,12 @@ w.__tvWatchLoading = (id) => startLoading(id);
 function place(top?: number, h?: number, left?: number, wd?: number): void {
   const desk = isDesk(); // on a computer the page's own player is wherever YouTube put it: this page's column follows that box
   // (16 Dec) until the page says where the player is, a computer uses the box desktop-own.ts gave YouTube's player (it used to fill the width from the top, taller than the window)
-  if (desk && (top === undefined || !wd)) {
+  // (17 Dec, owner: the video ran past the left edge of Up next, in full screen and out of it) on a computer the box is worked out here from the
+  // window, the same numbers desktop-own.ts gives YouTube's hidden player, instead of trusting the size YouTube's own layout reports; full screen is the whole window
+  if (desk && mode !== 'mini') {
+    if (mode === 'fs') { top = 0; left = 0; wd = innerWidth; h = innerHeight; }
+    else { const b = deskPlayer(innerWidth, innerHeight); top = b.t; left = b.l; wd = b.w; h = b.h; }
+  } else if (desk && (top === undefined || !wd)) {
     const r = document.documentElement.style, n = (k: string) => parseFloat(r.getPropertyValue(k)) || 0;
     if (n('--tvp-w') > 100) { top = n('--tvp-t'); h = n('--tvp-h'); left = n('--tvp-l'); wd = n('--tvp-w'); }
   }
@@ -179,6 +186,9 @@ vid.addEventListener('pointerup', (e) => {
 vid.addEventListener('pointercancel', () => { down = null; });
 vid.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') { hovering = true; render(); } });
 vid.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') { hovering = false; render(); } });
+vid.addEventListener('pointermove', (e) => { if (e.pointerType !== 'mouse' || !isDesk()) return; hovering = true; if (hidden || hideAt - Date.now() < 2400) { wake(); render(); } });
+// the state only arrives when something changes: a timer makes sure the controls fade even when it does not
+setInterval(() => { if (isDesk() && !hidden && !st.paused && Date.now() > hideAt) render(); }, 500);
 
 // ---- buttons ----
 const press = (id: string, f: () => void) => $(id).addEventListener('click', () => { wake(); f(); });
@@ -379,6 +389,7 @@ function layoutWide(): void {
   else { const sc = $('scroll'); if (head) sc.appendChild(head); sc.appendChild(rel); $('sheet').appendChild(list); shownFor = ''; }
 }
 addEventListener('resize', layoutWide);
+addEventListener('resize', () => { if (isDesk()) place(); });
 layoutWide();
 // (16 Dec, owner) in the wide layout the page scrolls past the video: the video follows our column's scroll, and the wheel over the video scrolls the column
 {
