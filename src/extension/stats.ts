@@ -787,9 +787,10 @@ function drawHome(view: HTMLElement): void {
   $('feedShortsTitle').hidden = !l.shorts.length;
   $('feedShortsWrap').hidden = !l.shorts.length;
   syncShortsArrows();
-  $('feedMoreRow').hidden = !f.more;
+  const canMore = f.more || upNextLeft(); // (17 Dec, owner: Home never loaded more while a video played) the Up next list counts as more too
+  $('feedMoreRow').hidden = !canMore;
   const more = document.getElementById('feedMore') as HTMLButtonElement | null;
-  if (more && f.more && more.dataset.busy !== String(f.cards.length)) { more.textContent = 'Load more'; more.disabled = false; }
+  if (more && canMore && more.dataset.busy !== String(f.cards.length)) { more.textContent = 'Load more'; more.disabled = false; }
   // more suggestions load by themselves as the end of the list comes near (the button stays as a fallback)
   if (more && feedObserver) { feedObserver.disconnect(); feedObserver.observe(more); }
 }
@@ -839,13 +840,18 @@ function cleanCards(list: unknown): FeedCard[] | null {
 }
 /** (16 Dec, owner) While a video plays (the corner player, or a video under Home in the app), Home's next cards are the video's Up next list, so scrolling
  *  keeps going without reloading YouTube's Home under the video. Adds up to 12 cards not shown yet; false when there are none (then the usual load more runs). */
+function upNextFresh(): FeedCard[] {
+  if (!state.feed) return [];
+  if (framed && !location.pathname.startsWith('/watch')) return []; // on youtube.com a video is playing only while the address is still the video's
+  const up = cleanCards((window as unknown as { __tvUpNext?: () => unknown }).__tvUpNext?.() ?? []);
+  if (!up?.length) return [];
+  const have = new Set(state.feed.cards.map((c) => c.id));
+  return up.filter((c) => !have.has(c.id) && c.kind !== 'playlist');
+}
+const upNextLeft = (): boolean => upNextFresh().length > 0;
 function upNextMore(): boolean {
   if (!state.feed) return false;
-  if (framed && !location.pathname.startsWith('/watch')) return false; // on youtube.com a video is playing only while the address is still the video's
-  const up = cleanCards((window as unknown as { __tvUpNext?: () => unknown }).__tvUpNext?.() ?? []);
-  if (!up?.length) return false;
-  const have = new Set(state.feed.cards.map((c) => c.id));
-  const add = up.filter((c) => !have.has(c.id) && c.kind !== 'playlist').slice(0, 12);
+  const add = upNextFresh().slice(0, 12);
   if (!add.length) return false;
   state.feed = { ...state.feed, cards: [...state.feed.cards, ...add.map((c) => ({ ...c, from: 'upnext' }))], more: true };
   dbg('home', 'upnext +' + add.length);
@@ -872,12 +878,19 @@ type PermApi = { contains: (p: { origins: string[] }) => Promise<boolean>; reque
 const perms = (): PermApi | undefined => { const g = globalThis as unknown as { browser?: { permissions?: PermApi }; chrome?: { permissions?: PermApi } }; return (g.browser ?? g.chrome)?.permissions; };
 let feedFetching: Promise<void> | null = null;
 /** Inside youtube.com (round 22): the suggestions of the signed-in YouTube page under this one, handed over by host.ts. '' = none seen yet. */
-let homeAnswer: ((j: string) => void) | null = null;
-function homeFromPage(j: string): boolean {
+let homeAnswer: ((j: string) => void) | null = null, homeMoreAt = 0;
+function homeFromPage(j: string, asked = false): boolean {
   try {
     const o = JSON.parse(j) as { cards?: FeedCard[]; more?: boolean };
-    const cards = cleanCards(o.cards);
+    let cards = cleanCards(o.cards);
     if (!cards?.length) return false;
+    // (17 Dec, owner: closing the corner player refreshed Home) YouTube's page moving to its Home sends a fresh list by itself: a list already on screen
+    // stays, and only a Load more we asked for adds to it (the new cards go at the end, nothing on screen is replaced)
+    if (state.feed?.cards.length && !asked) {
+      if (Date.now() - homeMoreAt > 15_000) return false;
+      const have = new Set(state.feed.cards.map((c) => c.id));
+      cards = [...state.feed.cards, ...cards.filter((c) => !have.has(c.id))];
+    }
     const grew = !!state.feed && cards.length > state.feed.cards.length;
     state.feed = { cards, more: !!o.more, at: Date.now() }; state.feedState = '';
     if (state.tab === 'home') render();
@@ -889,13 +902,13 @@ function askPageHome(): Promise<boolean> {
   if (!framed) return Promise.resolve(false);
   return new Promise((done) => {
     const t = setTimeout(() => { homeAnswer = null; done(false); }, 2500);
-    homeAnswer = (j) => { clearTimeout(t); homeAnswer = null; done(!!j && homeFromPage(j)); };
+    homeAnswer = (j) => { clearTimeout(t); homeAnswer = null; done(!!j && homeFromPage(j, true)); };
     toHost({ tvHomeAsk: 1 });
   });
 }
 async function fetchHomeExt(): Promise<void> {
   if (feedFetching) return feedFetching;
-  if (state.feed && Date.now() - state.feed.at < 10 * 60_000) return; // a list from the last ten minutes stays (switching screens must not reload it)
+  if (state.feed?.cards.length) return; // (17 Dec, owner) a list on screen stays until Home is pressed again on Home (switching screens or closing the corner player must not reload it)
   feedFetching = (async () => {
     if (await askPageHome()) return; // youtube.com's own page under ours had them: no second request
     const p = perms();
@@ -1899,7 +1912,7 @@ function wire(): void {
     if ((e.target as HTMLElement).closest('#shortsStop')) { shortsFix.stop = true; return; }
     if ((e.target as HTMLElement).closest('#feedRetry')) { state.feed = null; void fetchHomeExt(); return; }
     const fb = (e.target as HTMLElement).closest<HTMLElement>('#feedMore,#feedReload');
-    if (fb) { if (fb.id === 'feedMore') { const b = fb as HTMLButtonElement; b.textContent = 'Loading…'; b.disabled = true; b.dataset.busy = String(state.feed?.cards.length ?? 0); setTimeout(() => { if (b.disabled) { b.textContent = 'Nothing new yet. Try again'; b.disabled = false; } }, 8000); /* (16 Dec) it used to go back to "Load more" silently, which looked broken */ if (upNextMore()) { b.textContent = 'Load more'; b.disabled = false; } else if (framed) toHost({ tvHomeMore: 1 }); else appNative()?.feedMore?.(); } else { state.feed = null; render(); appNative()?.feedReload?.(); } return; }
+    if (fb) { if (fb.id === 'feedMore') { const b = fb as HTMLButtonElement; b.textContent = 'Loading…'; b.disabled = true; b.dataset.busy = String(state.feed?.cards.length ?? 0); setTimeout(() => { if (b.disabled) { b.textContent = 'Nothing new yet. Try again'; b.disabled = false; } }, 8000); /* (16 Dec) it used to go back to "Load more" silently, which looked broken */ if (upNextMore()) { b.textContent = 'Load more'; b.disabled = false; } else if (framed) { homeMoreAt = Date.now(); toHost({ tvHomeMore: 1 }); } else appNative()?.feedMore?.(); } else { state.feed = null; render(); appNative()?.feedReload?.(); } return; }
     const t = (e.target as HTMLElement).closest<HTMLElement>('#syncFind,#qrShow,#qrStop,#pairAccept,#pairDecline,#askYes,#askNo,#twChatGo,#twChatStop,[data-phone],[data-peer-sync],[data-peer-forget],#safetyRestore,#syncServe,#syncStop,#syncNow,#updCheck,#updNow,#updCopy,#updRetry,#updApk,#updPick,#updInstall,[data-tab],[data-go],[data-kind],[data-by],[data-metric],[data-del],[data-imp-hide],[data-imp-del],[data-acctdel],#lk-reset-cap,#acctAdd,#more,#export,#exportEnc,#wipe,#clear');
     // <body data-tab=…> (set for the CSS) matched [data-tab], so a click on anything unhandled switched to the current tab, scrolled to the top and moved focus (owner: "clicking anything snaps me to the top")
     if (!t || t === document.body || t === document.documentElement) return;
