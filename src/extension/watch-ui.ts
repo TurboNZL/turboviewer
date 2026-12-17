@@ -122,10 +122,10 @@ function placeMiniButtons(): void {
 let loadingFor = '', loadTimer = 0;
 function endLoading(): void { loadingFor = ''; stage.classList.remove('tw-loading'); clearTimeout(loadTimer); }
 function startLoading(id: string): void {
-  loadingFor = id || 'x'; stage.classList.add('tw-loading'); clearTimeout(loadTimer); loadTimer = window.setTimeout(endLoading, 9000);
+  loadingFor = id || 'x'; infoJson = ''; /* the same details sent again must draw again */ stage.classList.add('tw-loading'); clearTimeout(loadTimer); loadTimer = window.setTimeout(endLoading, 9000);
   info = { id: '', title: '', channel: '', channelId: '', avatar: '', views: '', likes: '', date: '', desc: '', liked: false, disliked: false, canLike: false }; renderInfo(); $("scroll").scrollTop = 0;
 }
-w.__tvWatchLoading = (id) => startLoading(id);
+w.__tvWatchLoading = (id) => { if (id && id === info.id && info.title) return; startLoading(id); }; // (17 Dec, owner) opening the video already on screen kept a blank title: nothing new comes for it
 /** The video region sits exactly where YouTube's page has the video (its position and height in CSS px; the strip under the top bar), our page below it. */
 function place(top?: number, h?: number, left?: number, wd?: number): void {
   const desk = isDesk(); // on a computer the page's own player is wherever YouTube put it: this page's column follows that box
@@ -255,7 +255,7 @@ function renderInfo(): void {
   setText('title', info.title);
   setText('meta', [info.views ? String(compact(info.views)).replace(/\s*views?$/i, '') + ' views' : '', dateText(info.date)].filter(Boolean).join(' · '));
   setText('channelName', info.channel);
-  const img = $<HTMLImageElement>('avatar'), pic = flags.pics ? safePicture(info.avatar) : '';
+  const img = $<HTMLImageElement>('avatar'), pic = flags.pics ? safePicture(info.avatar || ((window as unknown as { __tvAvatarFor?: (c: string) => string }).__tvAvatarFor?.(info.channelId) ?? '')) : '';
   if (pic && img.getAttribute('src') !== pic) img.src = pic;
   img.hidden = !pic; $('channel').hidden = !info.channel;
   const b = (a: string) => acts.querySelector<HTMLButtonElement>(`[data-act="${a}"]`)!;
@@ -457,4 +457,14 @@ if (isDesk()) {
   b.append(logo, name);
   b.addEventListener('click', () => cmd({ a: 'home' }));
   top.appendChild(b);
+  // (17 Dec, owner) the search field up here too: the video goes to the corner player and the results show on TurboViewer's page
+  const f = document.createElement('form'); f.className = 'tw-search'; f.setAttribute('role', 'search');
+  const inp = document.createElement('input'); inp.type = 'search'; inp.name = 'q'; inp.autocomplete = 'off'; inp.placeholder = 'Search YouTube'; inp.setAttribute('aria-label', 'Search YouTube');
+  f.appendChild(inp); top.appendChild(f);
+  inp.addEventListener('keydown', (e) => e.stopPropagation()); // typing must not reach the player's keys
+  f.addEventListener('submit', (e) => {
+    e.preventDefault(); const q = inp.value.trim().slice(0, 200); if (!q) return;
+    const go = (window as unknown as { __tvSearch?: (q: string) => void }).__tvSearch; if (!go) return;
+    inp.blur(); inp.value = ''; cmd({ a: 'mini' }); setTimeout(() => go(q), 350);
+  });
 }

@@ -78,7 +78,7 @@ function lookNow(): Record<string, string> {
     colours: pick('theme', 'data-theme'),
     ...(saved.glass ? { glass: String(saved.glass) } : {}),
     'window size': `${innerWidth}x${innerHeight}`,
-    app: downloadsAllowed() ? 'android' : 'extension',
+    app: inApp() ? 'android' : 'extension', // (17 Dec) the helper's downloads made a computer say android
     ...extra,
   };
 }

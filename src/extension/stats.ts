@@ -494,7 +494,7 @@ function youView(now: number): string {
   const tc = state.thumbs ? thumbCache() : {};
   const pic = (w: Watch) => state.thumbs && w.videoId && thumbUrl(w.videoId) ? `<img class="thumb" data-rthumb="${esc(w.videoId)}" loading="lazy" referrerpolicy="no-referrer" src="${esc(tc[w.videoId] || thumbUrl(w.videoId))}" alt="">` : face(w);
   if (state.thumbs) setTimeout(() => void fillRecentThumbs(recent.map((w) => w.videoId).filter((id) => id && thumbUrl(id))), 300);
-  const rows = recent.map((w) => `<li class="row">${pic(w)}<div class="grow"><div class="t">${isTwitchId(w.videoId) ? `<a href="${esc(watchUrl(w))}" target="_blank" rel="noreferrer noopener">` : `<a href="#" data-yt="${esc(`/${w.kind === 'short' ? 'shorts/' : 'watch?v='}${w.videoId}`)}">`}${esc(w.title)}</a></div><div class="s">${esc(w.channel)} · ${humanDateTime(w.ts)}</div></div><div class="num">${formatDuration(w.ms)}</div></li>`).join('');
+  const rows = recent.map((w) => `<li class="row">${pic(w)}<div class="grow"><div class="t">${isTwitchId(w.videoId) ? `<a href="${esc(watchUrl(w))}" target="_blank" rel="noreferrer noopener">` : `<a href="#" data-yt="${esc(`/${w.kind === 'short' ? 'shorts/' : 'watch?v='}${w.videoId}`)}">`}${esc(w.title)}</a></div><div class="s">${w.channelId && /^UC[\w-]{20,24}$/.test(w.channelId) ? `<a href="#" data-yt="/channel/${esc(w.channelId)}">${esc(w.channel)}</a>` : esc(w.channel)} · ${humanDateTime(w.ts)}</div></div><div class="num">${formatDuration(w.ms)}</div></li>`).join('');
   return `${searchBar()}<h2>You</h2><div class="you-grid">${links}</div>${notesCard()}
   <h2>Today</h2><div class="card"><p><b>${today.length}</b> watches${ms ? ` · <b>${formatDuration(ms)}</b> measured` : ''}</p></div>
   <h2>Watched recently</h2>${rows ? `<div class="card"><ul class="list">${rows}</ul></div>` : '<p class="muted">Videos you watch in this app appear here, and tapping one opens it again.</p>'}${accountCard()}`;
@@ -2127,6 +2127,14 @@ function wire(): void {
     toHost({ tvKey: 'i' });
   });
   // the app has a new or longer feed list for our Home
+  (window as unknown as { __tvSearch?: (q: string) => void }).__tvSearch = (q) => { if (!openSearch(q)) openYoutube(`/results?search_query=${encodeURIComponent(q)}`); };
+  // (17 Dec, owner: the channel picture on the watch screen sometimes missing) a picture we already have for that channel, from Home or the history
+  (window as unknown as { __tvAvatarFor?: (cid: string) => string }).__tvAvatarFor = (cid) => {
+    if (!cid) return '';
+    const c = state.feed?.cards.find((x) => x.channelId === cid && x.avatar); if (c) return c.avatar;
+    for (let i = state.all.length - 1; i >= 0; i--) { const w = state.all[i]; if (w.channelId === cid && w.avatar) return w.avatar; }
+    return '';
+  };
   (window as unknown as { __tvFeedReload?: () => void }).__tvFeedReload = () => { if (state.tab !== 'home') return; state.feed = null; render(); jumpTop(true); appNative()?.feedReload?.(); };
   (window as unknown as { __tvFeed?: () => void }).__tvFeed = () => { void loadFeed().then(() => { if (state.tab === 'home') render(); }); };
   (window as unknown as { __tvPair?: (h: string, p: number, c: string) => void }).__tvPair = (h, p, c) => { void pairFromQr(h, p, c); };
