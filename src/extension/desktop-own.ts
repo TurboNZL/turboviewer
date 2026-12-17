@@ -290,7 +290,7 @@ function videoChanged(): void {
 }
 
 /** Called with every look the page gets (and when the address changes): turns the desktop screens on or off. */
-const tvOff = typeof location !== 'undefined' && new URLSearchParams(location.search).get('tv') === 'off';
+const tvOff = typeof location !== 'undefined' && (() => { try { const q = new URLSearchParams(location.search).get('tv'); if (q === 'off') sessionStorage.setItem('tv-off', '1'); else if (q === 'on') sessionStorage.removeItem('tv-off'); return q === 'off' || sessionStorage.getItem('tv-off') === '1'; } catch { return new URLSearchParams(location.search).get('tv') === 'off'; } })(); // ?tv=off holds for the tab (see host.ts)
 export function desktopOwn(look: Look): void {
   // (17 Dec) ?tv=off keeps YouTube's own pages in this tab until it reloads, its video page included (host.ts stays out too)
   const want = !!look.ownPlayer && location.hostname === 'www.youtube.com' && !tvOff;

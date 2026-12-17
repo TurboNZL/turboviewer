@@ -301,5 +301,6 @@ function start(): void {
   window.addEventListener('popstate', () => setTimeout(apply, 0));
 }
 
-const off = new URLSearchParams(location.search).get('tv') === 'off';
+// (17 Dec) ?tv=off holds for this tab: YouTube's in-page moves drop it from the address, and a reload keeps it too (sessionStorage; ?tv=on ends it)
+const off = (() => { try { const q = new URLSearchParams(location.search).get('tv'); if (q === 'off') sessionStorage.setItem('tv-off', '1'); else if (q === 'on') sessionStorage.removeItem('tv-off'); return q === 'off' || sessionStorage.getItem('tv-off') === '1'; } catch { return new URLSearchParams(location.search).get('tv') === 'off'; } })();
 if (!off && window.top === window && location.hostname === 'www.youtube.com') start();
