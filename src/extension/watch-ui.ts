@@ -73,7 +73,7 @@ function dateText(s: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s.trim());
   return m ? humanDate(new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime()) : s;
 }
-const wake = () => { setHidden(false); hideAt = Date.now() + 3200; };
+const wake = () => { setHidden(false); hideAt = Date.now() + (isDesk() ? 1800 : 3200); }; // (17 Dec, owner: the mouse stayed too long) shorter on a computer
 function render(): void {
   $('pp').innerHTML = svg(st.paused ? I.play : I.pause); $('mpp').innerHTML = svg(st.paused ? I.play : I.pause);
   $('mute').innerHTML = svg(st.muted ? I.mute : I.vol);
@@ -186,9 +186,9 @@ vid.addEventListener('pointerup', (e) => {
 vid.addEventListener('pointercancel', () => { down = null; });
 vid.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') { hovering = true; render(); } });
 vid.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') { hovering = false; render(); } });
-vid.addEventListener('pointermove', (e) => { if (e.pointerType !== 'mouse' || !isDesk()) return; hovering = true; if (hidden || hideAt - Date.now() < 2400) { wake(); render(); } });
+vid.addEventListener('pointermove', (e) => { if (e.pointerType !== 'mouse' || !isDesk()) return; hovering = true; if (hidden || hideAt - Date.now() < 1500) { wake(); render(); } });
 // the state only arrives when something changes: a timer makes sure the controls fade even when it does not
-setInterval(() => { if (isDesk() && !hidden && !st.paused && Date.now() > hideAt) render(); }, 500);
+setInterval(() => { if (isDesk() && !hidden && !st.paused && Date.now() > hideAt) render(); }, 250);
 
 // ---- buttons ----
 const press = (id: string, f: () => void) => $(id).addEventListener('click', () => { wake(); f(); });
