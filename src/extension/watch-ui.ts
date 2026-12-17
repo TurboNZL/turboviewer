@@ -152,8 +152,8 @@ function place(top?: number, h?: number, left?: number, wd?: number): void {
   if (root.getPropertyValue('--vt') !== t + 'px') root.setProperty('--vt', t + 'px');
   if (root.getPropertyValue('--vh') !== hh + 'px') root.setProperty('--vh', hh + 'px');
   // the description and comments sheets start where the video ends (owner: they did not line up with the bottom of the player); they sit outside the stage
-  const doc = ui.root.style, bot = t + hh + 'px';
-  if (doc.getPropertyValue('--vbot') !== bot) doc.setProperty('--vbot', bot);
+  const bot = t + hh + 'px';
+  for (const el of [ui.root, dsheet, sheet]) if (el.style.getPropertyValue('--vbot') !== bot) el.style.setProperty('--vbot', bot);
 }
 w.__tvWatchMode = (m) => setMode(m === 'mini' ? 'mini' : m === 'fs' ? 'fs' : 'full');
 
@@ -382,7 +382,9 @@ let wide = false;
 function layoutWide(): void {
   const on = isDesk() && deskSide(innerWidth) > 0;
   const side = $('side'), cw = $('cwrap'), head = ui.root.querySelector<HTMLElement>('#scroll > .tw-h, #side > .tw-h');
-  const r = ui.root.style; r.setProperty('--tvsl', deskSideLeft(innerWidth) + 'px'); r.setProperty('--tvsw', deskSide(innerWidth) + 'px'); r.setProperty('--tvgap', DESK_GAP + 'px');
+  // (17 Dec, owner screenshot on .110: Up next sat at the 70vw/30vw fallback, under the video) set on the elements that use them, not only on the
+  // root: something rewrites the root's inline style (place() found the same for --vt/--vh)
+  for (const el of [ui.root, stage, dsheet]) { const r = el.style; r.setProperty('--tvsl', deskSideLeft(innerWidth) + 'px'); r.setProperty('--tvsw', deskSide(innerWidth) + 'px'); r.setProperty('--tvgap', DESK_GAP + 'px'); }
   if (on === wide) return;
   wide = on; stage.classList.toggle('tw-wide', on); dsheet.classList.toggle('tw-wide', on); side.hidden = !on; cw.hidden = !on;
   if (on) { if (head) side.appendChild(head); side.appendChild(rel); cw.appendChild(list); if (!sheet.hidden) { sheet.hidden = true; sheetScrim.hidden = true; } shownFor = ''; loadInline(); }
