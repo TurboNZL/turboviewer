@@ -16,9 +16,9 @@ html.tw-mini-doc, html.tw-mini-doc body { background: transparent !important; }
 .tw-row { display: flex; align-items: center; gap: 2px; }
 .tw-grow { flex: 1; }
 .tw-time { font-variant-numeric: tabular-nums; font-weight: 600; text-shadow: 0 1px 3px rgba(0,0,0,.7); padding: 0 6px; min-width: 42px; text-align: center; }
-.tw-seek { flex: 1; min-width: 0; width: auto; margin: 0 4px; }
+.tw-seek { flex: 1; min-width: 0; width: auto; margin: 0 4px; --seek-scale: 1.5; } /* the engine's seek bar drawn 1.5x: it looked small */
 /* (17 Dec, owner: no visible thumb on Expressive) the input is as tall as the look's thumb (Expressive's is a 2.2rem bar), so it is not cut off */
-.tw-seek.bt-hit { height: max(1.5rem, calc(var(--rng-th, 1rem) + 4px)); overflow: visible; }
+.tw-seek.bt-hit { height: max(2.4rem, calc(var(--rng-th, 1rem) + 4px)); overflow: visible; }
 .tw-mini .tw-b, .tw-ctl .tw-b, .tw-b { cursor: pointer; }
 .tw-b { appearance: none; border: 0; background: none; min-width: 42px; height: 42px; padding: 0 6px; border-radius: var(--radius, 999px); display: grid; place-items: center; font-weight: 700; text-shadow: 0 1px 3px rgba(0,0,0,.7); }
 .tw-b:active { background: rgba(255,255,255,.2); }
