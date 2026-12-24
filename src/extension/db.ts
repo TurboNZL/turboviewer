@@ -1,4 +1,5 @@
 import type { Watch } from '../core/model.ts';
+import { embed } from './embed.ts';
 
 /**
  * In the Android app the stats page runs in a WebView and the app keeps the history in its own SQLite database, because the watches
@@ -65,7 +66,7 @@ function remote(): (<T>(op: Op, args: unknown[]) => Promise<T>) | null {
 const done = (t: IDBTransaction) => new Promise<void>((res, rej) => { t.oncomplete = () => res(); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error); });
 const req = <T>(r: IDBRequest<T>) => new Promise<T>((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
 
-export async function putWatches(ws: Watch[]): Promise<void> {
+export async function putWatches(ws: Watch[]): Promise<void> { if (embed) return;
   const r = remote(); if (r) return r('putWatches', [ws]);
   if (!ws.length) return;
   const n = native(); if (n) { n.putWatches(JSON.stringify(ws)); return; }
@@ -95,7 +96,7 @@ export async function allWatches(): Promise<Watch[]> {
   return tw.length ? [...yt, ...tw].sort((a, b) => a.ts - b.ts) : yt;
 }
 
-export async function removeWatches(ids: string[]): Promise<void> {
+export async function removeWatches(ids: string[]): Promise<void> { if (embed) return;
   const r = remote(); if (r) return r('removeWatches', [ids]);
   const n = native(); if (n) { n.removeWatches(JSON.stringify(ids)); return; }
   const db = await open(), t = db.transaction(['watches', TW], 'readwrite');
@@ -103,7 +104,7 @@ export async function removeWatches(ids: string[]): Promise<void> {
   await done(t); db.close();
 }
 
-export async function clearWatches(): Promise<void> {
+export async function clearWatches(): Promise<void> { if (embed) return;
   const r = remote(); if (r) return r('clearWatches', []);
   const n = native(); if (n) { n.clearWatches(); return; }
   const db = await open(), t = db.transaction(['watches', TW], 'readwrite');
@@ -120,7 +121,7 @@ export async function getMeta<T>(key: string, fallback: T): Promise<T> {
   return (v === undefined ? fallback : v) as T;
 }
 
-export async function setMeta(key: string, value: unknown): Promise<void> {
+export async function setMeta(key: string, value: unknown): Promise<void> { if (embed) return;
   const r = remote(); if (r) return r('setMeta', [key, value]);
   const n = native(); if (n) { n.setMeta(key, JSON.stringify(value) ?? 'null'); return; }
   const db = await open(), t = db.transaction('meta', 'readwrite');

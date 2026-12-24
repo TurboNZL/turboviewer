@@ -2015,6 +2015,30 @@ public class MainActivity extends Activity {
             new Thread(() -> lanDone(n, LanClient.find()), "TurboViewer LAN search").start();
         }
 
+        /** The window as the person sees it, video included, for the feedback toolbar (PixelCopy: a WebView draws no video into a picture). At CSS size. */
+        @JavascriptInterface
+        public void screenshot(int n) {
+            if (Build.VERSION.SDK_INT < 26) { lanDone(n, null); return; }
+            ui.post(() -> {
+                int w = stats.getWidth(), h = stats.getHeight();
+                if (w <= 0 || h <= 0) { lanDone(n, null); return; }
+                int[] at = new int[2];
+                stats.getLocationInWindow(at);
+                float d = getResources().getDisplayMetrics().density;
+                Bitmap b = Bitmap.createBitmap(Math.max(1, Math.round(w / d)), Math.max(1, Math.round(h / d)), Bitmap.Config.ARGB_8888);
+                try {
+                    android.view.PixelCopy.request(getWindow(), new android.graphics.Rect(at[0], at[1], at[0] + w, at[1] + h), b, res -> new Thread(() -> {
+                        if (res != android.view.PixelCopy.SUCCESS) { lanDone(n, null); return; }
+                        java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
+                        b.compress(Bitmap.CompressFormat.PNG, 100, o);
+                        lanDone(n, "data:image/png;base64," + android.util.Base64.encodeToString(o.toByteArray(), android.util.Base64.NO_WRAP));
+                    }).start(), ui);
+                } catch (IllegalArgumentException e) {
+                    lanDone(n, null); // the window is not drawn
+                }
+            });
+        }
+
         @JavascriptInterface
         public String lanTake(int n) { return lanAnswers.remove(n); }
 

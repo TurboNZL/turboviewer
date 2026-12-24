@@ -77,6 +77,9 @@ export interface HostApp {
    * changing this device's saved settings. `notes` say what could not be matched (a look or colour that no longer exists).
    */
   preview(path: string, look: Record<string, string>): { url: string; notes: string[] };
+  /** A picture of the window as a data address, when the app can take one better than the page can (else null). Optional; TurboViewer, 24 Dec. */
+  capture?(): Promise<string | null>;
+  version?: string;
   /** True when this page is itself such an embedded preview. */
   embedded: boolean;
 }

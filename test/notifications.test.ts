@@ -24,5 +24,11 @@ describe('notifications', () => {
       contextualMenu: { menuRenderer: { items: [{ menuServiceItemRenderer: { serviceEndpoint: { feedbackEndpoint: { feedbackToken: hide } } } }, { menuServiceItemRenderer: { serviceEndpoint: { feedbackEndpoint: { feedbackToken: 'bad token!' } } } }] } } } });
     expect(n[0]).toMatchObject({ hide, rd });
   });
+  it('never takes the menu’s hide request for the one that marks as read, whichever comes first', () => {
+    const rec = (t: string) => ({ recordNotificationInteractionsEndpoint: { serializedInteractionsRequest: t } }), h = 'H'.repeat(30), r = 'R'.repeat(30);
+    const n = parseNotifications({ notificationRenderer: { shortMessage: { simpleText: 'x' }, contextualMenu: { menuRenderer: { items: [{ menuServiceItemRenderer: { serviceEndpoint: rec(h) } }] } }, recordClickEndpoint: rec(r) } });
+    expect([n[0]!.rd, n[0]!.hideRec, n[0]!.hide]).toEqual([r, h, undefined]);
+    expect(parseNotifications({ notificationRenderer: { shortMessage: { simpleText: 'x' }, contextualMenu: rec(h) } })[0]!.rd).toBeUndefined();
+  });
   it('copes with nothing', () => { expect(parseNotifications(null)).toEqual([]); expect(parseNotifications({})).toEqual([]); });
 });

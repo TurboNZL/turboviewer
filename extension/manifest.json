@@ -86,6 +86,60 @@
         "twitch-content.js"
       ],
       "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://www.youtube.com/*"
+      ],
+      "include_globs": [
+        "*tvembed=*"
+      ],
+      "js": [
+        "host.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true
+    },
+    {
+      "matches": [
+        "https://www.youtube.com/*"
+      ],
+      "include_globs": [
+        "*tvembed=*"
+      ],
+      "js": [
+        "meta.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true,
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://www.youtube.com/*"
+      ],
+      "include_globs": [
+        "*tvembed=*"
+      ],
+      "js": [
+        "main-desk.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true,
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://www.youtube.com/*"
+      ],
+      "include_globs": [
+        "*tvembed=*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_end",
+      "all_frames": true
     }
   ],
   "content_security_policy": {

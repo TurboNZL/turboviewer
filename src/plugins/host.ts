@@ -22,6 +22,7 @@ import { PLUGIN_API, type HostApp, type PluginHost, type PluginManifest, type Tu
 import { listenDebug } from './debug.ts';
 import { manifestProblems } from './pluginsPure.ts';
 import type { PluginCodeStore } from './registry.ts';
+import { embed, previewPage } from '../extension/embed.ts';
 import { helperInfo, helperPluginDrop, helperPluginPut } from '../extension/updater.ts';
 
 /** Plugins shipped inside the app. Filled by `loadPackaged()` before `startPlugins()`. */
@@ -87,11 +88,14 @@ export const APP: HostApp = {
   name: 'TurboViewer',
   slug: 'turboviewer',
   appearance: lookNow,
-  // TurboViewer has no embed mode yet: the page opens with the look in use now, and the note says so
-  preview(path) {
-    return { url: new URL(path, extBase()).toString(), notes: ['TurboViewer cannot show a page with another look yet, so it is shown with the look you use now.'] };
+  /** The page in a small frame, in the look the note was made with (extension/embed.ts). */
+  preview(path, look) {
+    const l = { ...(look.look ? { ui: look.look } : {}), ...(look.colours ? { theme: look.colours } : {}), ...(look.glass ? { glass: look.glass } : {}) };
+    return previewPage(path, l, inApp(), location.href);
   },
-  embedded: false,
+  embedded: !!embed,
+  version: (globalThis as unknown as { chrome?: { runtime?: { getManifest?: () => { version: string } } } }).chrome?.runtime?.getManifest?.().version ?? (globalThis as unknown as { TVNative?: { version?: () => string } }).TVNative?.version?.(),
+  capture: () => (globalThis as unknown as { __tvShot?: () => Promise<string | null> }).__tvShot?.() ?? Promise.resolve(null),
 };
 
 const h = React.createElement;

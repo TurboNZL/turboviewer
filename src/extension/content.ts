@@ -2,6 +2,7 @@ import { safeAvatar } from '../core/model.ts';
 import { activeVideo } from './active-video.ts';
 import { applyLook } from './page-look.ts';
 import { tvOff } from './tv-off.ts';
+import { embed } from './embed.ts';
 import { desktopOwn, watchDesktopOwn } from './desktop-own.ts';
 import { normalizeLook, type Look } from '../core/look.ts';
 import { PlayTracker, type VideoInfo } from '../core/tracker.ts';
@@ -131,10 +132,11 @@ if (typeof document !== 'undefined' && (globalThis as unknown as { __TV_TEST__?:
   };
   let account = '';
   const send = (w: Watch) => { pending.push(account ? { ...w, account } : w); void flush(); };
-  if (tvOff) void Promise.resolve(api.runtime.sendMessage({ type: 'cover', on: false })).catch(() => undefined); // this tab may have shown TurboViewer before: its network rules go
+  if (embed) { const hush = () => { for (const v of document.querySelectorAll('video')) if (!v.muted) v.muted = true; }; document.addEventListener('play', hush, true); document.addEventListener('volumechange', hush, true); hush(); wearLook(); } // the player screen turns the sound on when a video starts silent: a preview stays quiet
+  else if (tvOff) void Promise.resolve(api.runtime.sendMessage({ type: 'cover', on: false })).catch(() => undefined); // this tab may have shown TurboViewer before: its network rules go
   else wearLook(); // ?tv=off: YouTube's page stays exactly as YouTube made it; only the history is still recorded
   api.runtime.onMessage?.addListener(((m: unknown, _s: unknown, answer: (v: unknown) => void) => { if ((m as { type?: string } | null)?.type === 'tv-off?') answer(tvOff); }) as (m: unknown) => void);
-  Promise.resolve(api.runtime.sendMessage({ type: 'device' })).then((r) => { account = (r as { account?: string } | undefined)?.account ?? ''; start(document, send, (r as { device?: string } | undefined)?.device ?? null); }).catch(() => start(document, send, null));
+  if (!embed) Promise.resolve(api.runtime.sendMessage({ type: 'device' })).then((r) => { account = (r as { account?: string } | undefined)?.account ?? ''; start(document, send, (r as { device?: string } | undefined)?.device ?? null); }).catch(() => start(document, send, null));
 }
 
 function wearLook(): void {

@@ -2,25 +2,27 @@
  * YouTube's notification menu (the bell) as TurboViewer's own list. The desktop asks YouTube's own `notification/get_notification_menu` call, signed by the
  * page (main-desk.ts); this turns its answer into plain rows. Shapes guessed from what YouTube's web page receives (`notificationRenderer`), unverified.
  */
-export interface Note { text: string; when: string; path: string; thumb: string; avatar: string; read: boolean; hide?: string; rd?: string }
+export interface Note { text: string; when: string; path: string; thumb: string; avatar: string; read: boolean; hide?: string; hideRec?: string; rd?: string }
 
 const TOKEN = /^[A-Za-z0-9_\-=%+/]{20,4000}$/;
-/** (16 Dec, owner: no delete, no mark as read) the notification's own tokens: the "Hide this notification" feedback token from its menu, and the serialized
- *  request YouTube sends when a notification is opened (which marks it read). Guessed shapes (feedbackEndpoint.feedbackToken,
- *  recordNotificationInteractionsEndpoint.serializedInteractionsRequest), unverified on real YouTube; a missing token leaves that button out. */
-function tokensOf(r: unknown): { hide?: string; rd?: string } {
-  let hide = '', rd = '', budget = 3000;
-  const walk = (o: unknown): void => {
-    if (!o || typeof o !== 'object' || --budget < 0) return;
-    if (Array.isArray(o)) { for (const x of o) walk(x); return; }
-    const v = o as { feedbackEndpoint?: { feedbackToken?: unknown }; recordNotificationInteractionsEndpoint?: { serializedInteractionsRequest?: unknown } };
-    const f = v.feedbackEndpoint?.feedbackToken, q = v.recordNotificationInteractionsEndpoint?.serializedInteractionsRequest;
-    if (!hide && typeof f === 'string' && TOKEN.test(f)) hide = f;
-    if (!rd && typeof q === 'string' && TOKEN.test(q)) rd = q;
-    for (const x of Object.values(o)) walk(x);
+/** (16 Dec, owner: no delete, no mark as read) What YouTube sends for a notification. (24 Dec, owner: marking as read did not reach YouTube) Its page script sends
+ *  `recordClickEndpoint` when one is opened, which is what makes it read; the menu's "Hide this notification" is a request of the SAME kind with another
+ *  token (or a feedback token), so each is taken from its own place, never the first one found. A missing token leaves that button out. */
+function tokensOf(r: Record<string, unknown>): { hide?: string; hideRec?: string; rd?: string } {
+  const first = (o: unknown, pick: (v: Record<string, unknown>) => unknown): string => {
+    let out = '', budget = 3000;
+    const walk = (x: unknown): void => {
+      if (out || !x || typeof x !== 'object' || --budget < 0) return;
+      if (Array.isArray(x)) { for (const y of x) walk(y); return; }
+      const t = pick(x as Record<string, unknown>);
+      if (typeof t === 'string' && TOKEN.test(t)) { out = t; return; }
+      for (const y of Object.values(x)) walk(y);
+    };
+    walk(o); return out;
   };
-  walk(r);
-  return { ...(hide ? { hide } : {}), ...(rd ? { rd } : {}) };
+  const rec = (v: Record<string, unknown>) => (v.recordNotificationInteractionsEndpoint as { serializedInteractionsRequest?: unknown } | undefined)?.serializedInteractionsRequest;
+  const rd = first(r.recordClickEndpoint, rec), hide = first(r.contextualMenu, (v) => (v.feedbackEndpoint as { feedbackToken?: unknown } | undefined)?.feedbackToken), hideRec = hide ? '' : first(r.contextualMenu, rec);
+  return { ...(hide ? { hide } : {}), ...(hideRec ? { hideRec } : {}), ...(rd ? { rd } : {}) };
 }
 
 const textOf = (t: unknown): string => {

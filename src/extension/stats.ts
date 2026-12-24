@@ -1,3 +1,4 @@
+import { embed } from './embed.ts'; // first: a preview's look is in place before the engine reads it
 import { themeSelects, themes, watchThemeTokens } from './appearance.ts';
 import { TWITCH_CLIENT_ID, TWITCH_GQL, liveQuery, parseFollows, parseLive, watchedLogins } from '../core/twitch-live.ts';
 import type { LiveRow } from '../core/twitch-live.ts';
@@ -437,13 +438,13 @@ const NOTE_SETTINGS = 'https://www.youtube.com/account_notifications';
 /** (16 Dec, owner) mark as read and remove, per notification, when YouTube gave the notification those tokens */
 function noteBtns(x: Note, i: number): string {
   const read = !x.read && x.rd ? `<button class="btn btn-ghost note-btn" data-note-read="${i}" aria-label="Mark as read" title="Mark as read">${icon('<path d="M20 6 9 17l-5-5"/>')}</button>` : '';
-  const hide = x.hide ? `<button class="btn btn-ghost note-btn" data-note-hide="${i}" aria-label="Remove this notification" title="Remove">${icon('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>')}</button>` : '';
+  const hide = x.hide || x.hideRec ? `<button class="btn btn-ghost note-btn" data-note-hide="${i}" aria-label="Remove this notification" title="Remove">${icon('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>')}</button>` : '';
   return read || hide ? `<span class="note-btns">${read}${hide}</span>` : '';
 }
 function noteAct(x: Note, what: 'read' | 'hide'): void {
-  const token = what === 'read' ? x.rd : x.hide; if (!token || !framed) return;
+  const token = what === 'read' ? x.rd : x.hide ?? x.hideRec; if (!token || !framed) return;
   const n = ++actSeq; actWaiting.set(n, 'noteact');
-  toHost({ tvAct: what === 'read' ? { a: 'noteRead', token, n } : { a: 'fb', token, n } });
+  toHost({ tvAct: { a: what === 'hide' && x.hide ? 'fb' : 'noteRead', token, n } }); // both are YouTube's "interaction" request, but for a feedback token
   if (what === 'read') x.read = true; else notes.items = notes.items.filter((y) => y !== x);
   setTimeout(() => { actWaiting.delete(n); }, 12_000);
 }
@@ -740,7 +741,7 @@ if (!inExtension()) {
   }, 400);
 }
 // (2026-12-16, the phone rebuild) the player and Shorts screens live in this page in the app (app-android.ts): the app shows YouTube's video under them
-if (!inExtension()) { const s = document.createElement('script'); s.src = 'app-android.js'; document.head.appendChild(s); }
+if (!inExtension() && !embed) { const s = document.createElement('script'); s.src = 'app-android.js'; document.head.appendChild(s); }
 onHost((data) => {
   const d = data as { tvActDone?: { n?: number; ok?: boolean; why?: string }; tvQueued?: number } | null;
   const was = d?.tvActDone ? actWaiting.get(Number(d.tvActDone.n)) : undefined;
@@ -757,7 +758,7 @@ onHost((data) => {
   if (d?.tvActDone && was === 'notes' && actWaiting.delete(Number(d.tvActDone.n))) {
     const r = d.tvActDone as { ok?: boolean; why?: string; notes?: unknown };
     const why = String(r.why ?? '');
-    if (r.ok) notes = { state: 'ok', items: (Array.isArray(r.notes) ? r.notes : []).filter((x): x is Note => !!x && typeof (x as Note).text === 'string').map((x) => ({ text: String(x.text).slice(0, 300), when: String(x.when ?? '').slice(0, 40), path: /^\/[\w?=&@/%.-]*$/.test(String(x.path ?? '')) ? String(x.path) : '', thumb: /^https:\/\/i\d?\.ytimg\.com\//.test(String(x.thumb ?? '')) ? String(x.thumb) : '', avatar: /^https:\/\/yt3\.(ggpht|googleusercontent)\.com\//.test(String(x.avatar ?? '')) ? String(x.avatar) : '', read: !!x.read, ...(typeof x.hide === 'string' && /^[A-Za-z0-9_\-=%+/]{20,4000}$/.test(x.hide) ? { hide: x.hide } : {}), ...(typeof x.rd === 'string' && /^[A-Za-z0-9_\-=%+/]{20,4000}$/.test(x.rd) ? { rd: x.rd } : {}) })), at: Date.now(), why: '' };
+    if (r.ok) notes = { state: 'ok', items: (Array.isArray(r.notes) ? r.notes : []).filter((x): x is Note => !!x && typeof (x as Note).text === 'string').map((x) => ({ text: String(x.text).slice(0, 300), when: String(x.when ?? '').slice(0, 40), path: /^\/[\w?=&@/%.-]*$/.test(String(x.path ?? '')) ? String(x.path) : '', thumb: /^https:\/\/i\d?\.ytimg\.com\//.test(String(x.thumb ?? '')) ? String(x.thumb) : '', avatar: /^https:\/\/yt3\.(ggpht|googleusercontent)\.com\//.test(String(x.avatar ?? '')) ? String(x.avatar) : '', read: !!x.read, ...(typeof x.hide === 'string' && /^[A-Za-z0-9_\-=%+/]{20,4000}$/.test(x.hide) ? { hide: x.hide } : {}),...(typeof x.hideRec === 'string' && /^[A-Za-z0-9_\-=%+/]{20,4000}$/.test(x.hideRec) ? { hideRec: x.hideRec } : {}), ...(typeof x.rd === 'string' && /^[A-Za-z0-9_\-=%+/]{20,4000}$/.test(x.rd) ? { rd: x.rd } : {}) })), at: Date.now(), why: '' };
     else notes = { state: why === 'not signed in' ? 'signin' : 'failed', items: [], at: Date.now(), why };
     fillAcctMenu(); rerenderYou(); return;
   }
@@ -767,7 +768,7 @@ onHost((data) => {
     ytHist = cards ? { state: 'ok', cards, at: Date.now() } : { ...ytHist, state: String(r.why ?? '') === 'not signed in' ? 'signin' : 'failed' };
     if (state.tab === 'history') render(); return;
   }
-  if (d?.tvActDone && was === 'noteact' && actWaiting.delete(Number(d.tvActDone.n))) { if (!d.tvActDone.ok) { toast('YouTube did not take that change. Refreshing the list.'); loadNotes(true); fillAcctMenu(); } return; }
+  if (d?.tvActDone && was === 'noteact' && actWaiting.delete(Number(d.tvActDone.n))) { if (!d.tvActDone.ok) toast('YouTube did not take that change. Refreshing the list.'); if (![...actWaiting.values()].includes('noteact')) setTimeout(() => { loadNotes(true); fillAcctMenu(); }, d.tvActDone.ok ? 1500 : 0); return; } // the list again from YouTube, so the dots are what YouTube has
   if (d?.tvActDone && (was === 'ni' || was === 'nc') && actWaiting.delete(Number(d.tvActDone.n))) {
     const why = String(d.tvActDone.why ?? '');
     toast(d.tvActDone.ok ? (was === 'nc' ? 'YouTube won’t recommend this channel' : 'Got it, YouTube will show fewer like this') : why === 'not signed in' ? 'Sign in to YouTube for this.' : `YouTube did not take it (${why || 'no reason given'}).`);
@@ -1216,8 +1217,26 @@ function appOnly(): string {
   <h2>Picture in picture</h2><div class="card">${sw('pipOn', n.pipAuto?.() ?? true, 'Keep a video playing in a small window when I leave the app')}</div>`;
 }
 
+/** (feedback 13 Dec: "You should be able to download the theme packs like turbomusic.") Extra looks from a GitHub folder, the engine's own packs (its PACKS.md): style
+ *  sheets only, checked by the engine, fetched when the person adds one. */
+const PACK_MORE = 'TurboNZL/turboengine-extras/themes-more/dist';
+const packs = { busy: false, msg: '', input: '' };
+function packsCard(): string {
+  const list = themes.packs.list(), have = list.some((p) => `${p.repo}/${p.dir}`.toLowerCase() === PACK_MORE.toLowerCase());
+  const rows = list.map((p) => `<div class="row"><span class="grow"><b>${esc(p.repo)}${p.dir ? '/' + esc(p.dir) : ''}</b><br><span class="muted">${p.styles.length} looks · ${p.palettes.length} colours${p.trusted ? '' : ' · from outside TurboNZL, limited to a safe part of CSS'}</span></span><button class="btn btn-ghost" data-pack-drop="${esc(p.repo)}">Remove</button></div>`).join('');
+  return `<h2>Extra looks</h2><div class="card">${rows ? `<div class="list">${rows}</div>` : ''}${have ? '' : `<div class="form"><button class="btn" data-pack-add="${PACK_MORE}"${packs.busy ? ' disabled' : ''}>${packs.busy ? 'Adding…' : 'Add TurboNZL’s extra looks'}</button></div>`}
+    <details class="more"><summary>Add a pack from someone else</summary><div class="form"><input class="input" id="packIn" value="${esc(packs.input)}" placeholder="Author/Repo/Folder" aria-label="Theme pack, as Author/Repo/Folder" autocomplete="off" spellcheck="false"><button class="btn" data-pack-add=""${packs.busy ? ' disabled' : ''}>Add</button></div></details>
+    ${packs.msg ? `<div class="notice" role="status">${esc(packs.msg)}</div>` : ''}<p class="muted">A pack adds its looks and colours to the lists above. It is downloaded from GitHub once and kept on this device; it cannot change the looks you have.</p></div>`;
+}
+async function packAdd(what: string): Promise<void> {
+  if (!what || packs.busy) return;
+  packs.busy = true; packs.msg = ''; render();
+  try { const r = await themes.packs.add(what); packs.msg = r.message + (r.problems?.length ? ` (${r.problems.slice(0, 3).join('; ')})` : ''); if (r.ok) packs.input = ''; } catch (e) { packs.msg = `Could not add it: ${(e as Error).message}`; }
+  packs.busy = false; render();
+}
+
 function appTab(): string {
-  const settings = `  <h2>Appearance</h2><div class="card"><turbo-themes-picker sections="ui,theme"></turbo-themes-picker><p class="muted">Looks are built in. Nothing is downloaded and nothing is sent.</p></div>
+  const settings = `  <h2>Appearance</h2><div class="card"><turbo-themes-picker sections="ui,theme"></turbo-themes-picker><p class="muted">These looks are built in. Nothing is downloaded unless you add a pack below.</p></div>${packsCard()}
   <h2>Settings</h2><div class="card">
     <div class="form"><label for="device">This device is called</label><input class="input" type="text" id="device" value="${esc(state.device)}" maxlength="40"></div></div>`;
   return `${state.notice ? `<div class="notice ${state.notice.kind}" role="status">${esc(state.notice.text)}</div>` : ''}${accountCard()}${settings}${opensCard()}${updatesCard()}${syncCard()}`;
@@ -1553,6 +1572,13 @@ async function syncNow(p: Peer): Promise<void> {
   } catch (e) { y.msg = (e as Error).message; }
   y.busy = false; render();
 }
+/** A picture of the window for the feedback toolbar, from the app itself (video included); null in a browser, where the toolbar draws its own. */
+(window as unknown as { __tvShot?: () => Promise<string | null> }).__tvShot = async () => {
+  const n = appNative() as unknown as { screenshot?: (n: number) => void } | undefined; if (!n?.screenshot) return null;
+  const st = document.createElement('style'); st.textContent = '[class^="fb-"],[class*=" fb-"]{visibility:hidden!important}'; document.head.appendChild(st); // the toolbar draws its marks on top itself
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  try { return await lanAsk((k) => n.screenshot!(k)); } finally { st.remove(); }
+};
 /** The app: what linked devices ask of its server, and its own round of linked phones. */
 async function startLinks(): Promise<void> {
   const n = syncNative(); if (!n?.linkOpen) return;
@@ -1745,7 +1771,7 @@ function render(): void {
   if (typingNow()) { pendingRender = true; return; }
   pendingRender = false;
   // the pairing code is shown by itself when Settings, General opens (it sat on the Data tab's condition after the card moved) (the helper is needed to listen for the phone)
-  if (state.tab === 'app' && !nativeApp() && canUseHelper() && state.helper && !state.sync.qr && !state.sync.auto) { state.sync.auto = true; void showQr(); }
+  if (!embed && state.tab === 'app' && !nativeApp() && canUseHelper() && state.helper && !state.sync.qr && !state.sync.auto) { state.sync.auto = true; void showQr(); }
   // Keep the reader where they are: a background refresh (an update check, a new watch) used to rebuild the page and throw the scroll position away.
   const scrollY = window.scrollY, tabsEl = $('tabs'), tabsX = tabsEl.scrollLeft;
   // the in-page tabs of the screen that shows (Stats: Overview … History; Settings: This App, Data); Home and You have none
@@ -2001,6 +2027,9 @@ function wire(): void {
     if (cardMenu && !cardMenu.contains(e.target as Node)) closeCardMenu();
     const cp = (e.target as HTMLElement).closest<HTMLElement>('[data-chpic]');
     if (cp) void pictureFor(cp.dataset.chpic!); // the link still opens the channel
+    { const pa = (e.target as HTMLElement).closest<HTMLElement>('[data-pack-add]'), pd = (e.target as HTMLElement).closest<HTMLElement>('[data-pack-drop]');
+      if (pa) { packs.input = (document.getElementById('packIn') as HTMLInputElement | null)?.value.trim() ?? ''; await packAdd(pa.dataset.packAdd || packs.input); return; }
+      if (pd) { packs.msg = themes.packs.remove(pd.dataset.packDrop!) ? 'Removed.' : 'It was not there any more.'; render(); return; } }
     if ((e.target as HTMLElement).closest('[data-list-back]')) { closeList(); return; }
     { const lm = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-list-more]'); if (lm) { lm.textContent = 'Loading…'; lm.disabled = true; appNative()?.listMore?.(); setTimeout(() => { if (lm.isConnected && lm.disabled) { lm.textContent = 'Nothing new yet. Try again'; lm.disabled = false; } }, 8000); return; } }
     const si = (e.target as HTMLElement).closest<HTMLElement>('[data-signin]');
@@ -2258,7 +2287,7 @@ function wire(): void {
     if (e.key !== 'i' || e.ctrlKey || e.metaKey || e.altKey || (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))) return;
     toHost({ tvKey: 'i' });
   });
-  void startLinks();
+  if (!embed) void startLinks();
   // the app has a new or longer feed list for our Home
   // the app: a YouTube address that is not a video (a link tapped in another app, the channel on the watch screen), and Back
   (window as unknown as { __tvOpenPath?: (p: string) => void }).__tvOpenPath = (path) => openPath(String(path));

@@ -270,3 +270,5 @@ h2 .btn.small { font-size: .75rem; padding: 2px 10px; margin-left: 8px; vertical
 .qr-scan p, .qr-scan .btn { position: relative; margin: 0; } .qr-scan p { font-weight: 600; text-shadow: 0 1px 4px #000; }
 .row.peer { align-items: center; gap: 12px; } .row.peer .form { flex: none; margin: 0; }
 .data-link { display: flex; width: 100%; align-items: center; gap: 12px; text-align: left; font: inherit; color: inherit; cursor: pointer; margin: 4px 0 14px; padding: 14px 16px; }
+/* a choice keeps its size when picked: Expressive draws the accent button taller and wider, so the others looked smaller (feedback, 13 Dec) */
+html[data-ui="expressive"] .btn.btn.btn:is([data-kind], [data-by], [data-metric], [data-choice]) { min-height: 2.9rem; padding-inline: 1.4rem; }

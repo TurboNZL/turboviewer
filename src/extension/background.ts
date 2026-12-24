@@ -175,7 +175,7 @@ void linkAlarm();
 function ownPage(sender: { id?: string; url?: string; frameId?: number }): boolean {
   if (sender?.id !== (api.runtime as unknown as { id?: string }).id) return false;
   if (sender?.url?.startsWith(api.runtime.getURL(''))) return true;
-  return !!sender?.url?.startsWith('https://www.youtube.com/') && sender.frameId === 0;
+  return !!sender?.url?.startsWith('https://www.youtube.com/'); // any frame: a preview (embed.ts) is one, and only our own content scripts send with our id
 }
 type ChromeX = { runtime: { reload: () => void }; action?: { setBadgeText: (o: { text: string }) => unknown; setBadgeBackgroundColor: (o: { color: string }) => unknown }; permissions?: { contains: (p: unknown) => Promise<boolean> } };
 /** Calls TurboViewer's page makes from youtube.com (app-prep.ts polyfills them): a fixed list, each checked. */

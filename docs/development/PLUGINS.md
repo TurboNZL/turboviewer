@@ -29,5 +29,5 @@ A Manifest V3 extension page may only run scripts from its own package (`script-
 `dbg(kind, data)` (`src/plugins/debug.ts`, called through `plugins.js`): `tab` on each tab change, `jump` when the scroll guard undoes a jump to the top. They cost nothing until a recorder plugin listens.
 
 ## Not done / not checked
-- No embed mode yet: `APP.preview` opens the page with the current look and says so in its note (the feedback plugin's "Open page" window).
+- Previews (`src/extension/embed.ts`): `APP.preview` opens the page with `?tvembed=<look>`; it wears that look and saves nothing. On the phone a video cannot play there (Home shows, with a note).
 - Checked in happy-dom with the built `plugins.js` (packaged feedback plugin loads, switch, its page renders with the app's React, the toolbar appears when on, the extension's no-download text). Not run in a real browser or on a phone; the Blob URL download path in the Android WebView is untested.

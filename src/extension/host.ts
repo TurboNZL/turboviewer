@@ -18,6 +18,7 @@ import { scopeDocCss } from './css-scope.ts';
 import { goPath, tabFor } from './takeover-paths.ts';
 import { goTo, navLog } from './yt-nav.ts';
 import { tvOff } from './tv-off.ts';
+import { embed, embedAppearance } from './embed.ts';
 
 type Store = { get: (k: string | string[]) => Promise<Record<string, unknown>>; set: (o: Record<string, unknown>) => Promise<void> };
 type Rt = { runtime: { getURL: (p: string) => string; sendMessage?: (m: unknown) => unknown }; storage?: { local?: Store } };
@@ -67,8 +68,10 @@ async function ownStorage(): Promise<void> {
     const kept = got.tvls as Record<string, unknown> | undefined;
     if (kept && typeof kept === 'object') for (const [k, v] of Object.entries(kept)) if (typeof v === 'string') map.set(k, v);
   }
+  if (embed) map.set('turboviewer.appearance', embedAppearance(map.get('turboviewer.appearance') ?? null, embed)); // a preview: the note's look, and nothing it sets is kept
   let timer = 0;
-  const save = () => { clearTimeout(timer); timer = window.setTimeout(() => { void local?.set({ tvls: Object.fromEntries(map) }).catch(() => { /* full */ }); }, 300); };
+  const save = () => {
+    if (embed) return; clearTimeout(timer); timer = window.setTimeout(() => { void local?.set({ tvls: Object.fromEntries(map) }).catch(() => { /* full */ }); }, 300); };
   const store = {
     get length() { return map.size; },
     key: (i: number) => [...map.keys()][i] ?? null,
@@ -304,4 +307,4 @@ function start(): void {
   window.addEventListener('popstate', () => setTimeout(apply, 0));
 }
 
-if (!tvOff && window.top === window && location.hostname === 'www.youtube.com') start();
+if ((embed || (!tvOff && window.top === window)) && location.hostname === 'www.youtube.com') start();

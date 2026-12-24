@@ -3,6 +3,18 @@
 Read this first, then `PROJECT_BRIEF.md`. This file is the running state and decision log: update it whenever a decision or the state changes.
 
 ## START HERE (state at 2026-12-12, round 15 note first)
+**24 Dec, the big pass (first one TESTED ON REAL youtube.com and m.youtube.com: this box reaches them; Chromium is in ~/.cache/ms-playwright, Playwright in /usr/lib/node_modules; signed out, no phone):**
+- **Phone never shows m.youtube.com.** `Policy.pageKind`: only `watch`/`shorts` under our screens and `signin` may be drawn (`neverShown`, `coverYoutube`, also while a page loads); everything else opens as our own list (`stats.ts openPath`), loaded in `ytFeed` (which had NO page scripts until now). `ytFallback` is gone; anything we have no screen for opens in the phone's browser when tapped.
+- **`?tv=off`** (`tv-off.ts`): nothing of ours but the history recorder and the comment-call notes; ad blocking stays. `?tv=on` ends it.
+- **Load more**: `__tvFeedNext(page)` (feed-collect.ts, yt-call.ts) uses YouTube's continuation tokens (`nextToken`) for Home, Up next (`tv-watch-more`), channels, results, playlists; scrolling YouTube's hidden page cannot work on desktop (display:none).
+- **Player**: finger-following swipes (`TVNative.videoMove`), rotation leaves full screen (sensor), loading sign (`busyWith`, engine `svg.animate-spin`), bell in the top bar (`__tvNotes`).
+- **Notifications**: `recordClickEndpoint` marks read; the menu's request of the same kind HIDES. host.ts drops any `tvAct` it does not list: add new ones there.
+- **Linked devices**: core/link.ts, extension/link-sync.ts, LanSync.java (`/link`), helper 6. A computer cannot be called, so a phone's Sync now sets `want` and the background comes within a minute. The Windows helper still cannot listen (no QR shown there).
+- **Data** is under Settings > YouTube. **Extra looks**: engine packs. **Previews**: `?tvembed=` (embed.ts), saves nothing.
+- Toolbar 2.9.0 (screenshots of the player, `HostApp.capture`) is in turboengine-extras; `capture` is to be ported to the engine's `plugins` module.
+- NOT tested: anything on a phone (Java compiles, JVM tests pass), anything signed in, a real LAN pairing. test/e2e.mjs is still out of date.
+- Local installs: `node_modules/turbothemes` must match the pin (a stale one drew an old seek bar); `pnpm add` moves the engine pin, so put it back.
+
 **Seek bar bigger, press anywhere (24 Dec, owner):** `.tw-seek` sets `--seek-scale: 1.5` (engine ca76c82; the hit area is 2.4rem) and the engine blooms the cookie on a press anywhere on the bar. Looked at in Chromium (rest, press at 72% dragged to 80%), not on a phone or youtube.com.
 
 **Seek bar had no handle on 2026.12.115 (owner's screenshot): cause found.** The engine's seek effect found its range with `document.querySelectorAll`, which cannot see into the open shadow roots our screens live in (desktop and phone), so only the CSS fallback showed (gap, no handle, a focus ring). Fixed in the engine (d8cad42, dist b603f2a); pin moved to b603f2a. Looked at in Chromium: the same markup in light DOM and in a shadow root draws the same bar, gap and disc. The real extension on youtube.com and a phone were NOT run. Other engine effects use `document` only and may have the same gap inside our screens.
