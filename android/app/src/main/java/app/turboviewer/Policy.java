@@ -34,6 +34,17 @@ final class Policy {
         return "list";
     }
 
+    /** The phone held on its side, or upright, from the sensor's degrees (0 = upright), with room between them so it never flickers. */
+    static boolean sideways(int deg) { return (deg >= 60 && deg <= 120) || (deg >= 240 && deg <= 300); }
+
+    static boolean upright(int deg) { return deg <= 25 || deg >= 335; }
+
+    /** The corner player in a window of w x h: {page width, page height, player width, player height, gap}; the page is always taller than wide. */
+    static int[] miniBox(int w, int h, int gap) {
+        int pw = Math.min(w, h), ph = Math.max(w, h), mw = Math.round(pw * (w > h ? 0.75f : 0.58f));
+        return new int[]{pw, ph, mw, Math.round(mw * 9f / 16f), gap};
+    }
+
     /** A youtube.com or youtu.be link as the path the app opens (a live or short link becomes the video's), or null when it is not one. */
     static String appPath(String url) {
         if (url == null) return null;

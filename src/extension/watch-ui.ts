@@ -18,8 +18,8 @@ const KEY = 'turboviewer.appearance';
 // on a computer the engine runs once for TurboViewer's whole page (stats.ts); its look reaches this screen through the shadow root (app.ts)
 const themes = ui.hosted ? null : start({ persist: true, picker: false, appearance: { theme: 'system', ui: 'liquid' }, storagePrefix: 'turboviewer', fonts: 'none', source: false, autoUpdate: false, lens: () => false });
 
-export interface WatchState { on: boolean; id: string; t: number; d: number; paused: boolean; muted: boolean; vol?: number; rate: number; q: string; qs: string[]; cc: boolean; live: boolean; ended: boolean }
-import { QUALITY_NAMES, nextQuality, nextRate, clock } from '../core/watch.ts';
+export interface WatchState { on: boolean; id: string; t: number; d: number; paused: boolean; muted: boolean; vol?: number; rate: number; q: string; qs: string[]; cc: boolean; live: boolean; ended: boolean; rs?: number; sk?: boolean; ad?: boolean; old?: boolean }
+import { BUSY_TEXT, busyWith, type Busy, QUALITY_NAMES, nextQuality, nextRate, clock } from '../core/watch.ts';
 import { cardPath, type FeedCard } from '../core/feed.ts';
 import { safePicture } from '../core/comments.ts';
 import { humanDate } from '../core/dates.ts';
@@ -92,18 +92,41 @@ function render(): void {
 }
 function setMode(m: 'full' | 'mini' | 'fs'): void {
   const changed = m !== mode || !modeSet; modeSet = true; // the app sends the mode with every state update: only a real change may show the controls again (they never hid while playing)
+  if (changed && dragging) { dragging = false; vid.style.transition = 'none'; vid.style.transform = ''; pageGives(0, 0); stage.classList.remove('tw-drag'); } // the app puts its view back itself
+  if (changed && mode === 'fs' && m === 'full' && !isDesk()) try { $('scroll').animate([{ opacity: 0, transform: 'translateY(60px)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2,.7,.3,1)' }); } catch { /* no animation */ }
   mode = m; stage.classList.toggle('tw-mini-mode', m === 'mini'); stage.classList.toggle('tw-fs-mode', m === 'fs'); $('full').innerHTML = svg(m === 'fs' ? I.unfull : I.full); ui.root.classList.toggle('tw-mini-doc', m === 'mini'); $('mini').hidden = m !== 'mini'; ctl.hidden = m === 'mini';
   if (m !== 'mini' && changed) wake();
   if (changed && isDesk()) place();
   placeMiniButtons();
 }
+// ---- the loading sign: the look's own spinner (Expressive's morphing shapes: the engine draws them on svg.animate-spin) around an icon of what is going on ----
+const BUSY_ICON: Record<Exclude<Busy, ''>, string> = {
+  open: '<path d="m22 8-6 4 6 4V8Z"/><rect width="14" height="12" x="2" y="6" rx="2"/>', load: '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>',
+  seek: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>', buffer: '<path d="M5 22h14"/><path d="M5 2h14"/><path d="M17 22v-4.2a2 2 0 0 0-.6-1.4L12 12l-4.4 4.4A2 2 0 0 0 7 17.8V22"/><path d="M7 2v4.2a2 2 0 0 0 .6 1.4L12 12l4.4-4.4A2 2 0 0 0 17 6.2V2"/>',
+  ad: '<path d="m5 4 10 8-10 8V4Z"/><path d="M19 5v14"/>',
+};
+const busyEl = document.createElement('div'); busyEl.className = 'tw-busy'; busyEl.hidden = true; busyEl.setAttribute('role', 'status');
+busyEl.innerHTML = '<span class="tw-ld"><svg class="animate-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.2-8.56"/></svg><i></i></span><span class="tw-busy-t"></span>';
+vid.appendChild(busyEl);
+let busy: Busy = '', busySince = 0;
+function drawBusy(): void {
+  const b = busyWith({ ...st, opening: stage.classList.contains('tw-loading') || !!st.old }), now = Date.now();
+  if (b !== busy) { if (!busy || !b) busySince = now; busy = b; if (b) busyEl.querySelector('i')!.innerHTML = svg(BUSY_ICON[b], 20); }
+  // a wait too short to notice shows nothing; the words come after a second, and say so when it takes long
+  const ms = now - busySince, show = !!b && (b === 'open' || ms > 300);
+  if (busyEl.hidden === show) { busyEl.hidden = !show; stage.classList.toggle('tw-busy-on', show); }
+  if (!show || !b) return;
+  const t = ms < 1000 ? '' : ms > 12_000 ? `${BUSY_TEXT[b]}. YouTube is slow to answer, still trying…` : BUSY_TEXT[b] + '…', el = busyEl.lastElementChild as HTMLElement;
+  if (el.textContent !== t) el.textContent = t;
+}
+setInterval(drawBusy, 200);
 const w = window as unknown as { __tvWatchLoading?: (id: string) => void; __tvWatchState?: (j: string) => void; __tvWatchMode?: (m: string) => void; __tvTheme?: () => void };
 w.__tvWatchState = (json) => {
   let n: WatchState & { top?: number; h?: number; left?: number; w?: number };
   try { n = JSON.parse(json) as WatchState & { top?: number; h?: number; left?: number; w?: number }; } catch { return; }
-  if (loadingFor && n.id === loadingFor) endLoading();
+  if (loadingFor && n.id === loadingFor && !n.old) endLoading();
   stage.classList.toggle('tw-nostate', !n.on); // no video yet (or a moment without one): cover YouTube's page instead of letting it show
-  st = n; geo = n; place(n.top, n.h, n.left, n.w); render(); placeMiniButtons();
+  st = n; drawBusy(); geo = n; place(n.top, n.h, n.left, n.w); render(); placeMiniButtons();
 };
 /** The corner player's two buttons sit on the corners of the PICTURE, not of the window: a letterboxed or shifted picture left them off its corners
  *  (owner, 2026-12-15: play/pause and close offset down and right). pic is the picture's box in YouTube's page, vw that page's width. */
@@ -160,21 +183,71 @@ w.__tvWatchMode = (m) => setMode(m === 'mini' ? 'mini' : m === 'fs' ? 'fs' : 'fu
 // ---- gestures on the video: tap shows or hides the controls, double tap on a side skips 10 s, swipe down shrinks to the corner player ----
 let down: { x: number; y: number; t: number; id: number } | null = null, lastTap = 0, lastSide = 0;
 const flash = (icon: string) => { badge.innerHTML = svg(icon, 30); badge.classList.add('tw-show'); setTimeout(() => badge.classList.remove('tw-show'), 380); };
-vid.addEventListener('pointerdown', (e) => { if ((e.target as HTMLElement).closest('button, #seek')) return; down = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId }; lastMv = { x: e.clientX, y: e.clientY }; try { vid.setPointerCapture(e.pointerId); } catch { /* ignore */ } });
+// (24 Dec) on a phone the buttons cover much of the video: a swipe may start on one (not the sound button, whose own drag is the volume, nor the bar); a tap
+// on it stays the button's
+let fromBtn = false;
+vid.addEventListener('pointerdown', (e) => {
+  const b = (e.target as HTMLElement).closest('button, #seek'); if (b && (isDesk() || b.id === 'seek' || b.id === 'mute' || mode === 'mini' || b.closest('#qmenu'))) return;
+  fromBtn = !!b; down = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId }; lastMv = { x: e.clientX, y: e.clientY };
+  if (!b) try { vid.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+});
+vid.addEventListener('click', (e) => { if (swiped) { swiped = false; e.stopPropagation(); e.preventDefault(); } }, true);
+let swiped = false;
 // (round 24) a swipe the browser takes over ends in pointercancel, not pointerup (owner: swiping up did not enter full screen): the last move decides
 let lastMv = { x: 0, y: 0 };
-vid.addEventListener('pointermove', (e) => { if (down && e.pointerId === down.id) lastMv = { x: e.clientX, y: e.clientY }; });
+vid.addEventListener('pointermove', (e) => { if (!down || e.pointerId !== down.id) return; lastMv = { x: e.clientX, y: e.clientY }; dragTo(e.clientX - down.x, e.clientY - down.y); });
+// (24 Dec, owner: the swipe "doesn't follow your finger ... or play any animation when transitioning to fullscreen") on the phone the video moves with the
+// finger: up, it grows and the page under it gives way; down, it shrinks towards the corner player, or out of full screen. The picture is YouTube's view
+// under this page, so the app moves that view (TVNative.videoMove) by the same numbers as our own video box here.
+let dragging = false;
+const videoMove = (y: number, k: number, ms: number): void => {
+  const top = mode === 'fs' ? 0 : parseFloat(stage.style.getPropertyValue('--vt')) || 0, h = mode === 'fs' ? innerHeight : parseFloat(stage.style.getPropertyValue('--vh')) || innerWidth * 9 / 16;
+  vid.style.transition = ms ? `transform ${ms}ms cubic-bezier(.2,.7,.3,1), box-shadow ${ms}ms` : 'none';
+  vid.style.transform = y || k !== 1 ? `translateY(${y}px) scale(${k})` : '';
+  try { (window as unknown as { TVNative?: { videoMove?: (y: number, k: number, pivotY: number, ms: number) => void } }).TVNative?.videoMove?.(y, k, top + h / 2, ms); } catch { /* not the app */ }
+};
+const pageGives = (p: number, ms: number, y = Math.round(p * 90)): void => { // how far the page under the video has given way, 0 to 1
+  const sc = $('scroll'); sc.style.transition = ms ? `transform ${ms}ms, opacity ${ms}ms` : 'none';
+  sc.style.transform = p ? `translateY(${Math.round(y)}px)` : ''; sc.style.opacity = p ? String(1 - p) : '';
+  stage.style.setProperty('--pull', String(p));
+};
+function dragEnd(ms = 0): void { if (!dragging) return; dragging = false; videoMove(0, 1, ms); pageGives(0, ms); setTimeout(() => { if (!dragging) stage.classList.remove('tw-drag'); }, ms); }
+function dragTo(dx: number, dy: number): void {
+  if (isDesk() || mode === 'mini') return;
+  if (!dragging) { if (Math.abs(dy) < 12 || Math.abs(dx) > Math.abs(dy) || (mode === 'fs' && dy < 0)) return; dragging = true; stage.classList.add('tw-drag'); if (fromBtn && down) { swiped = true; setTimeout(() => { swiped = false; }, 1500); try { vid.setPointerCapture(down.id); } catch { /* ignore */ } } }
+  if (mode === 'fs') { const d = Math.max(0, dy); videoMove(d, 1 - 0.25 * Math.min(1, d / innerHeight), 0); }
+  else if (dy < 0) { const p = Math.min(1, -dy / 240); videoMove(0, 1 + 0.2 * p, 0); pageGives(p, 0); }
+  else { videoMove(dy * 0.9, 1 - 0.3 * Math.min(1, dy / innerHeight), 0); pageGives(Math.min(0.8, dy / 300), 0, dy); }
+}
+/** Into full screen on the phone: the video goes to the middle of a black screen first, then the app turns it. */
+function goFull(): void {
+  if (isDesk() || mode !== 'full' || !(window as unknown as { TVNative?: { videoMove?: unknown } }).TVNative?.videoMove) { cmd({ a: 'full' }); return; }
+  dragging = true; stage.classList.add('tw-drag'); void vid.offsetWidth;
+  const top = parseFloat(stage.style.getPropertyValue('--vt')) || 0, h = parseFloat(stage.style.getPropertyValue('--vh')) || 0;
+  videoMove((innerHeight - h) / 2 - top, 1, 220); pageGives(1, 200);
+  setTimeout(() => cmd({ a: 'full' }), 220);
+  setTimeout(() => { if (mode === 'full') dragEnd(200); }, 1200); // the app did not take it
+}
+/** What a finished swipe on the video does; false when it was not one. In full screen a swipe down only leaves full screen (owner, 23 Dec). */
+function swipe(dx: number, dy: number): boolean {
+  const far = Math.abs(dy) > 60 && Math.abs(dx) < Math.abs(dy) * 0.7;
+  if (!far || (mode === 'fs' && dy < 0)) { const was = dragging; dragEnd(180); return was; }
+  if (mode === 'fs') { cmd({ a: 'full' }); setTimeout(() => { if (mode === 'fs') dragEnd(180); }, 600); }
+  else if (dy < 0) goFull();
+  else { cmd({ a: 'mini' }); setTimeout(() => { if (mode !== 'mini') dragEnd(180); }, 600); }
+  return true;
+}
 vid.addEventListener('pointercancel', (e) => {
   if (!down || e.pointerId !== down.id || mode === 'mini') { down = null; return; }
   const dx = lastMv.x - down.x, dy = lastMv.y - down.y; down = null;
-  if (dy > 60 && Math.abs(dx) < dy * 0.7) cmd({ a: 'mini' }); else if (dy < -60 && Math.abs(dx) < -dy * 0.7 && mode !== 'fs') cmd({ a: 'full' });
+  swipe(dx, dy);
 });
 vid.addEventListener('pointerup', (e) => {
   if (!down || e.pointerId !== down.id) return;
   const dx = e.clientX - down.x, dy = e.clientY - down.y, ms = performance.now() - down.t; down = null;
   if (mode === 'mini') { if (Math.abs(dx) < 20 && Math.abs(dy) < 20 && !(e.target as HTMLElement).closest('button')) cmd({ a: 'expand' }); return; }
-  if (dy > 60 && Math.abs(dx) < dy * 0.7 && ms < 900) { cmd({ a: 'mini' }); return; } // (round 24) from full screen too
-  if (dy < -60 && Math.abs(dx) < -dy * 0.7 && ms < 900) { if (mode !== 'fs') cmd({ a: 'full' }); return; } // swipe up: full screen
+  if ((ms < 900 || dragging) && swipe(dx, dy)) return;
+  if (fromBtn) return;
   if (Math.abs(dx) > 18 || Math.abs(dy) > 18) return;
   // on a computer a click pauses or plays, like youtube.com, and leaves the controls as they are (round 23, owner)
   if (isDesk() && e.pointerType === 'mouse') { cmd({ a: 'toggle' }); flash(st.paused ? I.play : I.pause); return; }
@@ -216,7 +289,7 @@ press('nextv', () => { const c = related.find((x) => x.id !== info.id && (x.kind
   mb.addEventListener('click', (e) => { if (moved) { e.stopImmediatePropagation(); moved = false; return; } wake(); cmd({ a: 'mute' }); });
 } press('rate', () => openRate());
 press('qual', () => openQuality()); press('cc', () => cmd({ a: 'cc' }));
-press('full', () => cmd({ a: 'full' })); press('mx', () => cmd({ a: 'close' }));
+press('full', () => { if (mode === 'fs') cmd({ a: 'full' }); else goFull(); }); press('mx', () => cmd({ a: 'close' }));
 
 // ---- the position bar ----
 seek.addEventListener('pointerdown', () => { if (!st.d || st.live) return; scrubbing = true; scrubAt = Date.now(); wake(); });
@@ -274,9 +347,9 @@ function openD(): void {
   if (!info.id) return;
   const stat = (n: string, l: string) => n ? `<div class="tw-stat card"><b>${esc(n)}</b><span>${l}</span></div>` : '';
   $('dBody').innerHTML = `<div class="tw-d-title">${esc(info.title)}</div>${info.channel ? `<div class="tw-d-chan"><span class="chip">${esc(info.channel)}</span></div>` : ''}<div class="tw-stats">${stat(compact(info.likes), 'Likes')}${stat(compact(info.views), 'Views')}${stat(dateText(info.date), 'Published')}</div>${info.desc ? `<div class="tw-d-text card">${esc(info.desc)}</div>` : '<div class="tw-note">No description.</div>'}`;
-  dsheet.hidden = false; sheetScrim.hidden = wide; dsheet.classList.remove('tw-closing'); $('dBody').scrollTop = 0;
+  dsheet.hidden = false; sheetScrim.hidden = wide; $('side').classList.toggle('tw-under', wide); /* (owner) Up next showed at the sheet's round corners */ dsheet.classList.remove('tw-closing'); $('dBody').scrollTop = 0;
 }
-function closeD(): void { dsheet.classList.add('tw-closing'); sheetScrim.hidden = true; setTimeout(() => { if (dsheet.classList.contains('tw-closing')) dsheet.hidden = true; }, 230); }
+function closeD(): void { dsheet.classList.add('tw-closing'); $('side').classList.remove('tw-under'); sheetScrim.hidden = true; setTimeout(() => { if (dsheet.classList.contains('tw-closing')) dsheet.hidden = true; }, 230); }
 $('infoBtn').addEventListener('click', openD); $('dClose').addEventListener('click', closeD);
 $('dClose').innerHTML = svg(I.x, 22);
 let dY = -1; $('dHead').addEventListener('pointerdown', (e) => { dY = e.clientY; }); $('dHead').addEventListener('pointerup', (e) => { if (dY >= 0 && e.clientY - dY > 60) closeD(); dY = -1; });
@@ -469,6 +542,13 @@ if (isDesk()) {
   const inp = document.createElement('input'); inp.type = 'search'; inp.name = 'q'; inp.autocomplete = 'off'; inp.placeholder = 'Search YouTube'; inp.setAttribute('aria-label', 'Search YouTube');
   f.appendChild(inp); top.appendChild(f);
   inp.addEventListener('keydown', (e) => e.stopPropagation()); // typing must not reach the player's keys
+  // (24 Dec, owner) the notifications up here too: the same panel as on Home (stats.ts), under this button
+  const bell = document.createElement('button'); bell.type = 'button'; bell.id = 'bell'; bell.className = 'btn btn-ghost tw-bell'; bell.setAttribute('aria-label', 'Notifications'); bell.title = 'Notifications';
+  bell.innerHTML = svg('<path d="M10.27 21a2 2 0 0 0 3.46 0"/><path d="M3.26 15.33A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.67C19.41 13.96 18 12.5 18 8A6 6 0 0 0 6 8c0 4.5-1.41 5.96-2.74 7.33"/>', 22) + '<span class="tw-bell-n" hidden></span>';
+  const nw = window as unknown as { __tvNotes?: (r: DOMRect) => void; __tvNotesCount?: (n: number) => void };
+  bell.addEventListener('click', () => setTimeout(() => nw.__tvNotes?.(bell.getBoundingClientRect()), 0)); // after this click has passed the page, which closes an open panel
+  nw.__tvNotesCount = (n) => { const c = bell.querySelector('span')!; c.hidden = !n; c.textContent = n > 9 ? '9+' : String(n); };
+  top.appendChild(bell);
   f.addEventListener('submit', (e) => {
     e.preventDefault(); const q = inp.value.trim().slice(0, 200); if (!q) return;
     const go = (window as unknown as { __tvSearch?: (q: string) => void }).__tvSearch; if (!go) return;

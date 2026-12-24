@@ -85,9 +85,39 @@ public class MainActivity extends Activity {
     /** TurboViewer's own full screen on a video (owner: full screen never worked; a page's request for it is refused unless a touch on that page started it). */
     private boolean ownFull;
 
+    /** The video's window back in its place after a swipe moved it (StatsBridge.videoMove). */
+    private void resetVideoMove() {
+        ytHost.animate().cancel();
+        ytHost.setTranslationY(0f);
+        ytHost.setScaleX(1f);
+        ytHost.setScaleY(1f);
+    }
+
+    private android.view.OrientationEventListener rotation;
+    private boolean wasSideways;
+
+    /** (24 Dec, owner: "when in fullscreen rotating your screen should exit out of fullscreen") Full screen from the button or a swipe holds the screen in
+     *  landscape, so Android says nothing when the phone is turned upright: the sensor does. It counts once the phone has been held sideways. */
+    private void watchRotation(boolean on) {
+        if (rotation != null) { rotation.disable(); rotation = null; }
+        wasSideways = false;
+        if (!on) return;
+        rotation = new android.view.OrientationEventListener(this) {
+            @Override
+            public void onOrientationChanged(int deg) {
+                if (deg == ORIENTATION_UNKNOWN) return; // lying flat
+                if (Policy.sideways(deg)) wasSideways = true;
+                else if (wasSideways && Policy.upright(deg)) ui.post(() -> { if (ownFull) setOwnFull(false, false); });
+            }
+        };
+        if (rotation.canDetectOrientation()) rotation.enable();
+    }
+
     private void setOwnFull(boolean on, boolean lock) {
         if (on == ownFull) return;
         ownFull = on;
+        resetVideoMove();
+        watchRotation(on && lock);
         applyLift(); // the player-only layout gives way to full screen's (and comes back after it)
         if (on) {
             if (lock) setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
@@ -1116,6 +1146,12 @@ public class MainActivity extends Activity {
     private boolean miniAnimating;
     private android.animation.ValueAnimator miniAnim;
 
+    /** The corner player: {page width, page height, width, height, edge gap}. (24 Dec, owner: "cuts the bottom in landscape") YouTube's page behind it always keeps
+     *  the phone's upright shape: laid out as wide as a sideways phone, its 16:9 strip was taller than the screen and lost its lower part. */
+    private int[] miniBox() {
+        return Policy.miniBox(content.getWidth(), content.getHeight(), dp(12));
+    }
+
     private void animateToMini() {
         final int pw = content.getWidth(), ph = content.getHeight();
         if (pw <= 0 || ph <= 0) {
@@ -1123,14 +1159,19 @@ public class MainActivity extends Activity {
             updateWatchUi();
             return;
         }
-        final int strip = Math.round(pw * 9f / 16f), mw = Math.round(pw * 0.58f), m = dp(12);
-        final int mh = Math.round(strip * (mw / (float) pw));
+        final int[] box = miniBox();
+        final int gw = box[0], mw = box[2], mh = box[3], m = box[4];
+        // it starts from where the video is now, a swipe down included (videoMove)
+        final float k0 = ytHost.getScaleX();
+        final int w0 = Math.round((pw > ph ? ph * 16f / 9f : pw) * k0), h0 = Math.round(w0 * 9f / 16f), left0 = (pw - w0) / 2;
+        final int top0 = Math.max(0, Math.round(ytHost.getTranslationY() + ytHost.getPivotY() * (1f - k0)));
+        resetVideoMove();
         final int endLeft = pw - mw - m, endTop = ph - mh - m;
         yt.setTranslationY(0f);
         yt.setPivotX(0f);
         yt.setPivotY(0f);
         FrameLayout.LayoutParams page = (FrameLayout.LayoutParams) yt.getLayoutParams();
-        if (page.width != pw || page.height != ph) yt.setLayoutParams(new FrameLayout.LayoutParams(pw, ph));
+        if (page.width != gw || page.height != box[1]) yt.setLayoutParams(new FrameLayout.LayoutParams(gw, box[1]));
         yt.setOnTouchListener(watchReady || statsWatch ? (v, ev) -> true : null);
         final float r = dp(14);
         ytHost.setOutlineProvider(new android.view.ViewOutlineProvider() {
@@ -1159,13 +1200,13 @@ public class MainActivity extends Activity {
         a.setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f));
         a.addUpdateListener(an -> {
             float f = (Float) an.getAnimatedValue();
-            int w = Math.round(pw + (mw - pw) * f), h = Math.round(strip + (mh - strip) * f);
+            int w = Math.round(w0 + (mw - w0) * f), h = Math.round(h0 + (mh - h0) * f);
             FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(w, h, Gravity.TOP | Gravity.START);
-            lp.leftMargin = Math.round(endLeft * f);
-            lp.topMargin = Math.round(endTop * f);
+            lp.leftMargin = Math.round(left0 + (endLeft - left0) * f);
+            lp.topMargin = Math.round(top0 + (endTop - top0) * f);
             ytHost.setLayoutParams(lp);
             if (watchWeb != null && !statsWatch) watchWeb.setLayoutParams(new FrameLayout.LayoutParams(lp));
-            float k = w / (float) pw;
+            float k = w / (float) gw;
             yt.setScaleX(k);
             yt.setScaleY(k);
         });
@@ -1185,13 +1226,15 @@ public class MainActivity extends Activity {
     private void layoutMini() {
         int pw = content.getWidth(), ph = content.getHeight();
         if (pw <= 0 || ph <= 0) { content.post(this::layoutMini); return; }
-        int strip = Math.round(pw * 9f / 16f), mw = Math.round(pw * 0.58f), m = dp(12);
-        float k = mw / (float) pw;
-        FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(mw, Math.round(strip * k), Gravity.BOTTOM | Gravity.END);
+        int[] box = miniBox();
+        int mw = box[2], m = box[4];
+        float k = mw / (float) box[0];
+        resetVideoMove();
+        FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(mw, box[3], Gravity.BOTTOM | Gravity.END);
         hp.setMargins(0, 0, m, m);
         if (ytHost.getLayoutParams().width != mw || ytHost.getLayoutParams().height != hp.height) ytHost.setLayoutParams(hp);
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) yt.getLayoutParams();
-        if (lp.width != pw || lp.height != ph) yt.setLayoutParams(new FrameLayout.LayoutParams(pw, ph));
+        if (lp.width != box[0] || lp.height != box[1]) yt.setLayoutParams(new FrameLayout.LayoutParams(box[0], box[1]));
         yt.setPivotX(0f); yt.setPivotY(0f); yt.setScaleX(k); yt.setScaleY(k);
         // the corner window is not a scrolling page: touches are swallowed (our own screen over it handles taps), so dragging on it never scrolls the video page (owner: the miniplayer scrolled)
         yt.setOnTouchListener(watchReady || statsWatch ? (v, ev) -> true : null);
@@ -1764,6 +1807,22 @@ public class MainActivity extends Activity {
                 ytShorts.animate().cancel();
                 if (ms > 0) ytShorts.animate().translationY(px).alpha(1f).setDuration(ms).start();
                 else { ytShorts.setAlpha(1f); ytShorts.setTranslationY(px); }
+            });
+        }
+
+        /** (24 Dec) A swipe on the video moves YouTube's view with our page's video box: y and pivotY in CSS px, scale around the middle of the video;
+         *  ms > 0 animates there. */
+        @JavascriptInterface
+        public void videoMove(float y, float scale, float pivotY, int ms) {
+            if (Float.isNaN(y) || Math.abs(y) > 10000 || !(scale >= 0.3f && scale <= 2f) || Float.isNaN(pivotY) || ms < 0 || ms > 1000) return;
+            ui.post(() -> {
+                if (yt != ytMain || !statsWatch || mini || miniAnimating || inPip) return;
+                float d = getResources().getDisplayMetrics().density;
+                ytHost.animate().cancel();
+                ytHost.setPivotX(ytHost.getWidth() / 2f);
+                ytHost.setPivotY(pivotY * d);
+                if (ms > 0) ytHost.animate().translationY(y * d).scaleX(scale).scaleY(scale).setDuration(ms).setInterpolator(new android.view.animation.PathInterpolator(.2f, .7f, .3f, 1f)).start();
+                else { ytHost.setTranslationY(y * d); ytHost.setScaleX(scale); ytHost.setScaleY(scale); }
             });
         }
 

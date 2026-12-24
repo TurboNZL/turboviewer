@@ -400,12 +400,32 @@ function toggleAcctMenu(btn: HTMLElement): void {
   const bell = framed;
   m.className = 'card tv-acct-menu'; m.setAttribute('role', 'dialog'); m.setAttribute('aria-label', bell ? 'Notifications' : 'Accounts');
   btn.closest('.tv-search')?.appendChild(m);
+  m.classList.toggle('tv-notes', bell);
   btn.setAttribute('aria-expanded', 'true');
   acctMenu = m;
   if (bell) loadNotes();
   fillAcctMenu();
 }
+/** (24 Dec, owner: "I want the notification button on the top bar as well") the same panel under the bell of the player's top bar, over the video screen. */
+function notesOver(r: DOMRect): void {
+  if (acctMenu) { closeAcctMenu(); return; }
+  const m = document.createElement('div');
+  m.className = 'card tv-acct-menu tv-notes tv-notes-over'; m.setAttribute('role', 'dialog'); m.setAttribute('aria-label', 'Notifications');
+  m.style.top = `${Math.round(r.bottom + 6)}px`; m.style.right = `${Math.max(8, Math.round(document.documentElement.clientWidth - r.right))}px`;
+  document.body.appendChild(m); acctMenu = m;
+  loadNotes(); fillAcctMenu();
+  // a press on the player screen is not seen by this page's click handler
+  const away = (e: Event) => { if (acctMenu !== m) { removeEventListener('pointerdown', away, true); return; } if (!e.composedPath().some((x) => x === m || (x as HTMLElement).id === 'bell')) { removeEventListener('pointerdown', away, true); closeAcctMenu(); } };
+  addEventListener('pointerdown', away, true);
+}
+/** How many notifications are unread, on both bells. */
+function notesCount(): void {
+  const n = notes.items.filter((x) => !x.read).length;
+  (window as unknown as { __tvNotesCount?: (n: number) => void }).__tvNotesCount?.(n);
+  const c = document.querySelector<HTMLElement>('[data-acct] .tv-bell-n'); if (c) { c.hidden = !n; c.textContent = n > 9 ? '9+' : String(n); }
+}
 function fillAcctMenu(): void {
+  notesCount();
   if (!acctMenu) return;
   acctMenu.innerHTML = framed ? notesBody(true) : `${acctRows()}<p class="muted small">Your history in TurboViewer stays the same whichever account you use.</p>`;
 }
@@ -423,11 +443,25 @@ function noteAct(x: Note, what: 'read' | 'hide'): void {
   if (what === 'read') x.read = true; else notes.items = notes.items.filter((y) => y !== x);
   setTimeout(() => { actWaiting.delete(n); }, 12_000);
 }
+const NOTE_BELL = '<path d="M10.27 21a2 2 0 0 0 3.46 0"/><path d="M3.26 15.33A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.67C19.41 13.96 18 12.5 18 8A6 6 0 0 0 6 8c0 4.5-1.41 5.96-2.74 7.33"/>';
+function noteRow(x: Note, i: number): string {
+  const face = state.channelPics && x.avatar ? `<img class="avatar avatar-img" loading="lazy" referrerpolicy="no-referrer" src="${esc(x.avatar)}" alt="">` : `<span class="avatar">${icon(NOTE_BELL)}</span>`;
+  const pic = state.thumbs && x.thumb ? `<img class="thumb" loading="lazy" referrerpolicy="no-referrer" src="${esc(x.thumb)}" alt="">` : '';
+  return `<li class="row note${x.read ? '' : ' unread'}${x.path ? ' note-link' : ''}" data-ni="${i}"${x.path ? ` data-yt="${esc(x.path)}" role="link" tabindex="0"` : ''}><i class="note-dot"${x.read ? '' : ' title="New"'}></i>${face}<div class="grow"><div class="t">${esc(x.text)}</div><div class="s">${esc(x.when)}</div></div>${pic}${noteBtns(x, i)}</li>`;
+}
+/** (24 Dec, owner: "make the notification ui and ux better") new ones first under their own heading, a dot on what is unread, a sign-in button where one is
+ *  needed, and the actions as icons that stay at the top while the list scrolls. */
 function notesBody(menu = false): string {
-  const tc = notes.items.map((x, i) => `<li class="row note${x.read ? '' : ' unread'}${x.path ? ' note-link' : ''}" data-ni="${i}"${x.path ? ` data-yt="${esc(x.path)}" role="link" tabindex="0"` : ''}>${state.channelPics && x.avatar ? `<img class="avatar avatar-img" loading="lazy" referrerpolicy="no-referrer" src="${esc(x.avatar)}" alt="">` : '<span class="avatar">•</span>'}<div class="grow"><div class="t">${esc(x.text)}</div><div class="s">${esc(x.when)}</div></div>${state.thumbs && x.thumb ? `<img class="thumb" loading="lazy" referrerpolicy="no-referrer" src="${esc(x.thumb)}" alt="">` : ''}${noteBtns(x, i)}</li>`).join('');
-  const body = notes.state === 'loading' && !tc ? '<p class="muted">Loading…</p>' : notes.state === 'signin' ? '<p class="muted">Sign in to YouTube to see your notifications. You can sign in under Settings › General.</p>' : notes.state === 'failed' ? `<p class="muted">YouTube did not answer (${esc(notes.why || 'no reason given')}).</p>` : tc ? `<ul class="list note-list">${tc}</ul>` : '<p class="muted">No notifications.</p>';
-  const head = `<div class="note-head"><b>Notifications</b><span class="note-acts">${notes.items.some((x) => !x.read && x.rd) ? '<button class="btn btn-ghost small" data-notes-allread>Mark all read</button>' : ''}<button class="btn btn-ghost small" data-notes-reload>Refresh</button><a class="btn btn-ghost small" href="${NOTE_SETTINGS}" data-yt="/account_notifications">Settings</a></span></div>`;
-  return menu ? `${head}${body}` : body;
+  const all = notes.items.map((x, i) => ({ x, i })), fresh = all.filter((n) => !n.x.read), old = all.filter((n) => n.x.read);
+  const part = (t: string, l: typeof all) => (l.length ? `<h3 class="note-part">${t}</h3><ul class="list note-list">${l.map((n) => noteRow(n.x, n.i)).join('')}</ul>` : '');
+  const say = (t: string, more = '', btn = '') => `<div class="note-empty">${icon(NOTE_BELL)}<b>${t}</b>${more ? `<p class="muted">${more}</p>` : ''}${btn}</div>`;
+  const body = !all.length && (notes.state === 'loading' || notes.state === '') ? '<div class="note-skel"></div>'.repeat(4)
+    : notes.state === 'signin' ? say('Sign in to see your notifications', 'They come from your YouTube account.', '<button class="btn btn-accent" data-signin="youtube">Sign in to YouTube</button>')
+    : notes.state === 'failed' && !all.length ? say('YouTube did not answer', esc(notes.why || 'No reason given.'), '<button class="btn" data-notes-reload>Try again</button>')
+    : all.length ? part('New', fresh) + part(fresh.length ? 'Earlier' : '', old).replace('<h3 class="note-part"></h3>', '') : say('Nothing new', 'New videos and replies show up here.');
+  const act = (attr: string, label: string, d: string) => `<button class="btn btn-ghost note-btn" ${attr} aria-label="${label}" title="${label}">${icon(d)}</button>`;
+  const head = `<div class="note-head"><b>Notifications</b><span class="note-acts">${notes.items.some((x) => !x.read && x.rd) ? act('data-notes-allread', 'Mark all as read', '<path d="M18 6 7 17l-5-5"/><path d="m22 10-7.5 7.5L13 16"/>') : ''}${act('data-notes-reload', 'Refresh', '<path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 21v-5h5"/>')}${act('data-yt="/account_notifications"', 'YouTube’s notification settings', '<path d="M4 21v-7"/><path d="M4 10V3"/><path d="M12 21v-9"/><path d="M12 8V3"/><path d="M20 21v-5"/><path d="M20 12V3"/><path d="M2 14h4"/><path d="M10 8h4"/><path d="M18 16h4"/>')}</span></div>`;
+  return menu ? `${head}<div class="note-scroll">${body}</div>` : body;
 }
 function notesCard(): string {
   // the notifications live in the bell on youtube.com (16 Dec); the app only links YouTube's own page
@@ -653,7 +687,7 @@ function cardAction(a: string, id: string, kind: string): void {
     void navigator.clipboard.writeText(url).then(() => toast('Link copied'), () => toast('The browser did not allow copying here.'));
   } else if (a === 'tab') window.open(url, '_blank', 'noopener');
 }
-document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.target as HTMLElement)?.id === 'twChatIn') { e.preventDefault(); startChat(); return; } if (e.key === 'Escape' && cardMenu) closeCardMenu(); else if ((e.key === 'Enter' || e.key === ' ') && (e.target as HTMLElement)?.matches?.('[data-more]')) { e.preventDefault(); e.stopPropagation(); openCardMenu(e.target as HTMLElement); } }, true);
+document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.target as HTMLElement)?.id === 'twChatIn') { e.preventDefault(); startChat(); return; } if (e.key === 'Escape' && cardMenu) closeCardMenu(); else if ((e.key === 'Enter' || e.key === ' ') && (e.target as HTMLElement)?.matches?.('.note-link')) { e.preventDefault(); (e.target as HTMLElement).click(); } else if (e.key === 'Escape' && acctMenu) closeAcctMenu(); else if ((e.key === 'Enter' || e.key === ' ') && (e.target as HTMLElement)?.matches?.('[data-more]')) { e.preventDefault(); e.stopPropagation(); openCardMenu(e.target as HTMLElement); } }, true);
 addEventListener('scroll', () => closeCardMenu(), true);
 // (2026-12-15, owner: the feedback toolbar sat behind the video) the toolbar plugin draws in this page, which is under TurboViewer's watch and Shorts
 // screens on youtube.com; the parent is told where its bar, notes and pins are, and lays this frame over everything clipped to just those boxes
@@ -793,7 +827,8 @@ function feedLists(cards: FeedCard[]): { top: FeedCard[]; shorts: FeedCard[]; re
 /** The search field at the top of Home and You (owner, round 13). Results are still YouTube's own results page for now (our own list is a next step). */
 const BELL_ICON = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></svg>';
 const ACCT_ICON = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="10" r="3"/><path d="M7 20.662V19a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v1.662"/></svg>';
-const searchBar = () => `<form class="tv-search" role="search" id="tvSearch"><input type="search" name="q" enterkeyhint="search" autocomplete="off" placeholder="Search YouTube" aria-label="Search YouTube">${framed ? `<button type="button" class="btn btn-ghost tv-acct" data-acct aria-haspopup="dialog" aria-expanded="false" aria-label="Notifications" title="Notifications">${BELL_ICON}</button>` : canSignIn() ? `<button type="button" class="btn btn-ghost tv-acct" data-acct aria-haspopup="dialog" aria-expanded="false" aria-label="Accounts" title="Accounts">${ACCT_ICON}</button>` : ''}</form>`;
+const bellCount = (): string => { const n = notes.items.filter((x) => !x.read).length; return `<span class="tv-bell-n"${n ? '' : ' hidden'}>${n > 9 ? '9+' : n}</span>`; };
+const searchBar = () => `<form class="tv-search" role="search" id="tvSearch"><input type="search" name="q" enterkeyhint="search" autocomplete="off" placeholder="Search YouTube" aria-label="Search YouTube">${framed ? `<button type="button" class="btn btn-ghost tv-acct" data-acct aria-haspopup="dialog" aria-expanded="false" aria-label="Notifications" title="Notifications">${BELL_ICON}${bellCount()}</button>` : canSignIn() ? `<button type="button" class="btn btn-ghost tv-acct" data-acct aria-haspopup="dialog" aria-expanded="false" aria-label="Accounts" title="Accounts">${ACCT_ICON}</button>` : ''}</form>`;
 // no page header: like TurboMusic, Home starts with the cards (and the search field) (tapping Home in the dock again loads new suggestions)
 const feedWaiting = () => `<div class="card tk-swap feed-wait"><p>Loading YouTube’s suggestions…</p>${inExtension() ? '' : '<p class="muted">If nothing appears, tap Home again.</p>'}</div>`;
 /** Fill one list in place: when the old cards are the start of the new list (Load more), only the new ones are added, with the engine's arrive motion, so the cards already
@@ -2179,6 +2214,8 @@ function wire(): void {
   // the app has a new or longer feed list for our Home
   // the app: a YouTube address that is not a video (a link tapped in another app, the channel on the watch screen), and Back
   (window as unknown as { __tvOpenPath?: (p: string) => void }).__tvOpenPath = (path) => openPath(String(path));
+  (window as unknown as { __tvNotes?: (r: DOMRect) => void }).__tvNotes = notesOver;
+  if (framed) { setTimeout(() => { if (document.visibilityState === 'visible') loadNotes(); }, 5000); setInterval(() => { if (document.visibilityState === 'visible') loadNotes(); }, 10 * 60_000); } // for the count on the bell
   (window as unknown as { __tvBack?: () => boolean }).__tvBack = () => { if (cardMenu) { closeCardMenu(); return true; } if (state.tab !== 'you' || !list) return false; closeList(); return true; };
   (window as unknown as { __tvSearch?: (q: string) => void }).__tvSearch = (q) => { if (!openSearch(q)) openYoutube(`/results?search_query=${encodeURIComponent(q)}`); };
   // (17 Dec, owner: the channel picture on the watch screen sometimes missing) a picture we already have for that channel, from Home or the history

@@ -39,6 +39,18 @@ public class PolicyTest {
     }
 
     @Test
+    public void theCornerPlayerFitsBothWaysUp() {
+        for (int[] win : new int[][]{{1080, 2100}, {2280, 800}, {2280, 1000}}) {
+            int[] b = Policy.miniBox(win[0], win[1], 30);
+            assertTrue(b[1] >= b[0]);
+            assertTrue(b[2] + 30 <= win[0] && b[3] + 30 <= win[1]);
+            assertTrue("the page's 16:9 strip fits its height", b[0] * 9 / 16 <= b[1]);
+        }
+        assertTrue(Policy.sideways(90) && Policy.sideways(270) && !Policy.sideways(45) && !Policy.upright(45));
+        assertTrue(Policy.upright(0) && Policy.upright(350) && !Policy.upright(180));
+    }
+
+    @Test
     public void lookAlikesAndOtherSitesOpenInTheBrowser() {
         for (String h : new String[]{"evilyoutube.com", "youtube.com.evil.example", "notgoogle.com", "example.com", "", null}) assertFalse(String.valueOf(h), Policy.allowedHost(h));
     }

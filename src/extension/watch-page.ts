@@ -21,6 +21,15 @@ const onWatch = (doc: Document) => /^\/watch/.test(doc.defaultView?.location.pat
 const playerOf = (doc: Document) => doc.querySelector('#movie_player, .html5-video-player') as Api | null;
 const idOf = (doc: Document) => /[?&]v=([\w-]{6,20})/.exec(doc.defaultView?.location.search ?? '')?.[1] ?? '';
 
+/** (24 Dec) The address names the next video while the last one is still in the player: its picture and time are not the new one's. Judged by the
+ *  element's source, which YouTube replaces for each video; for ten seconds at most, in case one is ever kept. */
+let srcId = '', srcWas = '', srcAt = 0;
+function oldVideo(id: string, v: HTMLVideoElement): boolean {
+  const src = v.currentSrc || v.src;
+  if (id !== srcId) { srcAt = srcId ? Date.now() : 0; srcId = id; }
+  if (srcAt && src && src === srcWas && Date.now() - srcAt < 10_000) return true;
+  srcAt = 0; srcWas = src; return false;
+}
 /** The state the screen draws (numbers, flags and quality names only). */
 export function watchState(doc: Document): Record<string, unknown> {
   const v = playerVideo(doc), a = playerOf(doc) as HTMLElement | null;
@@ -34,6 +43,7 @@ export function watchState(doc: Document): Record<string, unknown> {
   return {
     on: true, id: idOf(doc), t: Math.round(v.currentTime * 10) / 10, d: Number.isFinite(v.duration) ? Math.round(v.duration * 10) / 10 : 0, live: !Number.isFinite(v.duration),
     paused: v.paused, ended: v.ended, muted: v.muted || v.volume === 0, vol: Math.round(v.volume * 100) / 100, rate: v.playbackRate, q: pi.q || 'auto', qs: pi.qs,
+    old: oldVideo(idOf(doc), v as HTMLVideoElement), rs: v.readyState, sk: v.seeking, ad: !!doc.querySelector('.html5-video-player.ad-showing'), // for the loading sign: what the video is waiting for
     cc: pi.cc, top: Math.round(r.top), left: Math.round(r.left), w: Math.round(r.width), h: Math.round(r.height),
     pic: [Math.round(px), Math.round(py), Math.round(pw), Math.round(ph)], vw: doc.defaultView?.innerWidth ?? 0,
   };
