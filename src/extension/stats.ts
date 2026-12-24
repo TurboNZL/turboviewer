@@ -25,6 +25,7 @@ import { LEGACY_ID, RECORDED_ID, groupOf, groupImports, importIdFor, removeImpor
 import { allWatches, clearWatches, getMeta, putWatches, removeWatches, setMeta } from './db.ts';
 import { findPhones, listenForPhone, type Phone, readSafetyCopy, safetyCopy, type SafetyCopy, autoCheckOn, canUseHelper, helperInfo, installViaHelper, type HelperInfo, canUpdateInPlace, checkNow, currentVersion, installUpdate, isUpdate, lastState, nativeApp, pickFolder, storedFolderName, type UpdateState } from './updater.ts';
 import { qrSvg } from './qr.ts';
+import { cleanAct, cleanDone } from './yt-acts.ts';
 import { cardPath, initialDataFromHtml, parseFeed, type FeedCard } from '../core/feed.ts';
 import { navItems, placeIndicator, setActive, type Screen } from './shell.ts';
 import { wirePreviews, type PreviewProbe } from './preview.ts';
@@ -50,13 +51,20 @@ const hosted = location.hostname === 'www.youtube.com';
 const framed = hosted || (() => { try { return window.top !== window; } catch { return true; } })();
 type HostWin = { __tvHost?: (m: Record<string, unknown>) => void; __tvFromHost?: ((d: unknown) => void)[]; __tvStartTab?: string };
 const hw = window as unknown as HostWin;
+/** Whether YouTube's page behind this one can be asked for signed things (yt-acts.ts): inside youtube.com, and in the app on YouTube's desktop site. */
+const appAct = (): ((json: string) => void) | null => { const n = (globalThis as unknown as { TVNative?: { ytAct?: (j: string) => void; deskSite?: () => boolean } }).TVNative; return n?.ytAct && n.deskSite?.() ? (j) => n.ytAct!(j) : null; };
+const canAct = framed || !!appAct();
+const fromApp: ((d: unknown) => void)[] = [];
+(window as unknown as { __tvActDone?: (json: string) => void }).__tvActDone = (json) => { try { const d = { tvActDone: cleanDone(json) }; for (const f of fromApp) f(d); } catch { /* not an answer */ } };
 /** A message for the youtube.com side (host.ts): a plain call when hosted, a postMessage to the page around the frame otherwise. */
 function toHost(m: Record<string, unknown>): void {
+  if (!framed) { const a = cleanAct(m.tvAct as Parameters<typeof cleanAct>[0]), go = appAct(); if (a && go) go(JSON.stringify(a)); return; }
   if (hosted) { try { hw.__tvHost?.(m); } catch (e) { console.warn('[TurboViewer]', e); } return; }
   try { window.parent.postMessage(m, 'https://www.youtube.com'); } catch { /* the page is gone */ }
 }
 /** What the youtube.com side says to this page. */
 function onHost(f: (d: unknown) => void): void {
+  if (!framed) { fromApp.push(f); return; }
   if (hosted) { (hw.__tvFromHost ??= []).push(f); return; }
   window.addEventListener('message', (e) => { if (e.origin === 'https://www.youtube.com' && e.source === window.parent) f(e.data); });
 }
@@ -92,7 +100,7 @@ const urlTab = hosted ? (hw.__tvStartTab ?? null) : new URLSearchParams(location
 const state = {
   feed: null as null | { cards: FeedCard[]; more: boolean; at: number },
   feedState: '' as '' | 'loading' | 'empty' | 'failed' | 'permission', feedMsg: '',
-  tab: (TABS.some(([id]) => id === urlTab) || urlTab === 'home' || urlTab === 'you' ? urlTab : 'overview') as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], update: null as UpdateState | null, autoUpdate: true, helper: undefined as HelperInfo | null | undefined, safety: undefined as SafetyCopy | null | undefined, safetyOn: true, persisted: undefined as boolean | undefined, copied: false, updateProblem: '', folder: '', updateMsg: '', updateBusy: false, thumbs: true, channelPics: true, opens: 'youtube' as Opens, appFlags: { ownHome: true, ownShorts: true } as Record<string, boolean>, frameProbe: null as { at: number; version: string; probe: Record<string, unknown>[] } | null, previewProbe: null as PreviewProbe | null, deskEvents: [] as Record<string, unknown>[], look: normalizeLook(null) as Look, sync: { address: '', code: '', asking: '', busy: false, msg: '', addrIn: '', codeIn: '', phones: [] as Phone[], finding: false, searched: false, qr: null as null | { link: string; stop: () => void }, pending: null as null | { body: string; code: string; key: string; device: string; count: number }, reply: null as null | ((yes: boolean) => void), auto: false, lastAsker: '' }, paired: [] as Peer[], twChat: { status: '', msg: '', login: '', msgs: [] as ChatMessage[], h: null as ChatHandle | null }, device: 'This browser', account: '', profiles: [] as string[], importAccount: '',
+  tab: (TABS.some(([id]) => id === urlTab) || urlTab === 'home' || urlTab === 'you' ? urlTab : 'overview') as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], update: null as UpdateState | null, autoUpdate: true, helper: undefined as HelperInfo | null | undefined, safety: undefined as SafetyCopy | null | undefined, safetyOn: true, persisted: undefined as boolean | undefined, copied: false, updateProblem: '', folder: '', updateMsg: '', updateBusy: false, thumbs: true, channelPics: true, opens: 'youtube' as Opens, appFlags: { ownHome: true, ownShorts: true, deskSite: true } as Record<string, boolean>, frameProbe: null as { at: number; version: string; probe: Record<string, unknown>[] } | null, previewProbe: null as PreviewProbe | null, deskEvents: [] as Record<string, unknown>[], look: normalizeLook(null) as Look, sync: { address: '', code: '', asking: '', busy: false, msg: '', addrIn: '', codeIn: '', phones: [] as Phone[], finding: false, searched: false, qr: null as null | { link: string; stop: () => void }, pending: null as null | { body: string; code: string; key: string; device: string; count: number }, reply: null as null | ((yes: boolean) => void), auto: false, lastAsker: '' }, paired: [] as Peer[], twChat: { status: '', msg: '', login: '', msgs: [] as ChatMessage[], h: null as ChatHandle | null }, device: 'This browser', account: '', profiles: [] as string[], importAccount: '',
   top: { kind: 'channels' as 'channels' | 'videos' | 'categories', by: 'plays' as 'plays' | 'ms' }, metric: 'auto' as 'auto' | 'plays' | 'ms', historyLimit: 100, notice: null as { kind: 'ok' | 'bad'; text: string } | null,
 };
 
@@ -359,7 +367,7 @@ function signedState(): void {
   try { const j = appNative()?.signedIn?.(); if (j) who = JSON.parse(j) as typeof who; } catch { /* not in the app */ }
 }
 function loadNotes(force = false): void {
-  if (!framed) return; // only inside youtube.com: the call is YouTube's own, made by its page
+  if (!canAct) return; // the call is YouTube's own, made by its page
   if (!force && (notes.state === 'loading' || (notes.at && Date.now() - notes.at < 5 * 60_000))) return;
   notes.state = 'loading'; notes.at = Date.now();
   const n = ++actSeq; actWaiting.set(n, 'notes');
@@ -402,7 +410,7 @@ function toggleAcctMenu(btn: HTMLElement): void {
   const m = document.createElement('div');
   // (16 Dec, owner: "this is where the notifications panel is meant to be - there's already account sign in in settings") on youtube.com the
   // button opens the notifications; in the app (no signed call path for them yet) it keeps the account rows
-  const bell = framed;
+  const bell = canAct;
   m.className = 'card tv-acct-menu'; m.setAttribute('role', 'dialog'); m.setAttribute('aria-label', bell ? 'Notifications' : 'Accounts');
   btn.closest('.tv-search')?.appendChild(m);
   m.classList.toggle('tv-notes', bell);
@@ -432,7 +440,7 @@ function notesCount(): void {
 function fillAcctMenu(): void {
   notesCount();
   if (!acctMenu) return;
-  acctMenu.innerHTML = framed ? notesBody(true) : `${acctRows()}<p class="muted small">Your history in TurboViewer stays the same whichever account you use.</p>`;
+  acctMenu.innerHTML = canAct ? notesBody(true) : `${acctRows()}<p class="muted small">Your history in TurboViewer stays the same whichever account you use.</p>`;
 }
 const NOTE_SETTINGS = 'https://www.youtube.com/account_notifications';
 /** (16 Dec, owner) mark as read and remove, per notification, when YouTube gave the notification those tokens */
@@ -442,7 +450,7 @@ function noteBtns(x: Note, i: number): string {
   return read || hide ? `<span class="note-btns">${read}${hide}</span>` : '';
 }
 function noteAct(x: Note, what: 'read' | 'hide'): void {
-  const token = what === 'read' ? x.rd : x.hide ?? x.hideRec; if (!token || !framed) return;
+  const token = what === 'read' ? x.rd : x.hide ?? x.hideRec; if (!token || !canAct) return;
   const n = ++actSeq; actWaiting.set(n, 'noteact');
   toHost({ tvAct: { a: what === 'hide' && x.hide ? 'fb' : 'noteRead', token, n } }); // both are YouTube's "interaction" request, but for a feedback token
   if (what === 'read') x.read = true; else notes.items = notes.items.filter((y) => y !== x);
@@ -470,7 +478,7 @@ function notesBody(menu = false): string {
 }
 function notesCard(): string {
   // the notifications live in the bell on youtube.com (16 Dec); the app only links YouTube's own page
-  if (!framed) return appNative() ? `<h2>Notifications</h2><div class="card"><button class="btn" data-yt="/feed/notifications">Open YouTube’s notifications</button></div>` : '';
+  if (!canAct) return appNative() ? `<h2>Notifications</h2><div class="card"><button class="btn" data-yt="/feed/notifications">Open YouTube’s notifications</button></div>` : '';
   return '';
 }
 const YOU_LINKS: [string, string, string][] = [
@@ -653,7 +661,7 @@ function openCardMenu(btn: HTMLElement): void {
   const card = state.feed?.cards.find((c) => c.id === id);
   // round 23 (owner): "Not interested" dislikes a video and uses YouTube's own Not interested for a Short; "Don't recommend channel" when YouTube offers it
   const extra: [string, string][] = [...(kind === 'short' ? (card?.ni ? [['ni', 'Not interested'] as [string, string]] : []) : [['ni', 'Not interested'] as [string, string]]), ...(card?.nc ? [['nc', 'Don’t recommend channel'] as [string, string]] : [])];
-  const items: [string, string][] = [...extra, ['wl', 'Save to Watch later'], ...(kind !== 'short' ? [['queue', 'Add to queue'] as [string, string]] : []), ['copy', 'Copy link'], ['tab', 'Open in a new tab']];
+  const items: [string, string][] = [...extra, ['wl', 'Save to Watch later'], ...(kind !== 'short' && framed ? [['queue', 'Add to queue'] as [string, string]] : []), ['copy', 'Copy link'], ...(nativeApp() ? [] : [['tab', 'Open in a new tab'] as [string, string]])];
   const m = document.createElement('div');
   m.className = 'card bt-popover feed-menu'; m.setAttribute('role', 'menu'); m.dataset.for = id;
   m.innerHTML = items.map(([a, t]) => `<button type="button" class="btn btn-ghost" role="menuitem" data-mi="${a}" data-id="${esc(id)}" data-mk="${esc(kind)}">${esc(t)}</button>`).join('');
@@ -669,7 +677,7 @@ function cardAction(a: string, id: string, kind: string): void {
   if (!/^[\w-]{6,20}$/.test(id)) return;
   const path = kind === 'short' ? `/shorts/${id}` : `/watch?v=${id}`, url = `https://www.youtube.com${path}`;
   if (a === 'ni' || a === 'nc') {
-    if (!framed) { toast('This works when TurboViewer is open on youtube.com.'); return; }
+    if (!canAct) { toast('This works when TurboViewer is open on youtube.com.'); return; }
     const card = state.feed?.cards.find((c) => c.id === id);
     const token = a === 'nc' ? card?.nc : kind === 'short' ? card?.ni : '';
     const n = ++actSeq; actWaiting.set(n, a);
@@ -680,7 +688,7 @@ function cardAction(a: string, id: string, kind: string): void {
     return;
   }
   if (a === 'wl') {
-    if (!framed) { toast('Saving to Watch later works when TurboViewer is open on youtube.com.'); return; }
+    if (!canAct) { toast('Saving to Watch later works when TurboViewer is open on youtube.com.'); return; }
     const n = ++actSeq; actWaiting.set(n, id);
     toHost({ tvAct: { a: 'wl', id, n } });
     toast('Saving to Watch later…');
@@ -790,7 +798,7 @@ function feedCardHtml(c: FeedCard, cls = ''): string {
   const chAttr = chPath ? ` data-yt="${esc(chPath)}" data-ch="${esc(c.channelId)}" title="${esc(c.channel || 'Channel')}"` : '';
   const chName = c.kind === 'short' || !c.channel ? '' : chPath ? `<span class="feed-ch"${chAttr}>${esc(c.channel)}</span>` : esc(c.channel);
   const sub = [chName, ...(c.kind === 'short' ? [views] : [views, c.age]).filter(Boolean).map(esc)].filter(Boolean).join(' · ');
-  return `<button class="card bt-tile feed-card${c.kind === 'short' ? ' feed-short' : ''}${cls}" data-yt="${esc(cardPath(c))}" data-key="${esc(c.id)}"><span class="bt-cover feed-cover">${pic}${badge}</span><span class="bt-cap feed-cap">${c.kind !== 'short' && state.channelPics && c.avatar ? `<img class="feed-av${chPath ? ' feed-ch-pic' : ''}" loading="lazy" referrerpolicy="no-referrer" src="${esc(c.avatar)}" alt=""${chAttr}>` : ''}<span class="feed-text"><span class="bt-cap-t feed-t">${esc(c.title || (c.kind === 'short' ? 'Short' : 'Untitled'))}</span>${sub ? `<span class="feed-s muted">${sub}</span>` : ''}</span>${!nativeApp() && (c.kind === 'video' || c.kind === 'short' || c.kind === 'live') ? `<span class="feed-more" role="button" tabindex="0" aria-label="More actions" title="More actions" data-more="${esc(c.id)}" data-mk="${esc(c.kind)}">${icon(MORE_ICON)}</span>` : ''}</span></button>`;
+  return `<button class="card bt-tile feed-card${c.kind === 'short' ? ' feed-short' : ''}${cls}" data-yt="${esc(cardPath(c))}" data-key="${esc(c.id)}"><span class="bt-cover feed-cover">${pic}${badge}</span><span class="bt-cap feed-cap">${c.kind !== 'short' && state.channelPics && c.avatar ? `<img class="feed-av${chPath ? ' feed-ch-pic' : ''}" loading="lazy" referrerpolicy="no-referrer" src="${esc(c.avatar)}" alt=""${chAttr}>` : ''}<span class="feed-text"><span class="bt-cap-t feed-t">${esc(c.title || (c.kind === 'short' ? 'Short' : 'Untitled'))}</span>${sub ? `<span class="feed-s muted">${sub}</span>` : ''}</span>${(!nativeApp() || canAct) && (c.kind === 'video' || c.kind === 'short' || c.kind === 'live') ? `<span class="feed-more" role="button" tabindex="0" aria-label="More actions" title="More actions" data-more="${esc(c.id)}" data-mk="${esc(c.kind)}">${icon(MORE_ICON)}</span>` : ''}</span></button>`;
 }
 /** How many cards fit in one row of the Home grid (the grid's own rule: columns of at least 260 px with 14 px gaps). */
 function feedColumns(): number {
@@ -833,7 +841,7 @@ function feedLists(cards: FeedCard[]): { top: FeedCard[]; shorts: FeedCard[]; re
 const BELL_ICON = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></svg>';
 const ACCT_ICON = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="10" r="3"/><path d="M7 20.662V19a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v1.662"/></svg>';
 const bellCount = (): string => { const n = notes.items.filter((x) => !x.read).length; return `<span class="tv-bell-n"${n ? '' : ' hidden'}>${n > 9 ? '9+' : n}</span>`; };
-const searchBar = () => `<form class="tv-search" role="search" id="tvSearch"><input type="search" name="q" enterkeyhint="search" autocomplete="off" placeholder="Search YouTube" aria-label="Search YouTube">${framed ? `<button type="button" class="btn btn-ghost tv-acct" data-acct aria-haspopup="dialog" aria-expanded="false" aria-label="Notifications" title="Notifications">${BELL_ICON}${bellCount()}</button>` : canSignIn() ? `<button type="button" class="btn btn-ghost tv-acct" data-acct aria-haspopup="dialog" aria-expanded="false" aria-label="Accounts" title="Accounts">${ACCT_ICON}</button>` : ''}</form>`;
+const searchBar = () => `<form class="tv-search" role="search" id="tvSearch"><input type="search" name="q" enterkeyhint="search" autocomplete="off" placeholder="Search YouTube" aria-label="Search YouTube">${canAct ? `<button type="button" class="btn btn-ghost tv-acct" data-acct aria-haspopup="dialog" aria-expanded="false" aria-label="Notifications" title="Notifications">${BELL_ICON}${bellCount()}</button>` : canSignIn() ? `<button type="button" class="btn btn-ghost tv-acct" data-acct aria-haspopup="dialog" aria-expanded="false" aria-label="Accounts" title="Accounts">${ACCT_ICON}</button>` : ''}</form>`;
 // no page header: like TurboMusic, Home starts with the cards (and the search field) (tapping Home in the dock again loads new suggestions)
 const feedWaiting = () => `<div class="card tk-swap feed-wait"><p>Loading YouTube’s suggestions…</p>${inExtension() ? '' : '<p class="muted">If nothing appears, tap Home again.</p>'}</div>`;
 /** Fill one list in place: when the old cards are the start of the new list (Load more), only the new ones are added, with the engine's arrive motion, so the cards already
@@ -1104,9 +1112,9 @@ const applyForInsights = () => filterWatches(visible(), { ...state.filter, range
 let ytHist: { state: '' | 'loading' | 'ok' | 'failed' | 'signin'; cards: FeedCard[]; at: number } = { state: '', cards: [], at: 0 };
 let recordOff = false;
 function loadYtHistory(force = false): void {
-  if ((!framed && !appNative()?.loadOwn) || ytHist.state === 'loading' || (!force && ytHist.at && Date.now() - ytHist.at < 5 * 60_000)) return;
+  if ((!canAct && !appNative()?.loadOwn) || ytHist.state === 'loading' || (!force && ytHist.at && Date.now() - ytHist.at < 5 * 60_000)) return;
   ytHist = { ...ytHist, state: 'loading', at: Date.now() };
-  if (!framed) { appNative()!.loadOwn!('history'); setTimeout(() => { if (ytHist.state === 'loading') { ytHist = { ...ytHist, state: 'failed' }; if (state.tab === 'history') render(); } }, 20_000); return; }
+  if (!canAct) { appNative()!.loadOwn!('history'); setTimeout(() => { if (ytHist.state === 'loading') { ytHist = { ...ytHist, state: 'failed' }; if (state.tab === 'history') render(); } }, 20_000); return; }
   const n = ++actSeq; actWaiting.set(n, 'yhist');
   toHost({ tvAct: { a: 'yhist', n } });
   setTimeout(() => { if (actWaiting.delete(n)) { ytHist = { ...ytHist, state: 'failed' }; if (state.tab === 'history') render(); } }, 15_000);
@@ -1116,7 +1124,7 @@ function historyHead(): string {
 }
 /** YouTube's own history, minus what this history already has: YouTube gives no time for each entry, so these are listed after ours in YouTube's order */
 function ytHistoryCard(): string {
-  if (!framed && !appNative()?.loadOwn) return '';
+  if (!canAct && !appNative()?.loadOwn) return '';
   if (ytHist.state === 'loading' && !ytHist.cards.length) return '<h2>From YouTube’s history</h2><p class="muted">Loading…</p>';
   if (ytHist.state === 'signin') return '<h2>From YouTube’s history</h2><p class="muted">Sign in to YouTube to see its history here.</p>';
   if (ytHist.state === 'failed' && !ytHist.cards.length) return '<h2>From YouTube’s history</h2><p class="muted">YouTube did not send its history. <button class="btn btn-ghost small" data-yhist-reload>Try again</button></p>';
@@ -1212,7 +1220,8 @@ function appOnly(): string {
   const f = state.appFlags;
   return `<h2>TurboViewer’s own screens</h2><div class="card">${sw('flag-ownHome', f.ownHome, 'TurboViewer’s own Home', 'Home shows YouTube’s suggestions as the app’s own list, in your theme. YouTube still loads behind it; tap a video to watch it there.')}
   ${sw('flag-ownShorts', f.ownShorts, 'TurboViewer’s Shorts controls', 'Title, likes, comments and the position bar on a Short are drawn by TurboViewer in your theme. Switch it off for YouTube’s own.')}
-  ${sw('lk-player', state.look.ownPlayer, 'TurboViewer’s player controls', 'On a video page, YouTube’s own controls are hidden and TurboViewer’s are drawn over the video in your theme: play, seek, ±10 s, mute, speed, quality, captions, full screen. Swipe down on the video to play it in a corner player while you browse. YouTube still plays the video itself.')}</div>
+  ${sw('lk-player', state.look.ownPlayer, 'TurboViewer’s player controls', 'On a video page, YouTube’s own controls are hidden and TurboViewer’s are drawn over the video in your theme: play, seek, ±10 s, mute, speed, quality, captions, full screen. Swipe down on the video to play it in a corner player while you browse. YouTube still plays the video itself.')}
+  ${sw('flag-deskSite', f.deskSite, 'Use YouTube’s desktop site behind the app', 'The app’s hidden YouTube pages are the computer version: the full quality list, comments you can like and answer, notifications and Watch later. Switch it off for the phone version if videos do not play well here.')}</div>
   <h2>Ad blocking</h2><div class="card">${sw('adsOn', n.adsBlocked(), 'Block ads and trackers on YouTube', 'Filter lists run inside the app; switching it off reloads the page.')}</div>
   <h2>Picture in picture</h2><div class="card">${sw('pipOn', n.pipAuto?.() ?? true, 'Keep a video playing in a small window when I leave the app')}</div>`;
 }
@@ -2292,7 +2301,7 @@ function wire(): void {
   // the app: a YouTube address that is not a video (a link tapped in another app, the channel on the watch screen), and Back
   (window as unknown as { __tvOpenPath?: (p: string) => void }).__tvOpenPath = (path) => openPath(String(path));
   (window as unknown as { __tvNotes?: (r: DOMRect) => void }).__tvNotes = notesOver;
-  if (framed) { setTimeout(() => { if (document.visibilityState === 'visible') loadNotes(); }, 5000); setInterval(() => { if (document.visibilityState === 'visible') loadNotes(); }, 10 * 60_000); } // for the count on the bell
+  if (canAct) { setTimeout(() => { if (document.visibilityState === 'visible') loadNotes(); }, framed ? 5000 : 12_000); setInterval(() => { if (document.visibilityState === 'visible') loadNotes(); }, 10 * 60_000); } // for the count on the bell
   (window as unknown as { __tvBack?: () => boolean }).__tvBack = () => { const sc = (window as unknown as { __tvScanClose?: () => boolean }).__tvScanClose; if (sc) return sc(); if (state.tab === 'data') { state.tab = 'yt'; render(); jumpTop(); return true; } if (cardMenu) { closeCardMenu(); return true; } if (state.tab !== 'you' || !list) return false; closeList(); return true; };
   (window as unknown as { __tvSearch?: (q: string) => void }).__tvSearch = (q) => { if (!openSearch(q)) openYoutube(`/results?search_query=${encodeURIComponent(q)}`); };
   // (17 Dec, owner: the channel picture on the watch screen sometimes missing) a picture we already have for that channel, from Home or the history

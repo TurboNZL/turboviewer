@@ -10,7 +10,7 @@ export interface CommentDone { n: number; ok: boolean; why?: 'signin' | 'gone' |
 
 const CSS_ID = 'tv-ytc-css';
 // Unseen is not `display:none`: YouTube loads comments only when they are laid out and in the window. The part that asks for the next page is kept at the top.
-const CSS = 'html.tv-ytc.tv-ytc.tv-ytc.tv-ytc ytd-comments#comments{display:block!important;position:fixed!important;left:0!important;top:0!important;width:640px!important;z-index:-1!important;pointer-events:none!important}'
+const CSS = 'html.tv-ytc.tv-ytc.tv-ytc.tv-ytc ytd-comments#comments{display:block!important;position:fixed!important;left:0!important;top:0!important;width:640px!important;z-index:-1!important;opacity:0!important;pointer-events:none!important}'
   + 'html.tv-ytc ytd-comments ytd-continuation-item-renderer{position:fixed!important;left:0!important;top:0!important;width:300px!important;height:60px!important;display:block!important}';
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));

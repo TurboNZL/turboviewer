@@ -60,7 +60,12 @@ import java.util.Collections;
  * The history is in {@link NativeStore}; the web half is built by scripts/build.mjs into assets/web.
  */
 public class MainActivity extends Activity {
-    private static final String HOME = "https://m.youtube.com/";
+    /** (24 Dec, owner: "do a players and all move to desktop now") The hidden YouTube pages are its desktop site, unless Settings says the phone's. */
+    private volatile boolean deskSite = true;
+
+    private String base() { return deskSite ? "https://www.youtube.com" : "https://m.youtube.com"; }
+
+    private String home() { return base() + "/"; }
     private static final String STATS_URL = "https://appassets.androidplatform.net/assets/web/stats.html";
     private static final String DOCK_URL = "https://appassets.androidplatform.net/assets/web/dock.html";
     private static final String WATCH_URL = "https://appassets.androidplatform.net/assets/web/watch-ui.html";
@@ -369,11 +374,11 @@ public class MainActivity extends Activity {
         lanSync.name = android.os.Build.MODEL == null ? "Phone" : android.os.Build.MODEL;
         lanSync.linker = this::linkAnswer;
         Uri start = getIntent() == null ? null : getIntent().getData();
-        if (start != null && "turboviewer".equals(start.getScheme())) { yt.loadUrl(HOME); handlePairing(start); return; }
+        if (start != null && "turboviewer".equals(start.getScheme())) { yt.loadUrl(home()); handlePairing(start); return; }
         String link = start == null ? null : Policy.appPath(start.toString());
         boolean deep = link != null;
         // a link that opens the app goes straight to our own screen for it (24 Dec); YouTube's Home loads behind unless the main view plays the video
-        if (!deep || !Policy.pageKind("https://m.youtube.com" + link).equals("watch")) yt.loadUrl(HOME);
+        if (!deep || !Policy.pageKind("https://m.youtube.com" + link).equals("watch")) yt.loadUrl(home());
         // a cold start opens TurboViewer's own Home, not YouTube's page behind it (owner, round 13)
         // YouTube must load VISIBLE once: a WebView hidden from the start counts as a hidden page, and YouTube then holds back the Home data our list
         // is built from (2026.12.22 opened with nothing loading). It stays visible under the stats page until the Home cards arrive.
@@ -398,7 +403,7 @@ public class MainActivity extends Activity {
         shortsPreloading = true;
         ytShorts.setTranslationZ(-1f);
         ytShorts.setVisibility(View.VISIBLE);
-        ytShorts.loadUrl(HOME.substring(0, HOME.length() - 1) + "/shorts");
+        ytShorts.loadUrl(base() + "/shorts");
         mark("shortsPreload");
     }
 
@@ -484,7 +489,7 @@ public class MainActivity extends Activity {
             if (urlShorts.isEmpty()) { // the Shorts view has not been used yet: load it
                 yt.evaluateJavascript("window.__tvHold=false", null);
                 show(false);
-                yt.loadUrl(HOME.substring(0, HOME.length() - 1) + path);
+                yt.loadUrl(base() + path);
                 return;
             }
         } else {
@@ -495,8 +500,14 @@ public class MainActivity extends Activity {
         // unseen ("nothing happened on screen, but I could hear the video"), and the You screen's History link reloaded Home
         openingYoutube = !path.equals("/");
         try { show(false); } finally { openingYoutube = false; }
+        if (viewKind().equals("signin") && yt == ytMain) { // left Google's sign-in open: its page knows none of our moves
+            signingIn = false;
+            siteAgent(ytMain, deskSite);
+            yt.loadUrl(base() + path);
+            return;
+        }
         if (currentUrl.isEmpty()) { // nothing loaded yet (the app was opened by a link): there is no page to ask
-            yt.loadUrl(HOME.substring(0, HOME.length() - 1) + path);
+            yt.loadUrl(base() + path);
             return;
         }
         String cur = Uri.parse(currentUrl).getPath();
@@ -579,8 +590,8 @@ public class MainActivity extends Activity {
 
     private void feedFromBackground(boolean reload) {
         String cur = Uri.parse(urlFeed.isEmpty() ? "about:blank" : urlFeed).getPath();
-        boolean onHome = urlFeed.startsWith("https://m.youtube.com") && (cur == null || cur.isEmpty() || cur.equals("/"));
-        if (reload || !onHome) { feeds.remove("home"); ytFeed.loadUrl(HOME); }
+        boolean onHome = urlFeed.startsWith(base()) && (cur == null || cur.isEmpty() || cur.equals("/"));
+        if (reload || !onHome) { feeds.remove("home"); feedLoad(home()); }
         else ytFeed.evaluateJavascript("window.__tvFeedMore&&window.__tvFeedMore()", null);
         addEvent("{\"e\":\"feed-background\",\"reload\":" + (reload || !onHome) + "}");
     }
@@ -605,11 +616,60 @@ public class MainActivity extends Activity {
     }
 
     private void setupYoutube() {
+        deskSite = !"false".equals(store.getMeta("deskSite").trim());
         setupYtView(ytMain);
         setupYtView(ytShorts);
         setupYtView(ytFeed);
         ytFeed.getSettings().setMediaPlaybackRequiresUserGesture(true);
         installScripts();
+    }
+
+    private String phoneAgent;
+    private androidx.webkit.UserAgentMetadata phoneMeta;
+
+    /** What a YouTube view says it is: a computer (YouTube then sends its desktop site) or the phone's browser. */
+    private void siteAgent(WebView v, boolean desk) {
+        WebSettings s = v.getSettings();
+        boolean meta = WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA);
+        if (phoneAgent == null) {
+            phoneAgent = Policy.browserUserAgent(s.getUserAgentString());
+            if (meta) phoneMeta = androidx.webkit.WebSettingsCompat.getUserAgentMetadata(s);
+        }
+        s.setUserAgentString(desk ? Policy.desktopUserAgent(phoneAgent) : phoneAgent);
+        if (meta && phoneMeta != null) androidx.webkit.WebSettingsCompat.setUserAgentMetadata(s, !desk ? phoneMeta : new androidx.webkit.UserAgentMetadata.Builder(phoneMeta).setMobile(false).setPlatform("Linux").setPlatformVersion("").setModel("").build());
+    }
+
+    /** Google's sign-in is open in the main view, as the phone's browser (the way it is known to work); YouTube's desktop site comes back after it. */
+    private boolean signingIn;
+
+    private void signedInAgain(String url) {
+        if (!signingIn || Policy.pageKind(url).equals("signin") || Policy.pageKind(url).isEmpty()) return;
+        signingIn = false;
+        siteAgent(ytMain, deskSite);
+        ui.post(() -> ytMain.loadUrl(home()));
+    }
+
+    /** The other site from now on: every hidden page starts over. */
+    private void setDeskSite(boolean on) {
+        if (on == deskSite) return;
+        deskSite = on;
+        if (mini) exitMini();
+        for (WebView v : new WebView[]{ytMain, ytShorts, ytFeed}) siteAgent(v, on);
+        feeds.clear();
+        urlShorts = "";
+        pathShorts = "";
+        ytShorts.loadUrl("about:blank");
+        ytFeed.loadUrl("about:blank");
+        ytMain.loadUrl(home());
+    }
+
+    /** The background view's page goes when it has not been asked for a while: a desktop page holds about 100 MB. */
+    private final Runnable feedIdle = () -> { urlFeed = ""; ytFeed.loadUrl("about:blank"); };
+
+    private void feedLoad(String url) {
+        ui.removeCallbacks(feedIdle);
+        ui.postDelayed(feedIdle, 10 * 60 * 1000);
+        ytFeed.loadUrl(url);
     }
 
     private void setupYtView(final WebView yv) {
@@ -624,7 +684,7 @@ public class MainActivity extends Activity {
         s.setAllowContentAccess(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         // Google refuses to sign in inside an embedded WebView and recognises one by "; wv)" in the user agent; present as the browser it is.
-        s.setUserAgentString(Policy.browserUserAgent(s.getUserAgentString()));
+        siteAgent(yv, deskSite);
         CookieManager cm = CookieManager.getInstance();
         cm.setAcceptCookie(true);
         cm.setAcceptThirdPartyCookies(yv, true);
@@ -652,6 +712,7 @@ public class MainActivity extends Activity {
             @Override
             public void onPageStarted(WebView v, String url, Bitmap icon) {
                 String nu = url == null ? "" : url;
+                if (v == ytMain) signedInAgain(nu);
                 if (v == ytFeed) { urlFeed = nu; }
                 else if (v == ytMain) {
                     urlMain = nu;
@@ -1536,6 +1597,13 @@ public class MainActivity extends Activity {
             });
         }
 
+        /** The answer to a ytAct. */
+        @JavascriptInterface
+        public void actDone(String json) {
+            if (json == null || json.length() > 2_000_000) return;
+            ui.post(() -> stats.evaluateJavascript("window.__tvActDone&&__tvActDone(" + JSONObject.quote(json) + ")", null));
+        }
+
         /** The video's state from the page (watch-page.ts), for the app's own player screen. */
         @JavascriptInterface
         public void watch(String json) {
@@ -1943,7 +2011,7 @@ public class MainActivity extends Activity {
             if (json == null || json.length() > 16000) return; // a reply's token or a comment's text is long (600 dropped them)
             ui.post(() -> {
                 if ("watch".equals(kind)) {
-                    if (json.startsWith("{\"a\":\"cact\"")) { commentCmd(json); return; }
+                    if (!deskSite && json.startsWith("{\"a\":\"cact\"")) { commentCmd(json); return; } // on the desktop site the video's own page has the buttons
                     if (json.length() > 600 || !watchAppCmd(json)) ytMain.evaluateJavascript("window.__tvWatchCmd&&__tvWatchCmd(" + JSONObject.quote(json) + ")", null);
                 } else if ("shorts".equals(kind)) {
                     if (json.contains("\"next\"")) shortsStepStart(1);
@@ -2125,6 +2193,20 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public boolean deskSite() { return deskSite; }
+
+        /** Something signed that YouTube's page does for us (yt-acts.ts, which checks it): in the main view, or the background one while that is elsewhere. */
+        @JavascriptInterface
+        public void ytAct(String json) {
+            if (json == null || json.length() > 6000 || !deskSite) return;
+            ui.post(() -> {
+                WebView v = urlMain.startsWith(base()) ? ytMain : ytFeed;
+                if (v == ytFeed && !urlFeed.startsWith(base())) feedLoad(home());
+                v.evaluateJavascript("document.dispatchEvent(new CustomEvent('tv-act',{detail:" + JSONObject.quote(json) + "}))", null);
+            });
+        }
+
+        @JavascriptInterface
         public String model() { return android.os.Build.MODEL == null ? "Phone" : android.os.Build.MODEL; }
 
         @JavascriptInterface
@@ -2206,7 +2288,7 @@ public class MainActivity extends Activity {
                 if (mini || currentPath.startsWith("/watch") || yt != ytMain) { feedFromBackground(false); return; }
                 String cur = Uri.parse(currentUrl).getPath();
                 // the hidden page moved on (Shorts, a video): bring YouTube's Home back first; its fresh list replaces ours
-                if (cur == null || !cur.equals("/")) { feeds.remove("home"); yt.loadUrl(HOME); }
+                if (cur == null || !cur.equals("/")) { feeds.remove("home"); yt.loadUrl(home()); }
                 else yt.evaluateJavascript("window.__tvFeedMore&&window.__tvFeedMore()", null);
             });
         }
@@ -2218,7 +2300,7 @@ public class MainActivity extends Activity {
                 // a video in the corner player lives in the same view: loading Home there would end it (owner, round 22: the corner player vanished on Home)
                 if (mini || currentPath.startsWith("/watch") || yt != ytMain) { feedFromBackground(true); return; }
                 feeds.remove("home");
-                yt.loadUrl(HOME);
+                yt.loadUrl(home());
             });
         }
 
@@ -2226,7 +2308,7 @@ public class MainActivity extends Activity {
          *  page's name. (24 Dec) It used to be the main view: refused while a video played (YouTube's page opened over it instead), and Back then showed that page. */
         private boolean loadPage(String page, String path) {
             feeds.remove(page);
-            runOnUiThread(() -> ytFeed.loadUrl(HOME.substring(0, HOME.length() - 1) + path));
+            runOnUiThread(() -> feedLoad(base() + path));
             return true;
         }
 
@@ -2369,6 +2451,8 @@ public class MainActivity extends Activity {
                 try { show(false); } finally { openingYoutube = false; }
                 // "youtube-switch": Google's account chooser (pick or add another account); anything else signs in
                 String page = "youtube-switch".equals(which) ? "AccountChooser" : "ServiceLogin";
+                signingIn = true;
+                siteAgent(ytMain, false);
                 yt.loadUrl("https://accounts.google.com/" + page + "?service=youtube&continue=" + Uri.encode("https://m.youtube.com/"));
             });
         }
@@ -2411,7 +2495,7 @@ public class MainActivity extends Activity {
         /** The web settings page's switches for own Home, Shorts controls and the themed dock. */
         @JavascriptInterface
         public void setFlag(String key, boolean on) {
-            if (!key.equals("ownHome") && !key.equals("ownShorts")) return;
+            if (!key.equals("ownHome") && !key.equals("ownShorts") && !key.equals("deskSite")) return;
             runOnUiThread(() -> applyFlag(key, on));
         }
 
@@ -2795,6 +2879,7 @@ public class MainActivity extends Activity {
     private void applyFlag(String key, boolean on) {
         store.setMeta(key, on ? "true" : "false");
         if (key.equals("ownShorts")) setOwnShorts(on);
+        if (key.equals("deskSite")) setDeskSite(on);
     }
 
     /** Set while a YouTube page is being opened on purpose (a card, a link): show(false) must not turn that into our Home (round 22). */

@@ -6,6 +6,7 @@ lookDefaults.ownPlayer = true; // the app's player is TurboViewer's unless the p
 import { startShorts } from './shorts.ts';
 import { startFeeds } from './feed-collect.ts';
 import { startShortsPage } from './shorts-page.ts';
+import { startActs } from './yt-acts.ts';
 import type { Watch } from '../core/model.ts';
 
 /**
@@ -15,7 +16,7 @@ import type { Watch } from '../core/model.ts';
  * It also puts the app's look on the page (`__tvLook`) and smooths out Shorts (shorts.ts), reporting what it did through `TVBridge.event`,
  * and collects the feed pages' cards for the app's own Home (feed-collect.ts, `TVBridge.feed`).
  */
-declare global { interface Window { TVBridge?: { post(json: string): void; event?(json: string): void; feed?(page: string, json: string): void }; __TV_DEVICE?: string; __TV_ACCOUNT?: string; __TV_LOOK?: unknown; __tvStarted?: boolean; __tvLook?: (l: unknown) => void; __tvLookInfo?: () => Record<string, number | boolean> } }
+declare global { interface Window { TVBridge?: { post(json: string): void; event?(json: string): void; feed?(page: string, json: string): void; actDone?(json: string): void }; __TV_DEVICE?: string; __TV_ACCOUNT?: string; __TV_LOOK?: unknown; __tvStarted?: boolean; __tvLook?: (l: unknown) => void; __tvLookInfo?: () => Record<string, number | boolean> } }
 
 if (!window.__tvStarted) {
   window.__tvStarted = true;
@@ -42,8 +43,27 @@ if (!window.__tvStarted) {
   // the YouTube half of the app's own Shorts screen (the app's page draws the controls; this hides YouTube's and does what that page asks)
   startShortsPage(window as never, ev);
 
+  if (location.hostname === 'www.youtube.com') deskPage();
   startFeeds(window, (page, json) => {
     if (!window.TVBridge?.feed) return false;
     try { window.TVBridge.feed(page, json); return true; } catch { return false; }
   });
+}
+
+/**
+ * (24 Dec, owner: "do a players and all move to desktop now") The app's hidden pages are YouTube's desktop site. Its Shorts page is a phone-sized box in a
+ * larger page: the player fills our view instead (its scroller keeps its own overflow, or YouTube cannot step to the next Short). Nothing it pops up may cover the video, which is the one thing seen of it.
+ */
+function deskPage(): void {
+  const st = document.createElement('style'); st.id = 'tv-desk-phone-css';
+  const S = 'html.tv-own-shorts', P = `${S} ytd-shorts #shorts-player`;
+  st.textContent = `${S} :has(#shorts-player){transform:none!important;filter:none!important;contain:none!important;perspective:none!important;will-change:auto!important;border-radius:0!important}`
+    + `${P}{position:fixed!important;left:0!important;top:0!important;width:100vw!important;height:100vh!important;max-width:none!important;max-height:none!important;border-radius:0!important;background:#000!important;z-index:2147483000!important}`
+    + `${P} .html5-video-container,${P} video{position:absolute!important;left:0!important;top:0!important;width:100%!important;height:100%!important;object-fit:contain!important;transform:none!important}`
+    + `${P}>:not(.html5-video-container):not(.ytp-caption-window-container){opacity:0!important;pointer-events:none!important}`
+    + ':is(html.tv-own-player,html.tv-own-shorts) :is(ytd-popup-container,tp-yt-iron-overlay-backdrop,ytd-miniplayer,.ytp-miniplayer-ui){display:none!important}'
+    + 'html.tv-own-player :has(#movie_player){transform:none!important;filter:none!important;contain:none!important;perspective:none!important;will-change:auto!important}';
+  const put = () => { const h = document.head || document.documentElement; if (h && !st.isConnected) h.appendChild(st); };
+  put(); document.addEventListener('DOMContentLoaded', put);
+  startActs((type, detail) => { if (type === 'tv-act-done') try { window.TVBridge?.actDone?.(detail); } catch { /* the app is gone */ } });
 }

@@ -115,7 +115,7 @@ export function startShortsPage(w: W, report: (e: Ev) => void): void {
   const domTitle = () => (q('yt-shorts-video-title-view-model')?.textContent || '').trim().slice(0, 300);
   // (round 23) the handle the Short's own bar shows (@name) wins over the player data's display name, so every Short names its channel the same way (owner: the first one used the name)
   const handleOr = (dom: string, data?: string): string => (/^@\S+$/.test(dom) ? dom : data || dom);
-  const domChannel = () => (q('yt-reel-channel-bar-view-model a, yt-reel-channel-bar-view-model')?.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 100);
+  const domChannel = () => ([...reelRoot().querySelectorAll('yt-reel-channel-bar-view-model a')].map((a) => (a.textContent || '').trim()).find((t) => t.startsWith('@')) ?? q('yt-reel-channel-bar-view-model')?.textContent ?? '').replace(/\s*Subscribed?$/, '').trim().replace(/\s+/g, ' ').slice(0, 100);
 
   let last = '', lastSent = 0, lastId = '';
   const publish = () => {
@@ -194,20 +194,21 @@ export function startShortsPage(w: W, report: (e: Ev) => void): void {
     const moved = () => shortIdOf(w.location.pathname) !== from;
     const done = (how: string) => { stepping = false; report({ e: 'shorts-step', dir: dir > 0 ? 'next' : 'prev', how, queue: queue.length }); publish(); };
     // a computer's Shorts page has its own up/down buttons beside the Short; the phone's has none (keys, then a swipe)
-    const nav = doc.querySelector<HTMLElement>(dir > 0 ? '#navigation-button-down button, #navigation-button-down' : '#navigation-button-up button, #navigation-button-up');
+    const bs = dir > 0 ? '#navigation-button-down' : '#navigation-button-up';
+    const nav = doc.querySelector<HTMLElement>(bs + ' button') ?? doc.querySelector<HTMLElement>(bs); // the button itself: the box around it comes first in the page and does nothing
     if (nav) nav.click(); else key(dir);
-    w.setTimeout(() => {
-      if (moved()) return done(nav ? 'button' : 'key');
+    // (24 Dec) looked for often and given time: a second way tried while the first was still on its way could go two Shorts on
+    const then = (how: string, ms: number, next: () => void) => { const end = Date.now() + ms; const look = () => { if (moved()) done(how); else if (Date.now() > end) next(); else w.setTimeout(look, 40); }; look(); };
+    then(nav ? 'button' : 'key', nav ? 1100 : 450, () => {
       if (nav) key(dir); else swipe(dir);
-      w.setTimeout(() => {
-        if (moved()) return done(nav ? 'key' : 'swipe');
+      then(nav ? 'key' : 'swipe', 700, () => {
         const id = target(dir, from);
         if (!id) return done('none');
         if (dir < 0) visited.splice(visited.lastIndexOf(from), 1);
         if (!spaNavigate(doc, '/shorts/' + id)) w.location.assign('/shorts/' + id); // YouTube's own move first (no new page)
         done('address');
-      }, 700);
-    }, 450);
+      });
+    });
     return 'started';
   };
   w.__tvShortsGo = go;

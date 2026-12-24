@@ -17,6 +17,7 @@
 import { scopeDocCss } from './css-scope.ts';
 import { goPath, tabFor } from './takeover-paths.ts';
 import { goTo, navLog } from './yt-nav.ts';
+import { cleanAct, cleanDone } from './yt-acts.ts';
 import { tvOff } from './tv-off.ts';
 import { embed, embedAppearance } from './embed.ts';
 
@@ -212,14 +213,7 @@ function start(): void {
     }
     const a = m.tvAct as { a?: unknown; id?: unknown; n?: unknown; token?: unknown; q?: unknown } | undefined;
     if (a) {
-      const n = Number(a.n) || 0;
-      if ((a.a === 'wl' || a.a === 'dislike') && typeof a.id === 'string' && /^[\w-]{6,20}$/.test(a.id)) act({ a: a.a, id: a.id, n });
-      else if (a.a === 'search' && typeof a.q === 'string' && a.q.trim() && a.q.length <= 200) act({ a: 'search', q: a.q, n });
-      else if (a.a === 'notes') act({ a: 'notes', n });
-      else if (a.a === 'yhist') act({ a: 'yhist', n }); // (24 Dec) this and noteRead were never let through, so YouTube's history and Mark as read could not work
-      else if (a.a === 'noteRead' && typeof a.token === 'string' && /^[A-Za-z0-9_\-=%+/]{20,4000}$/.test(a.token)) act({ a: 'noteRead', token: a.token, n });
-      else if (a.a === 'list' && typeof a.id === 'string' && /^[\w-]{2,64}$/.test(a.id)) act({ a: 'list', id: a.id, n });
-      else if (a.a === 'fb' && typeof a.token === 'string' && /^[A-Za-z0-9_\-=%+/]{20,2000}$/.test(a.token)) act({ a: 'fb', token: a.token, n });
+      const ok = cleanAct(a); if (ok) act(ok);
       return;
     }
     if (typeof m.tvQueue === 'string' && /^\/watch\?v=[\w-]{6,20}$/.test(m.tvQueue)) {
@@ -248,8 +242,7 @@ function start(): void {
   });
   d.addEventListener('tv-act-done', (e) => {
     try {
-      const r = JSON.parse(String((e as CustomEvent).detail || '{}')) as { n?: number; ok?: boolean; why?: string; cards?: unknown; title?: unknown; notes?: unknown };
-      toApp({ tvActDone: { n: Number(r.n) || 0, ok: !!r.ok, why: String(r.why ?? '').slice(0, 40), ...(Array.isArray(r.cards) ? { cards: r.cards, title: String(r.title ?? '').slice(0, 120) } : {}), ...(Array.isArray(r.notes) ? { notes: r.notes.slice(0, 60) } : {}) } });
+      toApp({ tvActDone: cleanDone(String((e as CustomEvent).detail || '{}')) });
     } catch { /* ignore */ }
   });
 

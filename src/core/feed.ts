@@ -146,7 +146,7 @@ function fromLockup(r: O, from: string): FeedCard | null {
   const count = text(get(counted, 'text')), word = /\bwatching\b/i.test(String(get(counted, 'accessibilityLabel') ?? '')) ? 'watching' : 'views';
   const views = flat.find((s) => /\bviews?\b|\bwatching\b/i.test(s)) ?? (/^[\d.,]+\s?[KMB]?$/i.test(count) ? `${count} ${word}` : viewsIn(r));
   const age = flat.find((s) => /\bago\b|^Streamed|^Premiere/i.test(s)) ?? '';
-  const channel = parts[0]?.[0] ?? '';
+  const first = parts[0]?.[0] ?? '', channel = first && (first === count || first === views || first === age) ? '' : first; // (a channel's own page: its cards start with the views)
   const thumb = bestThumb(get(r, 'contentImage', 'thumbnailViewModel', 'image', 'sources')) || bestThumb(find(r.contentImage, 'sources', Array.isArray));
   const title = text(get(meta, 'title'));
   const avatar = avatarIn(get(meta, 'image'));
