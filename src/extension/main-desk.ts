@@ -7,10 +7,12 @@
  *    stops by itself can be traced in the diagnostics report (owner, round 19: "pausing the desktop player unpauses automatically").
  */
 import { parseFeed } from '../core/feed.ts';
+import { signedCall, signedJson } from './yt-call.ts';
 import { parseNotifications } from '../core/notifications.ts';
 import { startFeeds } from './feed-collect.ts';
 import { sequenceIds } from './shorts-page.ts';
 import { startCallTrace } from './call-trace.ts';
+import { tvOff } from './tv-off.ts';
 
 const w = window as unknown as Window & { __tvAnySeen?: (o: unknown) => void; __tvMainDesk?: boolean };
 
@@ -25,7 +27,11 @@ function caller(): string {
   return 'unknown';
 }
 
-if (!w.__tvMainDesk && location.hostname === 'www.youtube.com') {
+if (!w.__tvMainDesk && location.hostname === 'www.youtube.com' && tvOff) {
+  // ?tv=off: nothing of YouTube's is wrapped or read, but for the comment-call notes a recording needs (call-trace.ts), which only watch
+  w.__tvMainDesk = true;
+  w.__tvAnySeen = startCallTrace(w as never, (type, detail) => { try { document.dispatchEvent(new CustomEvent(type, { detail })); } catch { /* ignore */ } });
+} else if (!w.__tvMainDesk && location.hostname === 'www.youtube.com') {
   w.__tvMainDesk = true;
   // (2026-12-15, the desktop rebuild) TurboViewer's page is now part of this document (host.ts), so a key pressed in it also reaches YouTube's own
   // shortcuts on the window and the document (space would play and pause twice, k/j/l would act twice). While TurboViewer is up (html.tv-host) a key
@@ -55,33 +61,16 @@ if (!w.__tvMainDesk && location.hostname === 'www.youtube.com') {
 
   // Home too (round 22, owner: "I got no recommendations even though I'm logged in"): the page under TurboViewer's Home is youtube.com/ itself, signed in,
   // so its own suggestions are taken from it instead of a second request from the extension (which some browsers send without the sign-in)
-  let homeJson = '', homeToken = '', moreBusy = false;
-  startFeeds(window, (page, json) => { if (page === 'watch') fire('tv-feed', json); else if (page === 'home') { homeJson = json; fire('tv-home', json); } return true; });
-  // (2026-12-15) Load more while a video plays (the corner player): YouTube's Home is not the page underneath then, so the next part is asked for with
-  // the last continuation token Home gave, through YouTube's own browse call, and added to the cards the frame already has
-  document.addEventListener('tv-home-more', () => {
-    try {
-      if (location.pathname === '/' || !homeToken || !homeJson) { (w as { __tvFeedMore?: () => boolean }).__tvFeedMore?.(); return; }
-      if (moreBusy) return; moreBusy = true;
-      void signedJson('/youtubei/v1/browse', { continuation: homeToken }, true).then((r) => {
-        moreBusy = false;
-        const p = r.json ? parseFeed(r.json) : null;
-        homeToken = r.json ? lastToken(r.json) : '';
-        if (!p || !p.cards.length) return;
-        const o = JSON.parse(homeJson) as { cards?: { id?: string }[]; more?: boolean };
-        const have = new Set((o.cards ?? []).map((c) => c.id));
-        o.cards = [...(o.cards ?? []), ...p.cards.filter((c) => !have.has(c.id))]; o.more = !!homeToken;
-        homeJson = JSON.stringify(o); fire('tv-home', homeJson);
-      });
-    } catch { moreBusy = false; }
-  });
+  startFeeds(window, (page, json) => { if (page === 'watch') fire('tv-feed', json); else if (page === 'home') fire('tv-home', json); return true; });
+  // Home's Load more (24 Dec): asked for with YouTube's own continuation (feed-collect.ts). Scrolling its page did nothing here, because that list is
+  // hidden under TurboViewer, and while a video played nothing was asked at all unless Home had already loaded a second part by itself.
+  document.addEventListener('tv-home-more', () => { void window.__tvFeedNext?.('home'); });
   // Only the watch page's lists are wanted here: every other response YouTube parses (Home, the guide, settings in storage) is let through untouched,
   // so this world does no extra work on them (round 20: the desktop page was slower to start with every parsed object walked).
   const feedSeen = (w as { __tvFeedSeen?: (o: unknown, s: string) => void }).__tvFeedSeen;
   if (feedSeen) (w as { __tvFeedSeen?: (o: unknown, s: string) => void }).__tvFeedSeen = (o, s) => {
     const x = o as { contents?: { twoColumnWatchNextResults?: unknown }; onResponseReceivedEndpoints?: unknown } | null;
     const id = (x as { endpoint?: { browseEndpoint?: { browseId?: unknown } } } | null)?.endpoint?.browseEndpoint?.browseId;
-    if (location.pathname === '/' || id === 'FEwhat_to_watch') { const t = lastToken(o); if (t) homeToken = t; }
     if (/^\/(watch|$)/.test(location.pathname) || x?.contents?.twoColumnWatchNextResults || id === 'FEwhat_to_watch') feedSeen(o, s);
   };
 
@@ -139,20 +128,6 @@ if (!w.__tvMainDesk && location.hostname === 'www.youtube.com') {
   P.pause = function (this: HTMLMediaElement) { mark('data-tv-lastpause'); return pause.call(this); };
 }
 
-/** The last "load more" token in a feed response (continuationItemRenderer > continuationEndpoint > continuationCommand > token), or ''. */
-function lastToken(j: unknown): string {
-  let out = '', budget = 20000;
-  const walk = (v: unknown): void => {
-    if (!v || typeof v !== 'object' || --budget < 0) return;
-    if (Array.isArray(v)) { for (const x of v) walk(x); return; }
-    const t = (v as { continuationItemRenderer?: { continuationEndpoint?: { continuationCommand?: { token?: unknown } } } }).continuationItemRenderer?.continuationEndpoint?.continuationCommand?.token;
-    if (typeof t === 'string' && /^[\w%=-]{10,2000}$/.test(t)) out = t;
-    for (const x of Object.values(v)) walk(x);
-  };
-  walk(j);
-  return out;
-}
-
 /** A playlist page's own title (its header), or ''. */
 function listTitle(j: unknown): string {
   let out = '', budget = 3000;
@@ -164,39 +139,4 @@ function listTitle(j: unknown): string {
   };
   walk(j, 0);
   return out;
-}
-async function authHeader(): Promise<string> {
-  const jar = new Map(document.cookie.split(/;\s*/).map((c) => { const i = c.indexOf('='); return [c.slice(0, i), c.slice(i + 1)] as [string, string]; }));
-  const sid = jar.get('SAPISID') || jar.get('__Secure-3PAPISID');
-  if (!sid) return '';
-  const ts = Math.floor(Date.now() / 1000), origin = 'https://www.youtube.com';
-  const hash = async (v: string) => [...new Uint8Array(await crypto.subtle.digest('SHA-1', new TextEncoder().encode(`${ts} ${v} ${origin}`)))].map((b) => b.toString(16).padStart(2, '0')).join('');
-  const h = await hash(sid);
-  const p1 = jar.get('__Secure-1PAPISID'), p3 = jar.get('__Secure-3PAPISID');
-  return `SAPISIDHASH ${ts}_${h}` + (p1 ? ` SAPISID1PHASH ${ts}_${await hash(p1)}` : '') + (p3 ? ` SAPISID3PHASH ${ts}_${await hash(p3)}` : '');
-}
-/** One of YouTube's own signed-in calls (Watch later, dislike, feedback, a playlist); its answer, or a short reason (a word, for the page to show). */
-async function signedJson(path: string, body: Record<string, unknown>, anon = false): Promise<{ json?: unknown; why: string }> {
-  try {
-    const cfg = (window as unknown as { ytcfg?: { get: (k: string) => unknown } }).ytcfg;
-    const ctx = cfg?.get('INNERTUBE_CONTEXT');
-    if (!ctx) return { why: 'not ready' };
-    const auth = await authHeader();
-    if (!auth && !anon) return { why: 'not signed in' };
-    const headers: Record<string, string> = {
-      'content-type': 'application/json', ...(auth ? { authorization: auth } : {}), 'x-origin': 'https://www.youtube.com',
-      'x-goog-authuser': String(cfg!.get('SESSION_INDEX') ?? '0'),
-      'x-youtube-client-name': String(cfg!.get('INNERTUBE_CONTEXT_CLIENT_NAME') ?? '1'), 'x-youtube-client-version': String(cfg!.get('INNERTUBE_CONTEXT_CLIENT_VERSION') ?? ''),
-    };
-    const page = cfg!.get('DELEGATED_SESSION_ID'); if (typeof page === 'string' && page) headers['x-goog-pageid'] = page;
-    const r = await fetch(path + '?prettyPrint=false', { method: 'POST', credentials: 'include', headers, body: JSON.stringify({ context: ctx, ...body }) });
-    if (!r.ok) return { why: `refused ${r.status}` };
-    return { json: await r.json(), why: '' };
-  } catch { return { why: 'failed' }; }
-}
-async function signedCall(path: string, body: Record<string, unknown>): Promise<string> {
-  const r = await signedJson(path, body);
-  if (r.why) return r.why;
-  const st = (r.json as { status?: string } | null)?.status;
-  return st === undefined || st === 'STATUS_SUCCEEDED' ? '' : 'refused';
 }

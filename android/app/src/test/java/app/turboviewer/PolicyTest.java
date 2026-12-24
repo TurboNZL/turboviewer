@@ -16,6 +16,29 @@ public class PolicyTest {
     }
 
     @Test
+    public void onlyVideosShortsAndSignInMayShowYoutubesView() {
+        assertEquals("watch", Policy.pageKind("https://m.youtube.com/watch?v=aqz-KE-bpKQ"));
+        assertEquals("shorts", Policy.pageKind("https://m.youtube.com/shorts/abcdefghijk"));
+        assertEquals("home", Policy.pageKind("https://m.youtube.com/?app=m"));
+        assertEquals("home", Policy.pageKind("https://m.youtube.com?x=/watch"));
+        for (String p : new String[]{"/results?search_query=a", "/channel/UCabc", "/@name", "/playlist?list=WL", "/feed/subscriptions", "/watchlater"}) assertEquals(p, "list", Policy.pageKind("https://m.youtube.com" + p));
+        for (String u : new String[]{"https://accounts.google.com/ServiceLogin?x=1", "https://consent.youtube.com/m?continue=https://m.youtube.com/", "https://m.youtube.com/channel_switcher?next=%2F"}) assertEquals(u, "signin", Policy.pageKind(u));
+        assertEquals("", Policy.pageKind("about:blank"));
+        assertEquals("", Policy.pageKind(null));
+    }
+
+    @Test
+    public void linksBecomeThePathTheAppOpens() {
+        assertEquals("/watch?v=aqz-KE-bpKQ", Policy.appPath("https://youtu.be/aqz-KE-bpKQ?si=abc"));
+        assertEquals("/watch?v=aqz-KE-bpKQ&t=5", Policy.appPath("https://www.youtube.com/watch?app=desktop&v=aqz-KE-bpKQ&t=5"));
+        assertEquals("/watch?v=aqz-KE-bpKQ", Policy.appPath("https://www.youtube.com/live/aqz-KE-bpKQ?si=x"));
+        assertEquals("/shorts/abcdefghijk", Policy.appPath("https://youtube.com/shorts/abcdefghijk?si=x"));
+        assertEquals("/playlist?list=PL12", Policy.appPath("https://m.youtube.com/playlist?list=PL12"));
+        assertEquals(null, Policy.appPath("https://evilyoutube.com/watch?v=aqz-KE-bpKQ"));
+        assertEquals(null, Policy.appPath(null));
+    }
+
+    @Test
     public void lookAlikesAndOtherSitesOpenInTheBrowser() {
         for (String h : new String[]{"evilyoutube.com", "youtube.com.evil.example", "notgoogle.com", "example.com", "", null}) assertFalse(String.valueOf(h), Policy.allowedHost(h));
     }

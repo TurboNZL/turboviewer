@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { avatarIn, cardPath, initialDataFromHtml, feedInfo, feedPageOf, pageOfResponse, parseFeed, text } from '../src/core/feed.ts';
+import { avatarIn, cardPath, initialDataFromHtml, feedInfo, feedPageOf, pageOfResponse, nextToken, parseFeed, text } from '../src/core/feed.ts';
 
 // Synthetic responses in the shapes YouTube's InnerTube API is publicly known to use (no real titles, channels or ids).
 const CH = 'UCaaaaaaaaaaaaaaaaaaaaaa';
@@ -80,8 +80,17 @@ describe('feed parser', () => {
     expect([text('a'), text({ simpleText: 'b' }), text({ runs: [{ text: 'c' }, { text: 'd' }] }), text({ content: 'e' }), text(5)]).toEqual(['a', 'b', 'cd', 'e', '']);
   });
   it('maps pages and card paths', () => {
-    expect(['/', '/feed/subscriptions', '/results', '/@x', '/channel/UCx', '/watch', '/feed/history'].map(feedPageOf)).toEqual(['home', 'subscriptions', 'search', 'channel', 'channel', 'watch', null]);
+    expect(['/', '/feed/subscriptions', '/results', '/@x', '/channel/UCx', '/watch', '/feed/history'].map(feedPageOf)).toEqual(['home', 'subscriptions', 'search', 'channel', 'channel', 'watch', 'history']);
     expect([cardPath({ id: 'x', kind: 'video' }), cardPath({ id: 'x', kind: 'short' }), cardPath({ id: 'x', kind: 'live' }), cardPath({ id: 'x', kind: 'playlist' })]).toEqual(['/watch?v=x', '/shorts/x', '/watch?v=x', '/playlist?list=x']);
+  });
+  it('reads the 2026 view count (a number beside a play icon) and the token of the suggestions, not of the comments', () => {
+    const card = (id: string) => ({ lockupViewModel: { contentId: id, contentType: 'LOCKUP_CONTENT_TYPE_VIDEO', metadata: { lockupMetadataViewModel: { title: { content: 'T' }, metadata: { contentMetadataViewModel: { metadataRows: [{ metadataParts: [{ text: { content: 'Chan' } }] }, { metadataParts: [{ text: { content: '10M' }, accessibilityLabel: '10 million views' }, { text: { content: '15y ago' }, accessibilityLabel: '15 years ago' }] }] } } } } } });
+    const c = parseFeed(card('abcdefghijk')).cards[0]!;
+    expect([c.channel, c.views, c.age]).toEqual(['Chan', '10M views', '15y ago']);
+    const tok = (t: string) => ({ continuationItemRenderer: { continuationEndpoint: { continuationCommand: { token: t } } } });
+    expect(nextToken({ contents: { twoColumnWatchNextResults: { results: { x: [tok('comments-token')] }, secondaryResults: { y: [card('abcdefghijk'), tok('upnext-token1')] } } } })).toBe('upnext-token1');
+    expect(nextToken({ contents: { singleColumnWatchNextResults: { results: { results: { contents: [{ a: [tok('comments-token')] }, { b: [card('abcdefghijk'), tok('upnext-token2')] }] } } } } })).toBe('upnext-token2');
+    expect(nextToken({ contents: [{ continuationItemViewModel: { continuationCommand: { innertubeCommand: { continuationCommand: { token: 'playlist-token' } } } } }] })).toBe('playlist-token');
   });
   it('tells the page from the response when it can', () => {
     expect(pageOfResponse({ endpoint: { browseEndpoint: { browseId: 'FEwhat_to_watch' } } })).toBe('home');

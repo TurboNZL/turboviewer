@@ -285,14 +285,19 @@ acts.addEventListener('click', (e) => {
   const a = bt.dataset.act!;
   if (a === 'comments') openSheet(); else if (a === 'share') { if (info.id) native()?.share?.(info.id); } else cmd({ a });
 });
-$('channel').addEventListener('click', () => cmd({ a: 'channel' }));
+$('channel').addEventListener('click', () => { if (!isDesk() && /^UC[\w-]{20,24}$/.test(info.channelId)) cmd({ a: 'open', path: '/channel/' + info.channelId }); else cmd({ a: 'channel' }); }); // the app opens its own list of the channel's videos
 
 // up next: the videos YouTube suggests, as our own cards
 let related: FeedCard[] = [];
 const rel = $('related');
 const thumbOf = (c: FeedCard) => c.thumb || (c.kind === 'short' ? `https://i.ytimg.com/vi/${encodeURIComponent(c.id)}/oardefault.jpg` : `https://i.ytimg.com/vi/${encodeURIComponent(c.id)}/mqdefault.jpg`);
+// (24 Dec, owner) Up next used to end with what the video's page came with: as its end comes near, the next part is asked for
+const relMark = document.createElement('i'); relMark.className = 'tw-relend'; relMark.setAttribute('aria-hidden', 'true');
+let relAsked = 0;
+function moreRelated(): void { if (Date.now() - relAsked < 1500 || !info.id) return; relAsked = Date.now(); cmd({ a: 'upmore' }); }
+const relEnd = typeof IntersectionObserver === 'function' ? new IntersectionObserver((es) => { if (mode !== 'mini' && es.some((x) => x.isIntersecting)) moreRelated(); }, { rootMargin: '900px' }) : null;
 function renderRelated(): void {
-  const list = related.filter((c) => c.id !== info.id).slice(0, 60);
+  const list = related.filter((c) => c.id !== info.id);
   // (16 Dec, owner) the Shorts in Up next go in one row you scroll sideways after the third video, so the video cards keep their shape
   const shorts = list.filter((c) => c.kind === 'short'), vids = list.filter((c) => c.kind !== 'short');
   const one = (c: FeedCard) => {
@@ -303,10 +308,12 @@ function renderRelated(): void {
   };
   const row = shorts.length ? `<div class="tw-srow-h">Shorts</div><div class="tw-srow">${shorts.map(one).join('')}</div>` : '';
   rel.innerHTML = vids.slice(0, 3).map(one).join('') + row + vids.slice(3).map(one).join('');
+  if (list.length && relEnd) { rel.appendChild(relMark); relEnd.unobserve(relMark); relEnd.observe(relMark); }
   $('scroll').classList.toggle('tw-norel', !list.length); $('side').classList.toggle('tw-norel', !list.length);
 }
 // (16 Dec, owner) while a video plays, Home's "load more" takes these as suggestions (stats.ts): the same window on a computer and in the app's page
 (window as unknown as { __tvUpNext?: () => FeedCard[] }).__tvUpNext = () => (info.id ? related.filter((c) => c.id !== info.id) : []);
+(window as unknown as { __tvUpNextMore?: () => void }).__tvUpNextMore = moreRelated;
 w2().__tvWatchRelated = (json) => { try { related = (JSON.parse(json) as { cards?: FeedCard[] }).cards ?? []; } catch { return; } renderRelated(); };
 rel.addEventListener('click', (e) => { const c = (e.target as HTMLElement).closest<HTMLElement>('[data-path]'); if (!c?.dataset.path) return; if (c.dataset.path.startsWith('/watch')) startLoading(/[?&]v=([\w-]{6,20})/.exec(c.dataset.path)?.[1] ?? ''); cmd({ a: 'open', path: c.dataset.path }); });
 

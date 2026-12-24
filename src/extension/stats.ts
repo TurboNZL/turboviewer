@@ -89,7 +89,7 @@ const urlTab = hosted ? (hw.__tvStartTab ?? null) : new URLSearchParams(location
 const state = {
   feed: null as null | { cards: FeedCard[]; more: boolean; at: number },
   feedState: '' as '' | 'loading' | 'empty' | 'failed' | 'permission', feedMsg: '',
-  tab: (TABS.some(([id]) => id === urlTab) || urlTab === 'home' || urlTab === 'you' ? urlTab : 'overview') as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], update: null as UpdateState | null, autoUpdate: true, helper: undefined as HelperInfo | null | undefined, safety: undefined as SafetyCopy | null | undefined, safetyOn: true, persisted: undefined as boolean | undefined, copied: false, updateProblem: '', folder: '', updateMsg: '', updateBusy: false, thumbs: true, channelPics: true, opens: 'youtube' as Opens, appFlags: { ownHome: true, ownShorts: true, ytFallback: false } as Record<string, boolean>, frameProbe: null as { at: number; version: string; probe: Record<string, unknown>[] } | null, previewProbe: null as PreviewProbe | null, deskEvents: [] as Record<string, unknown>[], look: normalizeLook(null) as Look, sync: { address: '', code: '', asking: '', busy: false, msg: '', addrIn: '', codeIn: '', phones: [] as Phone[], finding: false, searched: false, qr: null as null | { link: string; stop: () => void }, pending: null as null | { body: string; code: string; device: string; count: number }, auto: false, lastAsker: '' }, paired: [] as Peer[], twChat: { status: '', msg: '', login: '', msgs: [] as ChatMessage[], h: null as ChatHandle | null }, device: 'This browser', account: '', profiles: [] as string[], importAccount: '',
+  tab: (TABS.some(([id]) => id === urlTab) || urlTab === 'home' || urlTab === 'you' ? urlTab : 'overview') as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], update: null as UpdateState | null, autoUpdate: true, helper: undefined as HelperInfo | null | undefined, safety: undefined as SafetyCopy | null | undefined, safetyOn: true, persisted: undefined as boolean | undefined, copied: false, updateProblem: '', folder: '', updateMsg: '', updateBusy: false, thumbs: true, channelPics: true, opens: 'youtube' as Opens, appFlags: { ownHome: true, ownShorts: true } as Record<string, boolean>, frameProbe: null as { at: number; version: string; probe: Record<string, unknown>[] } | null, previewProbe: null as PreviewProbe | null, deskEvents: [] as Record<string, unknown>[], look: normalizeLook(null) as Look, sync: { address: '', code: '', asking: '', busy: false, msg: '', addrIn: '', codeIn: '', phones: [] as Phone[], finding: false, searched: false, qr: null as null | { link: string; stop: () => void }, pending: null as null | { body: string; code: string; device: string; count: number }, auto: false, lastAsker: '' }, paired: [] as Peer[], twChat: { status: '', msg: '', login: '', msgs: [] as ChatMessage[], h: null as ChatHandle | null }, device: 'This browser', account: '', profiles: [] as string[], importAccount: '',
   top: { kind: 'channels' as 'channels' | 'videos' | 'categories', by: 'plays' as 'plays' | 'ms' }, metric: 'auto' as 'auto' | 'plays' | 'ms', historyLimit: 100, notice: null as { kind: 'ok' | 'bad'; text: string } | null,
 };
 
@@ -252,7 +252,7 @@ async function load(): Promise<void> {
   state.thumbs = await getMeta('thumbs', true); // on by default since round 10 (owner)
   { const o = await getMeta<string>('opens', 'youtube'); state.opens = o === 'settings' || o === 'twitch' ? o : 'youtube'; }
   state.channelPics = await getMeta('channelPics', true);
-  for (const k of Object.keys(state.appFlags)) state.appFlags[k] = await getMeta(k, k !== 'ytFallback'); // YouTube's page as a fallback is off unless chosen (owner)
+  for (const k of Object.keys(state.appFlags)) state.appFlags[k] = await getMeta(k, true);
   state.deskEvents = await getMeta<Record<string, unknown>[]>('deskEvents', []);
   state.frameProbe = await getMeta<{ at: number; version: string; probe: Record<string, unknown>[] } | null>('frameProbe', null);
   state.previewProbe = await getMeta<PreviewProbe | null>('previewProbe', null);
@@ -486,7 +486,7 @@ function youView(now: number): string {
   const recent = [...visible()].filter((w) => w.exact).sort((a, b) => b.ts - a.ts).slice(0, 8);
   const today = visible().filter((w) => dayKeyOf(w.ts) === dayKeyOf(now));
   const ms = today.reduce((a, w) => a + w.ms, 0);
-  const links = YOU_LINKS.map(([t, n, path]) => `<button class="you-link card" data-yt="${esc(path)}">${icon(YOU_ICONS[path] ?? '')}<span class="you-text"><b>${esc(t)}</b><span class="muted">${esc(n)}</span></span></button>`).join('');
+  const links = YOU_LINKS.filter(([, , path]) => path !== '/feed/library' || !appNative()).map(([t, n, path]) => `<button class="you-link card" data-yt="${esc(path)}">${icon(YOU_ICONS[path] ?? '')}<span class="you-text"><b>${esc(t)}</b><span class="muted">${esc(n)}</span></span></button>`).join('');
   // the channel's picture (any watch of the channel that has one), when channel pictures are on (owner, round 13: You had none)
   const pics = new Map<string, string>();
   if (state.channelPics) for (const w of state.all) if (w.avatar) { pics.set(w.channelId || w.channel, w.avatar); }
@@ -511,14 +511,14 @@ const MORE_ICON = '<circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="12" r="1.
 let cardMenu: HTMLElement | null = null, actSeq = 0;
 const actWaiting = new Map<number, string>();
 /** Watch later, Liked videos and other lists as TurboViewer's own screen under You (round 23, owner), instead of YouTube's page. */
-let list: null | { id: string; title: string; cards: FeedCard[]; state: 'loading' | 'ok' | 'failed'; why: string; q?: string } = null;
+let list: null | { id: string; title: string; cards: FeedCard[]; state: 'loading' | 'ok' | 'failed'; why: string; q?: string; page?: string; path?: string; more?: boolean } = null;
 const LIST_NAMES: Record<string, string> = { WL: 'Watch later', LL: 'Liked videos' };
 function openList(id: string): boolean {
   if (!/^[\w-]{2,64}$/.test(id)) return false;
   const nat = appNative();
   if (!framed && !nat?.loadList) return false; // TurboViewer in its own tab: YouTube's page, as before
   list = { id, title: LIST_NAMES[id] ?? 'Playlist', cards: [], state: 'loading', why: '' };
-  if (nat?.loadList) { if (!nat.loadList(id)) return false; }
+  if (nat?.loadList) { list.page = 'playlist'; if (!nat.loadList(id)) return false; waitList(); }
   else {
     const n = ++actSeq; actWaiting.set(n, 'list:' + id);
     toHost({ tvAct: { a: 'list', id, n } });
@@ -532,28 +532,72 @@ function openSearch(q: string): boolean {
   const nat = appNative();
   if (!framed && !nat?.loadSearch) return false;
   list = { id: 'search', title: `Results for “${q}”`, cards: [], state: 'loading', why: '', q };
-  if (nat?.loadSearch) { if (!nat.loadSearch(q)) { list = null; return false; } }
+  if (nat?.loadSearch) { list.page = 'search'; if (!nat.loadSearch(q)) { list = null; return false; } waitList(); }
   else {
     const n = ++actSeq; actWaiting.set(n, 'list:search');
     toHost({ tvAct: { a: 'search', q, n } });
     setTimeout(() => { if (actWaiting.delete(n) && list?.id === 'search' && list.state === 'loading') { list.state = 'failed'; list.why = 'no answer'; rerenderYou(); } }, 15_000);
   }
-  if (state.tab !== 'you') { state.tab = 'you'; }
+  if (state.tab !== 'you') { listFrom = state.tab === 'home' ? 'home' : 'you'; state.tab = 'you'; }
   jumpTop(); render();
   return true;
 }
 function rerenderYou(): void { if (state.tab === 'you') render(); }
-/** The app (Android): YouTube's hidden page has the list now */
-(window as unknown as { __tvList?: () => void }).__tvList = () => {
-  if (!list) return;
-  try { const o = JSON.parse(appNative()?.feed?.(list.id === 'search' ? 'search' : 'playlist') || '{}') as { cards?: unknown }; const c = cleanCards(o.cards); if (c) { list.cards = c.filter((x) => x.kind !== 'playlist'); list.state = 'ok'; rerenderYou(); } } catch { /* keep waiting */ }
+/** The app: a list YouTube never sent says so instead of loading for ever. */
+let listFrom: Tab = 'you'; // the screen a list was opened from: Back returns there (a channel or a search opened on Home went to You)
+function closeList(): void { list = null; state.tab = listFrom; listFrom = 'you'; render(); jumpTop(); }
+function waitList(): void { const l = list; setTimeout(() => { if (l && list === l && l.state === 'loading') { l.state = 'failed'; l.why = 'no answer'; rerenderYou(); } }, 20_000); }
+/** The app (Android): YouTube's hidden page has the list now, or more of it */
+(window as unknown as { __tvList?: (page?: string) => void }).__tvList = (page) => {
+  if (page === 'history') {
+    try { const c = cleanCards((JSON.parse(appNative()?.feed?.('history') || '{}') as { cards?: unknown }).cards); if (c) { ytHist = { state: 'ok', cards: c.filter((x) => x.kind !== 'playlist'), at: Date.now() }; if (state.tab === 'history') render(); } } catch { /* keep waiting */ }
+    return;
+  }
+  const l = list; if (!l?.page || (page && page !== l.page)) return;
+  try {
+    const o = JSON.parse(appNative()?.feed?.(l.page) || '{}') as { cards?: unknown; more?: unknown }, c = cleanCards(o.cards);
+    if (!c) return;
+    l.cards = c.filter((x) => l.page === 'playlists' || x.kind !== 'playlist').map((x) => (l.page === 'channel' && !x.channel ? { ...x, channel: l.title } : x));
+    l.more = !!o.more; l.state = 'ok'; rerenderYou();
+  } catch { /* keep waiting */ }
 };
+const OWN_PAGES: Record<string, string> = { subscriptions: 'Subscriptions', playlists: 'Playlists' };
+const CHANNEL_PATH = /^\/(channel\/UC[\w-]{20,24}|@[^/?#]{1,120}|c\/[^/?#]{1,120}|user\/[^/?#]{1,80})/;
+/**
+ * Any YouTube path a link in this page points at (24 Dec). In the app YouTube's own pages are never shown (owner: the page "isn't actually functional as a
+ * fallback"): a video or a Short opens on its screen, a channel, results, a playlist or the subscriptions as our own list, and anything else in the phone's
+ * browser. On a computer a video, a channel and the rest are youtube.com's own navigation, as before.
+ */
+function openPath(path: string, title = ''): void {
+  const nat = appNative();
+  if (!path.startsWith('/')) return;
+  const pl = /^\/playlist\?(?:.*&)?list=([\w-]{2,64})/.exec(path)?.[1];
+  if (pl && openList(pl)) { if (nat) showYou(); if (title && list && !LIST_NAMES[pl]) { list.title = title; render(); } return; }
+  if (!nat?.openYoutube) { openYoutube(path); return; }
+  if (/^\/(watch\?|shorts(\/|$)|$)/.test(path)) { nat.openYoutube(path); return; }
+  const q = /^\/results\?(?:.*&)?search_query=([^&]+)/.exec(path)?.[1];
+  if (q) { let text = q; try { text = decodeURIComponent(q.replace(/\+/g, ' ')); } catch { /* as it is */ } if (openSearch(text)) return; }
+  const ch = CHANNEL_PATH.exec(path)?.[0], own = /^\/feed\/(subscriptions|playlists)\b/.exec(path)?.[1];
+  if (/^\/feed\/history\b/.test(path)) { (window as unknown as { __tvTab?: (t: string) => void }).__tvTab?.('history'); return; }
+  if ((ch && nat.loadChannel?.(ch)) || (own && nat.loadOwn?.(own))) {
+    list = { id: ch ?? own!, title: title || (own ? OWN_PAGES[own]! : channelName(ch!)), cards: [], state: 'loading', why: '', page: ch ? 'channel' : own, path };
+    waitList(); showYou(); return;
+  }
+  nat.openInBrowser?.(path);
+}
+/** A channel's name from its address: one we know from Home, a list or the history, or the @name itself (its videos carry no name, or a collaborator's). */
+function channelName(path: string): string {
+  const id = /^\/channel\/([\w-]+)/.exec(path)?.[1];
+  if (!id) { try { return decodeURIComponent(path.replace(/^\/(c\/|user\/)?/, '')); } catch { return 'Channel'; } }
+  return state.feed?.cards.find((c) => c.channelId === id && c.channel)?.channel ?? state.all.find((w) => w.channelId === id && w.channel)?.channel ?? 'Channel';
+}
+function showYou(): void { if (state.tab === 'home') listFrom = 'home'; else if (state.tab !== 'you') listFrom = 'you'; state.tab = 'you'; state.notice = null; jumpTop(); render(); popIn(); }
 function listView(): string {
   const l = list!;
-  const back = `<button type="button" class="btn btn-ghost" data-list-back>‹ You</button>`;
+  const back = `<button type="button" class="btn btn-ghost" data-list-back>‹ ${listFrom === 'home' ? 'Home' : 'You'}</button>`;
   const body = l.state === 'loading' ? '<div class="card feed-wait"><p>Loading…</p></div>'
-    : l.state === 'failed' ? `<div class="card"><p>${l.why === 'not signed in' ? 'Sign in to YouTube to see this list.' : l.q ? 'YouTube did not send results.' : 'YouTube did not send this list.'}</p><p><button type="button" class="btn" data-yt="${l.q ? `/results?search_query=${encodeURIComponent(l.q)}` : `/playlist?list=${esc(l.id)}`}" data-list-yt>Open it on YouTube</button></p></div>`
-    : l.cards.length ? cardsWithShortsRow(l.cards) : '<p class="muted">Nothing here yet.</p>';
+    : l.state === 'failed' ? `<div class="card"><p>${l.why === 'not signed in' ? 'Sign in to YouTube to see this list.' : l.q ? 'YouTube did not send results.' : appNative() ? 'YouTube did not send this list. You may need to sign in (Settings › General).' : 'YouTube did not send this list.'}</p><p><button type="button" class="btn" data-yt="${esc(l.q ? `/results?search_query=${encodeURIComponent(l.q)}` : l.path ?? `/playlist?list=${l.id}`)}" data-list-yt>${appNative() ? 'Open it in the browser' : 'Open it on YouTube'}</button></p></div>`
+    : l.cards.length ? cardsWithShortsRow(l.cards) + (l.more && l.page ? '<p class="feed-more"><button class="btn" data-list-more>Load more</button></p>' : '') : '<p class="muted">Nothing here yet.</p>';
   return `${back}<h2>${esc(l.title)}</h2>${body}`;
 }
 function closeCardMenu(): void { cardMenu?.remove(); cardMenu = null; }
@@ -865,7 +909,14 @@ async function loadFeed(): Promise<void> {
   try {
     const o = JSON.parse(raw) as { cards?: FeedCard[]; more?: boolean; at?: number };
     const cards = cleanCards(o.cards);
-    if (cards) state.feed = { cards, more: !!o.more, at: Number(o.at) || 0 };
+    if (!cards) return;
+    // (24 Dec) like on a computer: the list on screen stays, and only a Load more we asked for adds to it, at the end. During a video the more comes from the
+    // app's background Home, whose list is another one: it used to replace what was on screen.
+    if (!state.feed?.cards.length) { state.feed = { cards, more: !!o.more, at: Number(o.at) || 0 }; return; }
+    if (Date.now() - homeMoreAt > 30_000) return;
+    const have = new Set(state.feed.cards.map((c) => c.id)), add = cards.filter((c) => !have.has(c.id));
+    if (add.length) { homeTries = 0; state.feed = { cards: [...state.feed.cards, ...add], more: !!o.more, at: Number(o.at) || 0 }; const b = document.getElementById('feedMore') as HTMLButtonElement | null; if (b) { b.textContent = 'Load more'; b.disabled = false; } }
+    else if (o.more && homeTries++ < 3) appNative()?.feedMore?.(); // a part with nothing new: the next one
   } catch { /* keep the old list */ }
 }
 
@@ -878,7 +929,7 @@ type PermApi = { contains: (p: { origins: string[] }) => Promise<boolean>; reque
 const perms = (): PermApi | undefined => { const g = globalThis as unknown as { browser?: { permissions?: PermApi }; chrome?: { permissions?: PermApi } }; return (g.browser ?? g.chrome)?.permissions; };
 let feedFetching: Promise<void> | null = null;
 /** Inside youtube.com (round 22): the suggestions of the signed-in YouTube page under this one, handed over by host.ts. '' = none seen yet. */
-let homeAnswer: ((j: string) => void) | null = null, homeMoreAt = 0;
+let homeAnswer: ((j: string) => void) | null = null, homeMoreAt = 0, homeTries = 0;
 function homeFromPage(j: string, asked = false): boolean {
   try {
     const o = JSON.parse(j) as { cards?: FeedCard[]; more?: boolean };
@@ -920,7 +971,7 @@ async function fetchHomeExt(): Promise<void> {
       const data = initialDataFromHtml(await res.text());
       if (!data) throw new Error('The page had no data TurboViewer can read');
       const cards = cleanCards(parseFeed(data).cards) ?? [];
-      state.feed = { cards, more: false, at: Date.now() };
+      state.feed = { cards, more: framed, at: Date.now() }; // inside youtube.com YouTube's page can ask for the rest
       state.feedState = cards.length ? '' : 'empty';
     } catch (err) { state.feedState = 'failed'; state.feedMsg = (err as Error).message; }
   })().finally(() => { feedFetching = null; if (state.tab === 'home') render(); });
@@ -1013,8 +1064,9 @@ const applyForInsights = () => filterWatches(visible(), { ...state.filter, range
 let ytHist: { state: '' | 'loading' | 'ok' | 'failed' | 'signin'; cards: FeedCard[]; at: number } = { state: '', cards: [], at: 0 };
 let recordOff = false;
 function loadYtHistory(force = false): void {
-  if (!framed || ytHist.state === 'loading' || (!force && ytHist.at && Date.now() - ytHist.at < 5 * 60_000)) return;
+  if ((!framed && !appNative()?.loadOwn) || ytHist.state === 'loading' || (!force && ytHist.at && Date.now() - ytHist.at < 5 * 60_000)) return;
   ytHist = { ...ytHist, state: 'loading', at: Date.now() };
+  if (!framed) { appNative()!.loadOwn!('history'); setTimeout(() => { if (ytHist.state === 'loading') { ytHist = { ...ytHist, state: 'failed' }; if (state.tab === 'history') render(); } }, 20_000); return; }
   const n = ++actSeq; actWaiting.set(n, 'yhist');
   toHost({ tvAct: { a: 'yhist', n } });
   setTimeout(() => { if (actWaiting.delete(n)) { ytHist = { ...ytHist, state: 'failed' }; if (state.tab === 'history') render(); } }, 15_000);
@@ -1024,7 +1076,7 @@ function historyHead(): string {
 }
 /** YouTube's own history, minus what this history already has: YouTube gives no time for each entry, so these are listed after ours in YouTube's order */
 function ytHistoryCard(): string {
-  if (!framed) return '';
+  if (!framed && !appNative()?.loadOwn) return '';
   if (ytHist.state === 'loading' && !ytHist.cards.length) return '<h2>From YouTube’s history</h2><p class="muted">Loading…</p>';
   if (ytHist.state === 'signin') return '<h2>From YouTube’s history</h2><p class="muted">Sign in to YouTube to see its history here.</p>';
   if (ytHist.state === 'failed' && !ytHist.cards.length) return '<h2>From YouTube’s history</h2><p class="muted">YouTube did not send its history. <button class="btn btn-ghost small" data-yhist-reload>Try again</button></p>';
@@ -1110,7 +1162,7 @@ function youtubeLook(): string {
     <p class="muted">Captions show when CC is on in the player. <button class="btn" id="lk-reset-cap">Reset</button></p></div>`;
 }
 
-interface AppNative { twitchAlerts?: (json: string) => void; twitchFollows?: () => string; twitchAlertsState?: () => string; feed?: (page: string) => string; feedMore?: () => void; feedReload?: () => void; setRecipe?: (json: string) => boolean; recipeVersion?: () => number; openYoutube?: (path: string) => void; adsBlocked?: () => boolean; setAdsBlocked?: (on: boolean) => void; pipAuto?: () => boolean; setPipAuto?: (on: boolean) => void; setFlag?: (key: string, on: boolean) => void; showKeyboard?: () => void; event?: (json: string) => void; checkShorts?: (idsJson: string) => string; fetchPictures?: (idsJson: string) => string; dockPad?: () => number; loadList?: (id: string) => boolean; signIn?: (which: string) => void; loadSearch?: (q: string) => boolean; twitchGql?: (body: string) => string; openTwitch?: (path: string) => void; signedIn?: () => string }
+interface AppNative { twitchAlerts?: (json: string) => void; twitchFollows?: () => string; twitchAlertsState?: () => string; feed?: (page: string) => string; feedMore?: () => void; feedReload?: () => void; setRecipe?: (json: string) => boolean; recipeVersion?: () => number; openYoutube?: (path: string) => void; adsBlocked?: () => boolean; setAdsBlocked?: (on: boolean) => void; pipAuto?: () => boolean; setPipAuto?: (on: boolean) => void; setFlag?: (key: string, on: boolean) => void; showKeyboard?: () => void; event?: (json: string) => void; checkShorts?: (idsJson: string) => string; fetchPictures?: (idsJson: string) => string; dockPad?: () => number; loadList?: (id: string) => boolean; loadChannel?: (path: string) => boolean; loadOwn?: (page: string) => boolean; listMore?: () => void; openInBrowser?: (path: string) => void; signIn?: (which: string) => void; loadSearch?: (q: string) => boolean; twitchGql?: (body: string) => string; openTwitch?: (path: string) => void; signedIn?: () => string }
 const appNative = () => (globalThis as unknown as { TVNative?: AppNative }).TVNative;
 
 /** Settings that only exist in the Android app (the extension leaves them to the browser). */
@@ -1120,8 +1172,7 @@ function appOnly(): string {
   const f = state.appFlags;
   return `<h2>TurboViewer’s own screens</h2><div class="card">${sw('flag-ownHome', f.ownHome, 'TurboViewer’s own Home', 'Home shows YouTube’s suggestions as the app’s own list, in your theme. YouTube still loads behind it; tap a video to watch it there.')}
   ${sw('flag-ownShorts', f.ownShorts, 'TurboViewer’s Shorts controls', 'Title, likes, comments and the position bar on a Short are drawn by TurboViewer in your theme. Switch it off for YouTube’s own.')}
-  ${sw('lk-player', state.look.ownPlayer, 'TurboViewer’s player controls', 'On a video page, YouTube’s own controls are hidden and TurboViewer’s are drawn over the video in your theme: play, seek, ±10 s, mute, speed, quality, captions, full screen. Swipe down on the video to play it in a corner player while you browse. YouTube still plays the video itself.')}
-  ${sw('flag-ytFallback', f.ytFallback, 'Show YouTube’s own page when a TurboViewer screen fails', 'Off: if TurboViewer’s player or Shorts screen does not load, the app keeps trying and YouTube’s page stays hidden. On: YouTube’s own page and controls take over instead.')}</div>
+  ${sw('lk-player', state.look.ownPlayer, 'TurboViewer’s player controls', 'On a video page, YouTube’s own controls are hidden and TurboViewer’s are drawn over the video in your theme: play, seek, ±10 s, mute, speed, quality, captions, full screen. Swipe down on the video to play it in a corner player while you browse. YouTube still plays the video itself.')}</div>
   <h2>Ad blocking</h2><div class="card">${sw('adsOn', n.adsBlocked(), 'Block ads and trackers on YouTube', 'Filter lists run inside the app; switching it off reloads the page.')}</div>
   <h2>Picture in picture</h2><div class="card">${sw('pipOn', n.pipAuto?.() ?? true, 'Keep a video playing in a small window when I leave the app')}</div>`;
 }
@@ -1832,7 +1883,7 @@ function wire(): void {
     const path = `/results?search_query=${encodeURIComponent(q)}`;
     (f.querySelector('input') as HTMLInputElement | null)?.blur();
     if (openSearch(q)) return;
-    if (appNative()?.openYoutube) appNative()!.openYoutube!(path); else openYoutube(path);
+    openYoutube(path);
   });
   armScrollGuard();
   // theme picker taps: what was tapped (its index among the tiles/swatches) and what the page ended up wearing, so a tap that lands on the neighbour shows in the report
@@ -1869,7 +1920,8 @@ function wire(): void {
     if (cardMenu && !cardMenu.contains(e.target as Node)) closeCardMenu();
     const cp = (e.target as HTMLElement).closest<HTMLElement>('[data-chpic]');
     if (cp) void pictureFor(cp.dataset.chpic!); // the link still opens the channel
-    if ((e.target as HTMLElement).closest('[data-list-back]')) { list = null; render(); return; }
+    if ((e.target as HTMLElement).closest('[data-list-back]')) { closeList(); return; }
+    { const lm = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-list-more]'); if (lm) { lm.textContent = 'Loading…'; lm.disabled = true; appNative()?.listMore?.(); setTimeout(() => { if (lm.isConnected && lm.disabled) { lm.textContent = 'Nothing new yet. Try again'; lm.disabled = false; } }, 8000); return; } }
     const si = (e.target as HTMLElement).closest<HTMLElement>('[data-signin]');
     if (si) { signIn(si.dataset.signin!); return; }
     const ab = (e.target as HTMLElement).closest<HTMLElement>('[data-acct]');
@@ -1895,10 +1947,8 @@ function wire(): void {
       closeAcctMenu();
       const path = yl.dataset.yt!;
       if (path === '/feed/history' && yl.classList.contains('you-link')) { (window as unknown as { __tvTab?: (t: string) => void }).__tvTab?.('history'); return; } // (16 Dec, owner) History is ours, with YouTube's merged in
-      const pl = /^\/playlist\?list=([\w-]{2,64})$/.exec(path)?.[1];
-      if (pl && !yl.hasAttribute('data-list-yt') && openList(pl)) return;
-      if (appNative()?.openYoutube) appNative()!.openYoutube!(path);
-      else if (path.startsWith('/')) openYoutube(path);
+      if (yl.hasAttribute('data-list-yt')) { if (appNative()) appNative()!.openInBrowser?.(path); else openYoutube(path); return; } // our list failed: the person asked for YouTube's
+      openPath(path, yl.closest('.feed-card') && path.startsWith('/playlist') ? yl.querySelector('.feed-t')?.textContent?.trim() ?? '' : CHANNEL_PATH.test(path) && (yl.tagName === 'A' || yl.classList.contains('feed-ch')) ? yl.textContent?.trim() ?? '' : '');
       return;
     }
     // the app shell's entries (extension): a screen of this page, or YouTube's Shorts in a new tab
@@ -1912,7 +1962,7 @@ function wire(): void {
     if ((e.target as HTMLElement).closest('#shortsStop')) { shortsFix.stop = true; return; }
     if ((e.target as HTMLElement).closest('#feedRetry')) { state.feed = null; void fetchHomeExt(); return; }
     const fb = (e.target as HTMLElement).closest<HTMLElement>('#feedMore,#feedReload');
-    if (fb) { if (fb.id === 'feedMore') { const b = fb as HTMLButtonElement; b.textContent = 'Loading…'; b.disabled = true; b.dataset.busy = String(state.feed?.cards.length ?? 0); setTimeout(() => { if (b.disabled) { b.textContent = 'Nothing new yet. Try again'; b.disabled = false; } }, 8000); /* (16 Dec) it used to go back to "Load more" silently, which looked broken */ if (upNextMore()) { b.textContent = 'Load more'; b.disabled = false; } else if (framed) { homeMoreAt = Date.now(); toHost({ tvHomeMore: 1 }); } else appNative()?.feedMore?.(); } else { state.feed = null; render(); appNative()?.feedReload?.(); } return; }
+    if (fb) { if (fb.id === 'feedMore') { const b = fb as HTMLButtonElement; b.textContent = 'Loading…'; b.disabled = true; b.dataset.busy = String(state.feed?.cards.length ?? 0); setTimeout(() => { if (b.disabled) { b.textContent = 'Nothing new yet. Try again'; b.disabled = false; } }, 8000); /* (16 Dec) it used to go back to "Load more" silently, which looked broken */ homeMoreAt = Date.now(); homeTries = 0; const up = upNextMore(); if (upNextFresh().length < 12) (window as unknown as { __tvUpNextMore?: () => void }).__tvUpNextMore?.(); /* (24 Dec) and more of Up next for the next time */ if (up) { b.textContent = 'Load more'; b.disabled = false; } else if (framed) toHost({ tvHomeMore: 1 }); else appNative()?.feedMore?.(); } else { state.feed = null; render(); appNative()?.feedReload?.(); } return; }
     const t = (e.target as HTMLElement).closest<HTMLElement>('#syncFind,#qrShow,#qrStop,#pairAccept,#pairDecline,#askYes,#askNo,#twChatGo,#twChatStop,[data-phone],[data-peer-sync],[data-peer-forget],#safetyRestore,#syncServe,#syncStop,#syncNow,#updCheck,#updNow,#updCopy,#updRetry,#updApk,#updPick,#updInstall,[data-tab],[data-go],[data-kind],[data-by],[data-metric],[data-del],[data-imp-hide],[data-imp-del],[data-acctdel],#lk-reset-cap,#acctAdd,#more,#export,#exportEnc,#wipe,#clear');
     // <body data-tab=…> (set for the CSS) matched [data-tab], so a click on anything unhandled switched to the current tab, scrolled to the top and moved focus (owner: "clicking anything snaps me to the top")
     if (!t || t === document.body || t === document.documentElement) return;
@@ -2127,6 +2177,9 @@ function wire(): void {
     toHost({ tvKey: 'i' });
   });
   // the app has a new or longer feed list for our Home
+  // the app: a YouTube address that is not a video (a link tapped in another app, the channel on the watch screen), and Back
+  (window as unknown as { __tvOpenPath?: (p: string) => void }).__tvOpenPath = (path) => openPath(String(path));
+  (window as unknown as { __tvBack?: () => boolean }).__tvBack = () => { if (cardMenu) { closeCardMenu(); return true; } if (state.tab !== 'you' || !list) return false; closeList(); return true; };
   (window as unknown as { __tvSearch?: (q: string) => void }).__tvSearch = (q) => { if (!openSearch(q)) openYoutube(`/results?search_query=${encodeURIComponent(q)}`); };
   // (17 Dec, owner: the channel picture on the watch screen sometimes missing) a picture we already have for that channel, from Home or the history
   (window as unknown as { __tvAvatarFor?: (cid: string) => string }).__tvAvatarFor = (cid) => {

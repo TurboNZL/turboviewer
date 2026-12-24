@@ -1,6 +1,7 @@
 import { safeAvatar } from '../core/model.ts';
 import { activeVideo } from './active-video.ts';
 import { applyLook } from './page-look.ts';
+import { tvOff } from './tv-off.ts';
 import { desktopOwn, watchDesktopOwn } from './desktop-own.ts';
 import { normalizeLook, type Look } from '../core/look.ts';
 import { PlayTracker, type VideoInfo } from '../core/tracker.ts';
@@ -130,6 +131,13 @@ if (typeof document !== 'undefined' && (globalThis as unknown as { __TV_TEST__?:
   };
   let account = '';
   const send = (w: Watch) => { pending.push(account ? { ...w, account } : w); void flush(); };
+  if (tvOff) void Promise.resolve(api.runtime.sendMessage({ type: 'cover', on: false })).catch(() => undefined); // this tab may have shown TurboViewer before: its network rules go
+  else wearLook(); // ?tv=off: YouTube's page stays exactly as YouTube made it; only the history is still recorded
+  api.runtime.onMessage?.addListener(((m: unknown, _s: unknown, answer: (v: unknown) => void) => { if ((m as { type?: string } | null)?.type === 'tv-off?') answer(tvOff); }) as (m: unknown) => void);
+  Promise.resolve(api.runtime.sendMessage({ type: 'device' })).then((r) => { account = (r as { account?: string } | undefined)?.account ?? ''; start(document, send, (r as { device?: string } | undefined)?.device ?? null); }).catch(() => start(document, send, null));
+}
+
+function wearLook(): void {
   // The app's look on YouTube (theme colours and captions, set in TurboViewer's settings); read again whenever this tab comes back.
   let lastLook: Look = normalizeLook(null);
   // the own player and Shorts screens on a computer (desktop-own.ts) are decided first: applyLook then picks the page script that matches
@@ -141,7 +149,6 @@ if (typeof document !== 'undefined' && (globalThis as unknown as { __TV_TEST__?:
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void look(); });
   api.runtime.onMessage?.addListener((m) => { if ((m as { type?: string } | null)?.type === 'look-changed') void look(); });
   addMastheadButton(document, () => { void Promise.resolve(api.runtime.sendMessage({ type: 'open-stats' })).catch(() => undefined); });
-  Promise.resolve(api.runtime.sendMessage({ type: 'device' })).then((r) => { account = (r as { account?: string } | undefined)?.account ?? ''; start(document, send, (r as { device?: string } | undefined)?.device ?? null); }).catch(() => start(document, send, null));
 }
 
 /** A TurboViewer button in youtube.com's top bar, next to the account button: opens (or switches to) the stats tab. */

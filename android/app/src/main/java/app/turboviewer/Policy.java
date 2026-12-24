@@ -13,6 +13,51 @@ final class Policy {
                 || isOrUnder(h, "googleusercontent.com") || isOrUnder(h, "ggpht.com") || isOrUnder(h, "youtube-nocookie.com");
     }
 
+    private static final java.util.regex.Pattern ID = java.util.regex.Pattern.compile("^[\\w-]{6,20}$");
+
+    /**
+     * What a page in YouTube's view is: "watch", "shorts", "home", "signin" (Google's sign-in, consent and account pages, the only ones the person has to see
+     * themselves), "list" (any other page of YouTube's: never shown, TurboViewer has its own), or "" when nothing is loaded.
+     */
+    static String pageKind(String url) {
+        if (url == null || !(url.startsWith("https://") || url.startsWith("http://"))) return "";
+        String rest = url.substring(url.indexOf("://") + 3);
+        int cut = rest.length();
+        for (char c : new char[]{'/', '?', '#'}) { int i = rest.indexOf(c); if (i >= 0 && i < cut) cut = i; }
+        String host = rest.substring(0, cut).toLowerCase(java.util.Locale.ROOT), path = rest.substring(cut).split("[?#]", 2)[0];
+        if (host.equals("youtu.be")) return "watch";
+        if (!host.equals("m.youtube.com") && !host.equals("www.youtube.com") && !host.equals("youtube.com")) return "signin";
+        if (path.isEmpty() || path.equals("/")) return "home";
+        if (path.equals("/watch") || path.startsWith("/live/")) return "watch";
+        if (path.equals("/shorts") || path.startsWith("/shorts/")) return "shorts";
+        if (path.matches("/(channel_switcher|signin|logout|select_site|account|account_.*|verify.*)")) return "signin";
+        return "list";
+    }
+
+    /** A youtube.com or youtu.be link as the path the app opens (a live or short link becomes the video's), or null when it is not one. */
+    static String appPath(String url) {
+        if (url == null) return null;
+        java.net.URI u;
+        try {
+            u = new java.net.URI(url);
+        } catch (java.net.URISyntaxException e) {
+            return null;
+        }
+        String host = u.getHost() == null ? "" : u.getHost().toLowerCase(java.util.Locale.ROOT), path = u.getRawPath() == null || u.getRawPath().isEmpty() ? "/" : u.getRawPath(), q = u.getRawQuery();
+        if (host.equals("youtu.be")) return ID.matcher(path.substring(1)).matches() ? "/watch?v=" + path.substring(1) : null;
+        if (!host.equals("m.youtube.com") && !host.equals("www.youtube.com") && !host.equals("youtube.com")) return null;
+        if (path.startsWith("/live/")) { String id = path.substring(6); return ID.matcher(id).matches() ? "/watch?v=" + id : null; }
+        if (path.equals("/watch")) { // the video and its start, nothing else of the link
+            String v = null, t = "";
+            for (String kv : (q == null ? "" : q).split("&")) {
+                if (kv.startsWith("v=") && ID.matcher(kv.substring(2)).matches()) v = kv;
+                else if (kv.matches("t=\\d{1,6}s?")) t = "&" + kv; // the moment a link points at
+            }
+            return v == null ? null : "/watch?" + v + t;
+        }
+        return path.startsWith("/shorts/") || q == null ? path : path + "?" + q;
+    }
+
     /** "m.youtube.com" and "youtube.com" are under youtube.com; "evilyoutube.com" is not. */
     private static boolean isOrUnder(String host, String domain) {
         return host.equals(domain) || host.endsWith("." + domain);

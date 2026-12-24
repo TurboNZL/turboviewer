@@ -100,6 +100,7 @@ export function runWatchCommand(doc: Document, c: { a?: string; t?: number; d?: 
   // commands that do not need the video
   if (c.a === 'like') { likeButton(doc)?.click(); setTimeout(() => { infoLast = ''; }, 400); return; }
   if (c.a === 'dislike') { dislikeButton(doc)?.click(); setTimeout(() => { infoLast = ''; }, 400); return; }
+  if (c.a === 'upmore') { doc.dispatchEvent(new CustomEvent('tv-watch-more')); return; } // feed-collect.ts, in YouTube's own page world
   if (c.a === 'comments') { void comments?.(typeof c.token === 'string' ? c.token : '', typeof c.rk === 'string' && /^r\d{1,5}$/.test(c.rk) ? c.rk : ''); return; }
   if (c.a === 'channel') { const m = meta(doc, idOf(doc)); if (m.channelId && /^UC[\w-]{20,24}$/.test(m.channelId)) { const to = '/channel/' + m.channelId; // (16 Dec) YouTube's own in-page move first: a full load flashed
     let ok = false; try { ok = spaNavigate(doc, to); } catch { /* fall back */ } if (!ok) w.location.assign(to); } return; }

@@ -5,6 +5,7 @@
  * The page scripts the app uses (watch-page.ts, shorts-page.ts) still drive YouTube's player and talk to `window.TVBridge`, which here calls our
  * screens directly. The corner player is the same screen made small. Switch: look.ownPlayer. Unverified against real youtube.com (the sandbox cannot reach it).
  */
+import { tvOff } from './tv-off.ts';
 import type { Look } from '../core/look.ts';
 import { activeVideo } from './active-video.ts';
 import { startShortsPage } from './shorts-page.ts';
@@ -290,7 +291,6 @@ function videoChanged(): void {
 }
 
 /** Called with every look the page gets (and when the address changes): turns the desktop screens on or off. */
-const tvOff = typeof location !== 'undefined' && (() => { try { const q = new URLSearchParams(location.search).get('tv'); if (q === 'off') sessionStorage.setItem('tv-off', '1'); else if (q === 'on') sessionStorage.removeItem('tv-off'); return q === 'off' || sessionStorage.getItem('tv-off') === '1'; } catch { return new URLSearchParams(location.search).get('tv') === 'off'; } })(); // ?tv=off holds for the tab (see host.ts)
 export function desktopOwn(look: Look): void {
   // (17 Dec) ?tv=off keeps YouTube's own pages in this tab until it reloads, its video page included (host.ts stays out too)
   const want = !!look.ownPlayer && location.hostname === 'www.youtube.com' && !tvOff;

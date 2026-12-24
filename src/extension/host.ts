@@ -17,6 +17,7 @@
 import { scopeDocCss } from './css-scope.ts';
 import { goPath, tabFor } from './takeover-paths.ts';
 import { goTo, navLog } from './yt-nav.ts';
+import { tvOff } from './tv-off.ts';
 
 type Store = { get: (k: string | string[]) => Promise<Record<string, unknown>>; set: (o: Record<string, unknown>) => Promise<void> };
 type Rt = { runtime: { getURL: (p: string) => string; sendMessage?: (m: unknown) => unknown }; storage?: { local?: Store } };
@@ -212,6 +213,8 @@ function start(): void {
       if ((a.a === 'wl' || a.a === 'dislike') && typeof a.id === 'string' && /^[\w-]{6,20}$/.test(a.id)) act({ a: a.a, id: a.id, n });
       else if (a.a === 'search' && typeof a.q === 'string' && a.q.trim() && a.q.length <= 200) act({ a: 'search', q: a.q, n });
       else if (a.a === 'notes') act({ a: 'notes', n });
+      else if (a.a === 'yhist') act({ a: 'yhist', n }); // (24 Dec) this and noteRead were never let through, so YouTube's history and Mark as read could not work
+      else if (a.a === 'noteRead' && typeof a.token === 'string' && /^[A-Za-z0-9_\-=%+/]{20,4000}$/.test(a.token)) act({ a: 'noteRead', token: a.token, n });
       else if (a.a === 'list' && typeof a.id === 'string' && /^[\w-]{2,64}$/.test(a.id)) act({ a: 'list', id: a.id, n });
       else if (a.a === 'fb' && typeof a.token === 'string' && /^[A-Za-z0-9_\-=%+/]{20,2000}$/.test(a.token)) act({ a: 'fb', token: a.token, n });
       return;
@@ -301,6 +304,4 @@ function start(): void {
   window.addEventListener('popstate', () => setTimeout(apply, 0));
 }
 
-// (17 Dec) ?tv=off holds for this tab: YouTube's in-page moves drop it from the address, and a reload keeps it too (sessionStorage; ?tv=on ends it)
-const off = (() => { try { const q = new URLSearchParams(location.search).get('tv'); if (q === 'off') sessionStorage.setItem('tv-off', '1'); else if (q === 'on') sessionStorage.removeItem('tv-off'); return q === 'off' || sessionStorage.getItem('tv-off') === '1'; } catch { return new URLSearchParams(location.search).get('tv') === 'off'; } })();
-if (!off && window.top === window && location.hostname === 'www.youtube.com') start();
+if (!tvOff && window.top === window && location.hostname === 'www.youtube.com') start();

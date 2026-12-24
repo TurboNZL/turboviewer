@@ -140,7 +140,11 @@ function fromLockup(r: O, from: string): FeedCard | null {
   const rows = get(meta, 'metadata', 'contentMetadataViewModel', 'metadataRows');
   const parts: string[][] = Array.isArray(rows) ? rows.map((row) => { const p = get(row, 'metadataParts'); return Array.isArray(p) ? p.map((x) => text(get(x, 'text'))).filter(Boolean) : []; }) : [];
   const flat = parts.flat();
-  const views = flat.find((s) => /\bviews?\b|\bwatching\b/i.test(s)) ?? viewsIn(r);
+  // (24 Dec, seen on youtube.com) the count is now "10M" beside a play icon: "10 million views" is only in the part's accessible label
+  const counted = (Array.isArray(rows) ? rows : []).flatMap((row) => { const p = get(row, 'metadataParts'); return Array.isArray(p) ? p : []; })
+    .find((x) => typeof get(x, 'accessibilityLabel') === 'string' && /\bviews?\b|\bwatching\b/i.test(String(get(x, 'accessibilityLabel'))));
+  const count = text(get(counted, 'text')), word = /\bwatching\b/i.test(String(get(counted, 'accessibilityLabel') ?? '')) ? 'watching' : 'views';
+  const views = flat.find((s) => /\bviews?\b|\bwatching\b/i.test(s)) ?? (/^[\d.,]+\s?[KMB]?$/i.test(count) ? `${count} ${word}` : viewsIn(r));
   const age = flat.find((s) => /\bago\b|^Streamed|^Premiere/i.test(s)) ?? '';
   const channel = parts[0]?.[0] ?? '';
   const thumb = bestThumb(get(r, 'contentImage', 'thumbnailViewModel', 'image', 'sources')) || bestThumb(find(r.contentImage, 'sources', Array.isArray));
@@ -214,6 +218,32 @@ export function feedbackTokens(card: unknown): { ni?: string; nc?: string } {
   return out;
 }
 
+const CONTINUES = /^continuationItem(Renderer|ViewModel)$/;
+/** The token that asks for the next part of a page's list, or ''. A video page has several (comments, panels): only its suggestions' one counts. */
+export function nextToken(json: unknown): string {
+  let out = '', budget = 100_000;
+  const walk = (v: unknown, depth: number): void => {
+    if (!v || typeof v !== 'object' || --budget < 0 || depth > 60) return;
+    if (Array.isArray(v)) { for (const x of v) walk(x, depth + 1); return; }
+    for (const k in v as O) {
+      const x = (v as O)[k];
+      if (k === 'engagementPanels' || SKIP.test(k)) continue;
+      if (CONTINUES.test(k)) { const t = find(x, 'token', (y) => typeof y === 'string' && /^[\w%=-]{10,8000}$/.test(y)); if (typeof t === 'string') out = t; continue; }
+      walk(x, depth + 1);
+    }
+  };
+  const side = get(json, 'contents', 'twoColumnWatchNextResults', 'secondaryResults');
+  if (side) { walk(side, 0); return out; }
+  const parts = get(json, 'contents', 'singleColumnWatchNextResults', 'results', 'results', 'contents'); // the phone's page: one column, the suggestions are the part with the most cards
+  if (Array.isArray(parts)) {
+    let best: unknown = null, n = 0;
+    for (const p of parts) { const c = parseFeed(p).cards.length; if (c > n) { n = c; best = p; } }
+    walk(best, 0); return out;
+  }
+  walk(json, 0);
+  return out;
+}
+
 /** Cards in a YouTube response, in page order, without duplicates. `append` says it continues the previous page (scrolling). */
 export function parseFeed(json: unknown, maxNodes = 200_000): FeedParse {
   const cards: FeedCard[] = [], seen = new Set<string>(), renderers: Record<string, number> = {};
@@ -225,7 +255,7 @@ export function parseFeed(json: unknown, maxNodes = 200_000): FeedParse {
       const val = (v as O)[k];
       if (SKIP.test(k)) continue;
       if (RENDERER.test(k)) renderers[k] = (renderers[k] ?? 0) + 1;
-      if (k === 'continuationItemRenderer') { more = true; continue; }
+      if (CONTINUES.test(k)) { more = true; continue; }
       const make = CARD[k];
       if (make && isObj(val)) {
         const c = make(val, k);
@@ -242,11 +272,13 @@ export function parseFeed(json: unknown, maxNodes = 200_000): FeedParse {
 }
 
 /** The pages whose data is a feed of cards. */
-export type FeedPage = 'home' | 'subscriptions' | 'search' | 'channel' | 'watch' | 'playlist';
-export const FEED_PAGES: readonly FeedPage[] = ['home', 'subscriptions', 'search', 'channel', 'watch', 'playlist'];
+export type FeedPage = 'home' | 'subscriptions' | 'search' | 'channel' | 'watch' | 'playlist' | 'history' | 'playlists';
+export const FEED_PAGES: readonly FeedPage[] = ['home', 'subscriptions', 'search', 'channel', 'watch', 'playlist', 'history', 'playlists'];
 export function feedPageOf(path: string): FeedPage | null {
   if (path === '/' || path === '') return 'home';
   if (path.startsWith('/feed/subscriptions')) return 'subscriptions';
+  if (path.startsWith('/feed/history')) return 'history';
+  if (path.startsWith('/feed/playlists')) return 'playlists';
   if (path.startsWith('/results')) return 'search';
   if (path.startsWith('/playlist')) return 'playlist'; // Watch later, Liked videos and other lists as our own screen (round 23)
   if (path.startsWith('/watch')) return 'watch'; // the videos YouTube suggests beside the one playing (round 15: our own watch screen)
@@ -260,6 +292,8 @@ export function pageOfResponse(json: unknown): FeedPage | null {
   const id = get(json, 'endpoint', 'browseEndpoint', 'browseId');
   if (id === 'FEwhat_to_watch') return 'home';
   if (id === 'FEsubscriptions') return 'subscriptions';
+  if (id === 'FEhistory') return 'history';
+  if (id === 'FEplaylist_aggregation') return 'playlists';
   if (typeof id === 'string' && /^VL[\w-]{2,64}$/.test(id)) return 'playlist';
   if (typeof id === 'string' && CHANNEL_ID.test(id)) return 'channel';
   if (json.estimatedResults !== undefined || get(json, 'endpoint', 'searchEndpoint') !== undefined) return 'search';

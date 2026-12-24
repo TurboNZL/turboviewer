@@ -111,10 +111,10 @@ public class MainActivity extends Activity {
     private WebView dockWeb;
     /** The app's own Shorts screen (shorts-ui.html), laid over the YouTube view while a Short shows. */
     private WebView shortsWeb;
-    private boolean shortsReady, shortsFailed;
+    private boolean shortsReady;
     /** TurboViewer's own video player screen (watch-ui.html in a see-through WebView over the video), fed by the YouTube page (watch-page.ts). */
     private WebView watchWeb;
-    private boolean watchReady, watchFailed, watchOn, watchPaused;
+    private boolean watchReady, watchOn, watchPaused;
     /** (2026-12-16, the phone rebuild) the player / Shorts screen inside the stats page (app-android.ts) has said it is ready: then the overlay WebViews
      *  (watchWeb, shortsWeb, kept only as the fallback) stay hidden, the stats page is drawn see-through over the YouTube view, and the YouTube view shows only its video. */
     private volatile boolean statsWatch, statsShorts;
@@ -146,7 +146,6 @@ public class MainActivity extends Activity {
 
     /** The screen in the stats page said it is ready (app-android.ts). */
     private void onDocReady(WebView owner, String kind) {
-        if (watchFailed && kind.equals("watch") || shortsFailed && kind.equals("shorts")) return;
         if (kind.equals("watch") && !statsWatch) {
             statsWatch = true;
             docMode = "";
@@ -340,8 +339,10 @@ public class MainActivity extends Activity {
         lanSync.name = android.os.Build.MODEL == null ? "Phone" : android.os.Build.MODEL;
         Uri start = getIntent() == null ? null : getIntent().getData();
         if (start != null && "turboviewer".equals(start.getScheme())) { yt.loadUrl(HOME); handlePairing(start); return; }
-        boolean deep = start != null && Policy.allowedHost(start.getHost());
-        yt.loadUrl(deep ? start.toString() : HOME);
+        String link = start == null ? null : Policy.appPath(start.toString());
+        boolean deep = link != null;
+        // a link that opens the app goes straight to our own screen for it (24 Dec); YouTube's Home loads behind unless the main view plays the video
+        if (!deep || !Policy.pageKind("https://m.youtube.com" + link).equals("watch")) yt.loadUrl(HOME);
         // a cold start opens TurboViewer's own Home, not YouTube's page behind it (owner, round 13)
         // YouTube must load VISIBLE once: a WebView hidden from the start counts as a hidden page, and YouTube then holds back the Home data our list
         // is built from (2026.12.22 opened with nothing loading). It stays visible under the stats page until the Home cards arrive.
@@ -350,6 +351,7 @@ public class MainActivity extends Activity {
         if (!deep && (entry.equals("settings") || entry.equals("twitch"))) { statsStartTab = entry.equals("settings") ? "app" : null; openEntry(entry); }
         String alertTw = twitchAlertPath(getIntent()); // a go-live notification opens that channel in the Twitch view
         if (!deep && alertTw != null) showTwitch(alertTw);
+        if (deep) { loadStatsOnce(); openLink(link); } // the player screen lives in the stats page
         // The stats page is only needed when it is opened (or a little after the first page is up), so it does not compete with YouTube at start.
         yt.postDelayed(this::loadStatsOnce, 6000);
         // the Shorts tab loads with the app (owner: no wait when Shorts is tapped a moment after start)
@@ -462,6 +464,10 @@ public class MainActivity extends Activity {
         // unseen ("nothing happened on screen, but I could hear the video"), and the You screen's History link reloaded Home
         openingYoutube = !path.equals("/");
         try { show(false); } finally { openingYoutube = false; }
+        if (currentUrl.isEmpty()) { // nothing loaded yet (the app was opened by a link): there is no page to ask
+            yt.loadUrl(HOME.substring(0, HOME.length() - 1) + path);
+            return;
+        }
         String cur = Uri.parse(currentUrl).getPath();
         // Shorts again while a Short is showing: stay on it (going to /shorts again would load a different first Short)
         if (path.equals("/shorts") && cur != null && cur.startsWith("/shorts")) {
@@ -502,10 +508,33 @@ public class MainActivity extends Activity {
         String entry = entryOf(intent);
         if (intent != null && intent.getData() == null && !entry.isEmpty()) { openEntry(entry); return; }
         Uri u = intent == null ? null : intent.getData();
-        if (u != null && Policy.allowedHost(u.getHost())) {
-            yt.loadUrl(u.toString());
-            show(false);
-        }
+        String link = u == null ? null : Policy.appPath(u.toString());
+        if (link != null) openLink(link);
+    }
+
+    /** A youtube.com path from outside (a tapped link): a video and a Short on their screens, anything else as our own list. */
+    private void openLink(String path) {
+        String k = Policy.pageKind("https://m.youtube.com" + path);
+        if (k.equals("watch") || k.equals("shorts")) {
+            appScreen = "";
+            if (mini) exitMini();
+            beginWatchLoading(path);
+            goYoutube(path);
+        } else if (k.equals("list")) openOwn(path);
+        else showHome(false);
+    }
+
+    /** A YouTube page that is not a video as TurboViewer's own (stats.ts __tvOpenPath: a channel, results, a playlist, subscriptions). */
+    private void openOwn(String path) {
+        showScreen("you", "you");
+        ownWhenReady("window.__tvOpenPath(" + JSONObject.quote(path) + ")", 20);
+    }
+
+    private void ownWhenReady(String js, int tries) {
+        stats.evaluateJavascript("typeof window.__tvOpenPath", v -> {
+            if (v != null && v.contains("function")) stats.evaluateJavascript(js, null);
+            else if (tries > 0) stats.postDelayed(() -> ownWhenReady(js, tries - 1), 500);
+        });
     }
 
     // ---------------------------------------------------------------- YouTube
@@ -515,7 +544,7 @@ public class MainActivity extends Activity {
      * from the home tab so that both can stay stable and usable"): the background view loads YouTube's Home (its fresh list replaces ours) and then
      * scrolls its list for more, exactly as the main view did; the video is never touched.
      */
-    private void refreshCoverFlags() { flagsHome = ownHome(); flagsWatch = ownPlayerOn() && !watchFailed; flagsShorts = ownShortsOn() && !shortsFailed; }
+    private void refreshCoverFlags() { flagsHome = ownHome(); flagsWatch = ownPlayerOn(); flagsShorts = ownShortsOn(); }
 
     private void feedFromBackground(boolean reload) {
         String cur = Uri.parse(urlFeed.isEmpty() ? "about:blank" : urlFeed).getPath();
@@ -606,6 +635,7 @@ public class MainActivity extends Activity {
                 if (v == yt) {
                     currentUrl = nu;
                     currentPath = "";
+                    coverYoutube(); // a page still loading was drawn raw until it told us its path
                 }
                 if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) v.evaluateJavascript(pageScripts, null);
             }
@@ -686,7 +716,7 @@ public class MainActivity extends Activity {
     private String pageScripts = "";
 
     /** The scripts YouTube's page gets before its own: the ad-blocking half and the recorder, with the device name in front. */
-    private androidx.webkit.ScriptHandler scriptHandler, scriptHandlerShorts;
+    private androidx.webkit.ScriptHandler scriptHandler, scriptHandlerShorts, scriptHandlerFeed;
 
     private String metaString(String key, String fallback) {
         try {
@@ -742,11 +772,17 @@ public class MainActivity extends Activity {
             scriptHandlerShorts.remove();
             scriptHandlerShorts = null;
         }
+        if (scriptHandlerFeed != null) {
+            scriptHandlerFeed.remove();
+            scriptHandlerFeed = null;
+        }
         refreshCoverFlags();
-        pageScripts = "window.__TV_DEVICE=" + JSONObject.quote(device) + ";window.__TV_ACCOUNT=" + JSONObject.quote(account) + ";window.__TV_LOOK=" + lookJson() + ";window.__TV_RECIPE=" + recipeJson() + ";window.__TV_OWN_SHORTS=" + (ownShortsOn() && !shortsFailed) + ";window.__TV_OWN_WATCH=" + (ownPlayerOn() && !watchFailed) + ";window.__TV_APPEARANCE=" + JSONObject.quote(store.getMeta("appearance")) + ";\n" + asset("web/adblock.js") + "\n" + asset("web/meta.js") + "\n" + asset("web/native.js") + "\n" + asset("web/content-android.js");
+        pageScripts = "window.__TV_DEVICE=" + JSONObject.quote(device) + ";window.__TV_ACCOUNT=" + JSONObject.quote(account) + ";window.__TV_LOOK=" + lookJson() + ";window.__TV_RECIPE=" + recipeJson() + ";window.__TV_OWN_SHORTS=" + (ownShortsOn()) + ";window.__TV_OWN_WATCH=" + (ownPlayerOn()) + ";window.__TV_APPEARANCE=" + JSONObject.quote(store.getMeta("appearance")) + ";\n" + asset("web/adblock.js") + "\n" + asset("web/meta.js") + "\n" + asset("web/native.js") + "\n" + asset("web/content-android.js");
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             scriptHandler = WebViewCompat.addDocumentStartJavaScript(ytMain, pageScripts, Collections.singleton("https://*.youtube.com"));
             scriptHandlerShorts = WebViewCompat.addDocumentStartJavaScript(ytShorts, pageScripts, Collections.singleton("https://*.youtube.com"));
+            // (24 Dec) the background view never got them, so nothing read the Home it loaded: Load more during a video could not work
+            scriptHandlerFeed = WebViewCompat.addDocumentStartJavaScript(ytFeed, pageScripts, Collections.singleton("https://*.youtube.com"));
         }
     }
 
@@ -832,17 +868,24 @@ public class MainActivity extends Activity {
 
     private int watchRetries;
 
-    /** Owner (round 18): YouTube's own page must never show in place of a TurboViewer screen that failed, unless this switch is on (default off). */
-    private boolean ytFallbackOn() {
-        return "true".equals(store.getMeta("ytFallback").trim());
+    /** What YouTube's view is on right now (Policy.pageKind): also while a page is still loading, when it has not told us its path yet. */
+    private String viewKind() {
+        String k = Policy.pageKind(currentUrl);
+        return k.equals("signin") || k.isEmpty() || currentPath.isEmpty() ? k : Policy.pageKind("https://m.youtube.com" + currentPath);
     }
 
-    /** While TurboViewer's player or Shorts screen is not ready on a video or a Short, YouTube's view is not drawn (the app's background shows). */
+    /** (24 Dec, owner: "stop mobile auto redirects to the m.youtube.com page ... it isn't actually functional as a fallback") A YouTube page that must not be
+     *  shown: everything but Google's sign-in and a video or a Short, and those two only under our own screens (or with YouTube's chosen in Settings). */
+    private boolean neverShown(String kind) {
+        return kind.equals("list") || ((kind.equals("home") || kind.isEmpty()) && ownHome());
+    }
+
+    /** While YouTube's page is one we never show, or TurboViewer's player or Shorts screen is not ready on it, its view is not drawn (the app's background shows). */
     private void coverYoutube() {
         if (yt == null) return;
-        boolean shortsPage = yt == ytShorts || currentPath.startsWith("/shorts");
-        boolean cover = !ytFallbackOn() && !showingStats && !mini && !inPip
-                && (shortsPage ? ownShortsOn() && !shortsUp() && currentPath.startsWith("/shorts") : ownPlayerOn() && !watchUp() && currentPath.startsWith("/watch"));
+        String k = viewKind();
+        boolean cover = !showingStats && !mini && !inPip
+                && (neverShown(k) || (k.equals("shorts") && ownShortsOn() && !shortsUp()) || (k.equals("watch") && ownPlayerOn() && !watchUp()));
         float a = cover ? 0f : 1f;
         if (yt.getAlpha() != a) yt.setAlpha(a);
         // the main view sits under the Shorts one: hidden with it while the Shorts view is covered, or YouTube's page shows from underneath instead
@@ -851,21 +894,14 @@ public class MainActivity extends Activity {
         if (yt == ytShorts && ytMain.getAlpha() != 1f) ytMain.setAlpha(1f);
     }
 
+    /** Our player page did not load: try again, for good (owner: never YouTube's own page in its place). */
     private void watchGiveUp() {
-        if (statsWatch) return; // the screen in YouTube's own document is up: the overlay page is not needed
-        if (watchRetries < 4 || !ytFallbackOn()) { // owner: rather than showing YouTube's own page, try our screen again (for good unless the fallback switch is on)
-            watchRetries++;
-            watchReady = false;
-            ui.postDelayed(() -> { watchWeb.loadUrl(WATCH_URL); ui.postDelayed(() -> { if (!watchReady) watchGiveUp(); }, 6000); }, watchRetries > 4 ? 8000 : 500);
-            mark("watchUiRetry");
-            coverYoutube();
-            return;
-        }
-        watchFailed = true;
+        if (statsWatch) return; // the screen in our own page is up: the overlay page is not needed
+        watchRetries++;
         watchReady = false;
-        watchWeb.setVisibility(View.GONE);
-        evalBoth("window.__TV_OWN_WATCH=false;window.__tvLook&&__tvLook(window.__TV_LOOK)");
-        mark("watchUiFailed");
+        ui.postDelayed(() -> { watchWeb.loadUrl(WATCH_URL); ui.postDelayed(() -> { if (!watchReady) watchGiveUp(); }, 6000); }, watchRetries > 4 ? 8000 : 500);
+        mark("watchUiRetry");
+        coverYoutube();
     }
 
     /** Opening a /watch address: cover YouTube's own page at once with our screen's loading state. */
@@ -966,6 +1002,11 @@ public class MainActivity extends Activity {
                 goYoutube(op);
                 return true;
             }
+            if (a.equals("open") && op.length() <= 300 && Policy.pageKind("https://m.youtube.com" + op).equals("list")) { // the channel, a search: our own list, the video goes on in the corner
+                if (ownFull) setOwnFull(false, false);
+                openOwn(op);
+                return true;
+            }
             if (a.equals("mini") || a.equals("expand") || a.equals("close")) {
                 if (ownFull) setOwnFull(false, false);
                 miniCommand(a.equals("mini") ? "down" : a);
@@ -1000,7 +1041,6 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void ready() {
             ui.post(() -> {
-                if (watchFailed) return;
                 watchReady = true;
                 watchWeb.evaluateJavascript("window.__tvTheme&&__tvTheme()", null);
                 watchWeb.evaluateJavascript("window.__tvDockPad&&__tvDockPad(" + dockPadCss + ")", null);
@@ -1503,7 +1543,14 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> {
                 highlight(path);
                 // YouTube's own Home must never be what the person sees (owner): it goes to ours
-                if (!showingStats && !mini && ownHome() && yt == ytMain && (path.equals("/") || path.isEmpty())) { showHome(false); return; }
+                // nor any other page of its own (a channel, a list, whatever it moved to by itself): ours opens for it
+                String k = viewKind();
+                if (!showingStats && !mini && yt == ytMain && neverShown(k)) {
+                    addEvent("{\"e\":\"yt-page\",\"kind\":\"" + k + "\"}");
+                    String to = k.equals("list") ? Policy.appPath(yt.getUrl()) : null;
+                    if (to == null) showHome(false); else openOwn(to);
+                    return;
+                }
                 if (mini && !path.startsWith("/watch")) { // YouTube went to its own Home (its own mini player): never show that, close the corner player
                     yt.evaluateJavascript("document.querySelectorAll('video').forEach(function(v){v.pause()})", null);
                     exitMini();
@@ -1538,13 +1585,13 @@ public class MainActivity extends Activity {
         /** A feed page's cards as our own list (feed-collect.ts): kept in memory for our Home, never stored or sent anywhere. */
         @JavascriptInterface
         public void feed(String page, String json) {
-            if (page == null || json == null || json.length() > 1_000_000 || !page.matches("home|subscriptions|search|channel|watch|playlist")) return;
+            if (page == null || json == null || json.length() > 1_000_000 || !page.matches("home|subscriptions|search|channel|watch|playlist|history|playlists")) return;
             feeds.put(page, json);
             if (page.equals("watch")) ui.post(() -> {
                 toWatch("window.__tvWatchRelated&&__tvWatchRelated(" + JSONObject.quote(json) + ")");
             });
-            if (page.equals("playlist") || page.equals("search")) runOnUiThread(() -> {
-                if (showingStats) stats.evaluateJavascript("window.__tvList&&window.__tvList()", null);
+            if (!page.equals("watch") && !page.equals("home")) runOnUiThread(() -> {
+                if (showingStats) stats.evaluateJavascript("window.__tvList&&window.__tvList(" + JSONObject.quote(page) + ")", null);
             });
             if (page.equals("home")) runOnUiThread(() -> {
                 endWarmHome();
@@ -1592,8 +1639,8 @@ public class MainActivity extends Activity {
                 if ("appassets.androidplatform.net".equals(u.getHost())) return false;
                 String host = u.getHost();
                 if (Policy.allowedHost(host) && (host.equals("youtu.be") || host.equals("youtube.com") || host.endsWith(".youtube.com"))) {
-                    yt.loadUrl(u.toString()); // a video in the history opens in the Videos tab
-                    show(false);
+                    String link = Policy.appPath(u.toString());
+                    if (link != null) openLink(link); // a video in the history opens on the video screen
                 } else if ("https".equals(u.getScheme()) || "http".equals(u.getScheme())) {
                     openExternal(u.toString());
                 }
@@ -1661,8 +1708,8 @@ public class MainActivity extends Activity {
      *  with a see-through gap where the video is; the YouTube view under it shows only its video (the player-only layout, native.js __tvMini). */
     private String screenKind() {
         if (statsWanted || mini || inPip || yt == null || (twWeb != null && twWeb.getVisibility() == View.VISIBLE)) return "";
-        if (yt == ytShorts) return statsShorts && ownShortsOn() && currentPath.startsWith("/shorts") ? "shorts" : "";
-        return statsWatch && ownPlayerOn() && (currentPath.startsWith("/watch") || !watchLoadingId.isEmpty()) ? "watch" : "";
+        if (yt == ytShorts) return statsShorts && ownShortsOn() && viewKind().equals("shorts") ? "shorts" : "";
+        return statsWatch && ownPlayerOn() && (viewKind().equals("watch") || !watchLoadingId.isEmpty()) ? "watch" : "";
     }
 
     private String screenSent = "";
@@ -1937,31 +1984,63 @@ public class MainActivity extends Activity {
             });
         }
 
-        /** Watch later, Liked videos or another list as our own screen (round 23): YouTube's page loads it out of sight and the feed collector hands
-         *  over its cards ("playlist"). Not while a video plays in that view (it would end it): then the stats page opens YouTube's page instead. */
-        @JavascriptInterface
-        public boolean loadList(String id) {
-            if (id == null || !id.matches("[A-Za-z0-9_-]{2,64}")) return false;
-            if (mini || currentPath.startsWith("/watch") || yt != ytMain) return false;
-            feeds.remove("playlist");
-            runOnUiThread(() -> yt.loadUrl("https://m.youtube.com/playlist?list=" + id));
+        /** A list of YouTube's as our own screen: the background view loads its page out of sight and the feed collector hands over the cards under the
+         *  page's name. (24 Dec) It used to be the main view: refused while a video played (YouTube's page opened over it instead), and Back then showed that page. */
+        private boolean loadPage(String page, String path) {
+            feeds.remove(page);
+            runOnUiThread(() -> ytFeed.loadUrl(HOME.substring(0, HOME.length() - 1) + path));
             return true;
         }
 
-        /** (2026-12-15) Search results as our own list: YouTube's results page loads hidden in the main view and the collector hands its cards over ("search"). */
+        @JavascriptInterface
+        public boolean loadList(String id) {
+            return id != null && id.matches("[A-Za-z0-9_-]{2,64}") && loadPage("playlist", "/playlist?list=" + id);
+        }
+
         @JavascriptInterface
         public boolean loadSearch(String q) {
-            if (q == null || q.trim().isEmpty() || q.length() > 200) return false;
-            if (mini || currentPath.startsWith("/watch") || yt != ytMain) return false;
-            feeds.remove("search");
-            runOnUiThread(() -> yt.loadUrl("https://m.youtube.com/results?search_query=" + Uri.encode(q.trim())));
-            return true;
+            return q != null && !q.trim().isEmpty() && q.length() <= 200 && loadPage("search", "/results?search_query=" + Uri.encode(q.trim()));
+        }
+
+        /** A channel's videos: /channel/UC… or /@name. */
+        @JavascriptInterface
+        public boolean loadChannel(String path) {
+            return path != null && path.matches("/(channel/UC[\\w-]{20,24}|@[\\p{L}\\p{N}\\w.%·-]{1,120}|c/[\\w.%-]{1,120}|user/[\\w.-]{1,80})") && loadPage("channel", path + "/videos");
+        }
+
+        /** One of the account's own pages: new videos from subscriptions, YouTube's history, saved playlists. */
+        @JavascriptInterface
+        public boolean loadOwn(String page) {
+            return page != null && page.matches("subscriptions|history|playlists") && loadPage(page, "/feed/" + page);
+        }
+
+        /** More of the list the background view has open. */
+        @JavascriptInterface
+        public void listMore() {
+            runOnUiThread(() -> ytFeed.evaluateJavascript("window.__tvFeedMore&&window.__tvFeedMore()", null));
+        }
+
+        /** A YouTube page we have no screen for, only when the person asks for it: in the phone's browser (this app takes youtube.com links itself). */
+        @JavascriptInterface
+        public void openInBrowser(String path) {
+            if (path == null || !path.startsWith("/") || path.startsWith("//") || path.length() > 300) return;
+            runOnUiThread(() -> {
+                Intent b = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_BROWSER);
+                b.setData(Uri.parse("https://www.youtube.com" + path));
+                b.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                try {
+                    startActivity(b);
+                } catch (ActivityNotFoundException e) {
+                    Toast.makeText(MainActivity.this, "No browser found.", Toast.LENGTH_SHORT).show();
+                }
+            });
         }
 
         /** Opens a YouTube path (the You screen's links, our Home's cards) in the YouTube view. */
         @JavascriptInterface
         public void openYoutube(String path) {
             if (path == null || !path.startsWith("/") || path.startsWith("//")) return;
+            if (Policy.pageKind("https://m.youtube.com" + path).equals("list")) return; // the page opens those itself (stats.ts openPath)
             runOnUiThread(() -> {
                 fromOwnHome = appScreen.equals("home");
                 appScreen = "";
@@ -2094,7 +2173,7 @@ public class MainActivity extends Activity {
         /** The web settings page's switches for own Home, Shorts controls and the themed dock. */
         @JavascriptInterface
         public void setFlag(String key, boolean on) {
-            if (!key.equals("ownHome") && !key.equals("ownShorts") && !key.equals("ytFallback")) return;
+            if (!key.equals("ownHome") && !key.equals("ownShorts")) return;
             runOnUiThread(() -> applyFlag(key, on));
         }
 
@@ -2287,10 +2366,14 @@ public class MainActivity extends Activity {
             applyDockTheme();
         } else if (yt == ytShorts && !statsWanted) {
             showHome(false); // Shorts is its own view: Back leaves it for Home (the long video, if any, waits in the corner player)
-        } else if (statsWanted && appScreen.equals("home")) {
-            super.onBackPressed(); // our Home is the start, as YouTube's Home was
         } else if (statsWanted) {
-            show(false);
+            boolean start = appScreen.equals("home"); // our Home is the start, as YouTube's Home was
+            // an open list (a channel, results) or menu closes first
+            stats.evaluateJavascript("!!(window.__tvBack&&window.__tvBack())", v -> {
+                if ("true".equals(v)) return;
+                if (start) MainActivity.super.onBackPressed();
+                else show(false);
+            });
         } else if (fromOwnHome && ownHome() && backGoesHome()) {
             yt.goBack();
             showHome(false);
@@ -2459,7 +2542,6 @@ public class MainActivity extends Activity {
     private void applyFlag(String key, boolean on) {
         store.setMeta(key, on ? "true" : "false");
         if (key.equals("ownShorts")) setOwnShorts(on);
-        if (key.equals("ytFallback")) coverYoutube();
     }
 
     /** Set while a YouTube page is being opened on purpose (a card, a link): show(false) must not turn that into our Home (round 22). */
@@ -2472,7 +2554,7 @@ public class MainActivity extends Activity {
         if (showStats) useMainView();
         if (showStats && !showingStats && !mini) pauseYoutube();
         if (!showStats && mini) exitMini();
-        if (!showStats && !mini && !openingYoutube && ownHome() && yt == ytMain && (currentPath.equals("/") || currentPath.isEmpty())) { showHome(false); return; }
+        if (!showStats && !mini && !openingYoutube && yt == ytMain && neverShown(viewKind())) { showHome(false); return; }
         showingStats = showStats;
         if (!showStats) appScreen = "";
         if (showStats) loadStatsOnce();
@@ -2545,23 +2627,15 @@ public class MainActivity extends Activity {
 
     private void shortsGiveUp() {
         if (statsShorts) return;
-        if (!ytFallbackOn()) { // owner (round 18): never YouTube's own Shorts page in place of ours; try again
-            shortsRetries++;
-            mark("shortsUiRetry");
-            coverYoutube();
-            ui.postDelayed(() -> { if (shortsReady) return; shortsWeb.loadUrl(SHORTS_URL); ui.postDelayed(() -> { if (!shortsReady) shortsGiveUp(); }, 6000); }, shortsRetries > 4 ? 8000 : 500);
-            return;
-        }
-        shortsFailed = true;
-        shortsReady = false;
-        shortsWeb.setVisibility(View.GONE);
-        evalBoth("window.__tvOwnShorts&&__tvOwnShorts(false)");
-        mark("shortsUiFailed");
+        shortsRetries++; // owner (round 18): never YouTube's own Shorts page in place of ours; try again
+        mark("shortsUiRetry");
+        coverYoutube();
+        ui.postDelayed(() -> { if (shortsReady) return; shortsWeb.loadUrl(SHORTS_URL); ui.postDelayed(() -> { if (!shortsReady) shortsGiveUp(); }, 6000); }, shortsRetries > 4 ? 8000 : 500);
     }
 
     /** The settings switch: the app's own Shorts screen, or YouTube's own controls. */
     private void setOwnShorts(boolean on) {
-        if (on && !shortsReady && !shortsFailed) setupShorts();
+        if (on && !shortsReady) setupShorts();
         evalBoth("window.__tvOwnShorts&&__tvOwnShorts(" + (on && shortsReady) + ")");
         updateShortsUi();
     }
@@ -2600,7 +2674,6 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void ready() {
             ui.post(() -> {
-                if (shortsFailed) return;
                 shortsReady = true;
                 shortsWeb.evaluateJavascript("window.__tvDockPad&&__tvDockPad(" + dockPadCss + ")", null);
                 evalBoth("window.__tvOwnShorts&&__tvOwnShorts(" + ownShortsOn() + ")");

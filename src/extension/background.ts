@@ -198,7 +198,11 @@ async function openStats(): Promise<void> {
   const url = 'https://www.youtube.com/';
   let tabs: (Ctx & { id?: number; url?: string })[] = [];
   try { tabs = (await api.tabs.query?.({ url: 'https://www.youtube.com/*' })) ?? []; } catch { /* no access: open a new one */ }
-  const open = tabs.find((t) => { try { const p = new URL(t.url ?? '').pathname; return p === '/' || p.startsWith('/feed/you'); } catch { return false; } });
+  const ours = tabs.filter((t) => { try { const p = new URL(t.url ?? '').pathname; return p === '/' || p.startsWith('/feed/you'); } catch { return false; } });
+  // a tab opened with ?tv=off shows YouTube's own page: not the one to switch to
+  const say = (api.tabs as unknown as { sendMessage?: (id: number, m: unknown) => Promise<unknown> }).sendMessage;
+  let open: (typeof ours)[number] | undefined;
+  for (const t of ours) if (t.id !== undefined && (await Promise.resolve(say?.call(api.tabs, t.id, { type: 'tv-off?' })).catch(() => false)) !== true) { open = t; break; }
   if (open?.id !== undefined) {
     await api.tabs.update(open.id, { active: true });
     if (open.windowId !== undefined) await api.windows?.update(open.windowId, { focused: true });
