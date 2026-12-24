@@ -247,3 +247,14 @@ html:not(.tw-desk) .tw-stage.tw-busy-on .tw-play { visibility: hidden; } /* on a
 /* the bar above the video is the page's colour, not the video: its buttons take the page's text colour (they were white on a light look) */
 .tw-top .btn { color: hsl(var(--fg)) !important; text-shadow: none !important; }
 .tw-stage.tw-loading .tw-busy { background: hsl(var(--bg) / .7); } /* the last video's picture stays under it until the next one arrives */
+/* (24 Dec) a comment's own buttons, and the box for a comment or a reply */
+.tw-c-foot { flex-wrap: wrap; }
+.tw-c-b { appearance: none; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; display: inline-flex; align-items: center; gap: 5px; min-height: 32px; padding: 0 8px; margin: 0 -4px; border-radius: 999px; cursor: pointer; }
+.tw-c-b svg { margin: 0 !important; vertical-align: 0 !important; } .tw-c-b span:empty { display: none; }
+.tw-c-b:hover { background: hsl(var(--fg) / .1); color: hsl(var(--fg)); } .tw-c-b:disabled { cursor: default; }
+.tw-c-b[aria-pressed="true"] { color: hsl(var(--accent)); } .tw-c-b[aria-pressed="true"] svg { fill: currentColor; }
+.tw-c-write { display: grid; gap: 8px; margin: 8px 0 12px; }
+.tw-c-write textarea { width: 100%; box-sizing: border-box; min-height: 44px; max-height: 240px; resize: none; padding: 11px 16px; border-radius: 22px; border: 1px solid hsl(var(--line)); background: hsl(var(--raised)); color: hsl(var(--fg)); font: inherit; outline: none; user-select: text; }
+.tw-c-write textarea:focus { border-color: hsl(var(--accent)); }
+.tw-c-wb { display: flex; justify-content: flex-end; gap: 8px; } .tw-c-wb[hidden] { display: none; }
+.tw-c-say { font-size: 12.5px; color: hsl(var(--accent)); padding: 4px 0; }

@@ -310,7 +310,7 @@ const I2 = {
   chat: '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>', share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" x2="15.42" y1="13.51" y2="17.49"/><line x1="15.41" x2="8.59" y1="6.51" y2="10.49"/>',
 };
 export interface Info { id: string; title: string; channel: string; channelId: string; avatar: string; views: string; likes: string; date: string; desc: string; liked: boolean; disliked: boolean; canLike: boolean }
-export interface CommentsMsg { id: string; items: { author: string; text: string; likes: string; when: string; avatar: string; replies: string; pinned?: boolean; hearted?: boolean; creator?: boolean; rt?: string }[]; next: string; count: string; more: boolean; state: 'ok' | 'failed' | 'off'; rk?: string }
+export interface CommentsMsg { id: string; items: { author: string; text: string; likes: string; when: string; avatar: string; replies: string; pinned?: boolean; hearted?: boolean; creator?: boolean; rt?: string; cid?: string; liked?: boolean; disliked?: boolean }[]; next: string; count: string; more: boolean; state: 'ok' | 'failed' | 'off'; rk?: string }
 const esc = (x: string) => x.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 const compact = (n: string): string => {
   if (!/^\d+$/.test(n)) return n;
@@ -420,6 +420,51 @@ $('sheetHead').addEventListener('pointerup', (e) => { if (headY >= 0 && e.client
 list.addEventListener('click', (e) => { if ((e.target as HTMLElement).closest('#retry')) { shownFor = ''; if (wide) loadInline(); else openSheet(); } });
 // (round 23) replies open under their comment; each reply list keeps its own "more replies" token
 const replyTok = new Map<string, string>(); let rkSeq = 0;
+const I3 = { up: '<path d="M7 10v12"/><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z"/>', down: '<path d="M17 14V2"/><path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z"/>' };
+// (24 Dec) like, dislike, reply and comment: YouTube's own buttons are pressed in its page (yt-comments.ts); here the press shows at once and is put right by the answer
+let actN = 0; const acting = new Map<number, (r: { ok: boolean; why?: string; liked?: boolean; disliked?: boolean; likes?: string }) => void>();
+const WHY: Record<string, string> = { signin: 'Sign in to YouTube first (Settings, General).', gone: 'YouTube’s page does not have this comment any more.', off: 'YouTube does not allow that here.', refused: 'YouTube did not take it. Try again.' };
+function cnote(near: Element, text: string): void { near.querySelector(':scope > .tw-c-say')?.remove(); if (!text) return; const d = document.createElement('div'); d.className = 'tw-c-say'; d.setAttribute('role', 'status'); d.textContent = text; near.appendChild(d); setTimeout(() => d.remove(), 6000); }
+function cact(o: { act: string; cid?: string; text?: string }, then: (r: { ok: boolean; why?: string; liked?: boolean; disliked?: boolean; likes?: string }) => void): void {
+  const n = ++actN; acting.set(n, then); cmd({ a: 'cact', ...o, v: info.id, n });
+  setTimeout(() => { if (acting.delete(n)) then({ ok: false, why: 'refused' }); }, 45_000);
+}
+function writeBox(into: HTMLElement, cid: string, words: string, before = false): void {
+  const old = into.querySelector<HTMLElement>(':scope > .tw-c-write'); if (old) { old.querySelector('textarea')!.focus(); return; }
+  const f = document.createElement('form'); f.className = 'tw-c-write';
+  f.innerHTML = `<textarea class="input" rows="1" maxlength="10000" placeholder="${words}" aria-label="${words}"></textarea><div class="tw-c-wb" hidden><button type="button" class="btn btn-ghost">Cancel</button><button type="submit" class="btn btn-accent">${cid ? 'Reply' : 'Comment'}</button></div>`;
+  const t = f.querySelector('textarea')!, bs = f.querySelector<HTMLElement>('.tw-c-wb')!, go = f.querySelector<HTMLButtonElement>('[type=submit]')!;
+  for (const k of ['keydown', 'keyup', 'keypress']) t.addEventListener(k, (e) => e.stopPropagation()); // typing must not reach the player's keys
+  t.addEventListener('focus', () => { bs.hidden = false; }); t.addEventListener('input', () => { t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; });
+  bs.querySelector('button')!.addEventListener('click', () => { if (cid) f.remove(); else { t.value = ''; bs.hidden = true; t.blur(); } });
+  f.addEventListener('submit', (e) => {
+    e.preventDefault(); const text = t.value.trim(); if (!text || go.disabled) return;
+    go.disabled = true; go.textContent = 'Sending…';
+    cact({ act: cid ? 'reply' : 'new', text, ...(cid ? { cid } : {}) }, (r) => {
+      go.disabled = false; go.textContent = cid ? 'Reply' : 'Comment';
+      if (!r.ok) { cnote(f, WHY[r.why ?? ''] ?? WHY.refused!); return; } // what was typed stays
+      const mine = document.createElement('div'); mine.innerHTML = commentHtml({ author: 'You', text, likes: '', when: 'just now', avatar: '', replies: '' }, !!cid);
+      if (cid) { f.replaceWith(mine.firstElementChild!); } else { t.value = ''; t.style.height = ''; bs.hidden = true; f.after(mine.firstElementChild!); }
+    });
+  });
+  if (before) into.prepend(f); else into.appendChild(f);
+  if (cid) t.focus();
+}
+list.addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-cact]'), art = b?.closest<HTMLElement>('.tw-c[data-cid]'); if (!b || !art) return;
+  const cid = art.dataset.cid!, body = art.querySelector<HTMLElement>('.tw-c-body')!, act = b.dataset.cact!;
+  if (act === 'reply') { writeBox(body, cid, 'Add a reply'); return; }
+  if (b.disabled) return;
+  const pair = [...b.parentElement!.querySelectorAll<HTMLButtonElement>(':scope > [data-cact="like"], :scope > [data-cact="dislike"]')], was = pair.map((x) => x.getAttribute('aria-pressed')!);
+  const set = (l: string, d: string) => { pair[0]!.setAttribute('aria-pressed', l); pair[1]!.setAttribute('aria-pressed', d); };
+  const next = String(b.getAttribute('aria-pressed') !== 'true'); set(act === 'like' ? next : 'false', act === 'dislike' ? next : 'false');
+  for (const x of pair) x.disabled = true;
+  cact({ act, cid }, (r) => {
+    for (const x of pair) x.disabled = false;
+    if (!r.ok) { set(was[0]!, was[1]!); cnote(body, WHY[r.why ?? ''] ?? WHY.refused!); return; }
+    set(String(!!r.liked), String(!!r.disliked)); if (r.likes !== undefined) pair[0]!.querySelector('span')!.textContent = r.likes;
+  });
+});
 export function commentHtml(c: CommentsMsg['items'][number], reply = false): string {
   const pic = safePicture(c.avatar);
   const rk = !reply && c.rt ? 'r' + (++rkSeq) : '';
@@ -428,7 +473,7 @@ export function commentHtml(c: CommentsMsg['items'][number], reply = false): str
   const who = `<b${c.creator ? ' class="tw-c-creator"' : ''}>${esc(c.author)}</b>`;
   const heart = c.hearted ? `<span class="tw-c-heart" title="Hearted by the creator">${svg(I2.heart, 13)}</span>` : '';
   const more = rk ? `<button class="tw-c-rep" type="button" data-rk="${rk}">${esc(c.replies || 'Replies')}${!c.replies || /repl/i.test(c.replies) ? '' : ' replies'}</button>` : c.replies ? `<span>${esc(c.replies)} replies</span>` : '';
-  return `<article class="tw-c${reply ? ' tw-c-reply' : ''}">${pic ? `<img src="${esc(pic)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<span class="tw-c-ph"></span>'}<div class="tw-c-body">${pin}<div class="tw-c-meta">${who}${esc(c.when)}</div><div class="tw-c-text">${esc(c.text)}</div><div class="tw-c-foot">${c.likes ? `<span>${svg(I2.up, 14)}${esc(c.likes)}</span>` : ''}${heart}${more}</div>${rk ? `<div class="tw-c-replies" data-rk="${rk}" hidden></div>` : ''}</div></article>`;
+  return `<article class="tw-c${reply ? ' tw-c-reply' : ''}"${c.cid ? ` data-cid="${esc(c.cid)}"` : ''}>${pic ? `<img src="${esc(pic)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<span class="tw-c-ph"></span>'}<div class="tw-c-body">${pin}<div class="tw-c-meta">${who}${esc(c.when)}</div><div class="tw-c-text">${esc(c.text)}</div><div class="tw-c-foot">${c.cid ? `<button class="tw-c-b" type="button" data-cact="like" aria-label="Like" aria-pressed="${!!c.liked}">${svg(I3.up, 16)}<span>${esc(c.likes)}</span></button><button class="tw-c-b" type="button" data-cact="dislike" aria-label="Dislike" aria-pressed="${!!c.disliked}">${svg(I3.down, 16)}</button><button class="tw-c-b" type="button" data-cact="reply">Reply</button>` : c.likes ? `<span>${svg(I2.up, 14)}${esc(c.likes)}</span>` : ''}${heart}${more}</div>${rk ? `<div class="tw-c-replies" data-rk="${rk}" hidden></div>` : ''}</div></article>`;
 }
 list.addEventListener('click', (e) => {
   const b = (e.target as HTMLElement).closest<HTMLElement>('.tw-c-rep, .tw-c-rmore'); if (!b) return;
@@ -440,6 +485,8 @@ list.addEventListener('click', (e) => {
 });
 w2().__tvWatchComments = (json) => {
   let m: CommentsMsg; try { m = JSON.parse(json) as CommentsMsg; } catch { return; }
+  const dn = (m as unknown as { done?: { n: number; ok: boolean; why?: string } }).done;
+  if (dn) { const f = acting.get(dn.n); acting.delete(dn.n); f?.(dn); return; }
   if (m.id !== shownFor) return;
   if (m.rk) { // a comment's replies
     const box = list.querySelector<HTMLElement>(`.tw-c-replies[data-rk="${m.rk}"]`); if (!box) return;
@@ -453,6 +500,7 @@ w2().__tvWatchComments = (json) => {
   if (m.count) setCTitle('Comments  ' + m.count.replace(/\s*comments?$/i, ''));
   if (m.state === 'failed' && !m.more) { list.innerHTML = '<div class="tw-note">Couldn\'t load the comments.<br><button id="retry" class="btn btn-accent" type="button">Try again</button></div>'; return; }
   if (m.state === 'off' || (!m.items.length && !m.more)) { list.innerHTML = '<div class="tw-note">No comments here.</div>'; return; }
+  if (!m.more) writeBox(list, '', 'Add a comment', true);
   list.insertAdjacentHTML('beforeend', m.items.map((c) => commentHtml(c)).join(''));
   nextTok = m.next; list.querySelector('.tw-sentinel')?.remove();
   if (nextTok) { list.insertAdjacentHTML('beforeend', '<div class="tw-sentinel" style="height:1px"></div>'); const sn = list.querySelector('.tw-sentinel'); if (sn && io) io.observe(sn); }

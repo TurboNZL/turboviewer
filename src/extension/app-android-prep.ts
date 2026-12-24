@@ -58,6 +58,6 @@ w.__tvDeskUi = (kind, m) => {
   try {
     if (m.t === 'ready') n?.uiReady?.(kind);
     else if (m.t === 'share' && typeof m.id === 'string') n?.uiShare?.(kind, m.id);
-    else if (m.t === 'cmd' && typeof m.j === 'string' && m.j.length <= 2000) n?.uiCmd?.(kind, m.j);
+    else if (m.t === 'cmd' && typeof m.j === 'string' && m.j.length <= 16_000) n?.uiCmd?.(kind, m.j);
   } catch (e) { console.warn('[TurboViewer]', e); }
 };

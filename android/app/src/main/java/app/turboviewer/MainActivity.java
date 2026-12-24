@@ -1799,6 +1799,76 @@ public class MainActivity extends Activity {
         stats.setVisibility(statsWanted || lift || over ? View.VISIBLE : View.GONE);
     }
 
+    // ---------- a comment's own buttons (24 Dec) ----------
+    /** YouTube's desktop page of the video on screen, never shown and never playing: the phone site's comments have no buttons to press. It shares the
+     *  sign-in. Made at the first press, opened at that comment (lc=), and emptied when it has not been used for a while. */
+    private WebView ytActs;
+    private String actsVideo = "";
+    private final Runnable actsIdle = () -> { if (ytActs != null) { actsVideo = ""; ytActs.loadUrl("about:blank"); } };
+
+    private void commentCmd(String json) {
+        String v, cid;
+        try {
+            JSONObject o = new JSONObject(json);
+            v = o.optString("v");
+            cid = o.optString("cid");
+        } catch (Exception e) {
+            return;
+        }
+        if (!v.matches("[\\w-]{6,20}") || !cid.matches("[\\w.-]{0,130}")) return;
+        if (ytActs == null) {
+            ytActs = new WebView(this);
+            WebSettings ws = ytActs.getSettings();
+            ws.setJavaScriptEnabled(true);
+            ws.setDomStorageEnabled(true);
+            ws.setAllowFileAccess(false);
+            ws.setAllowContentAccess(false);
+            ws.setMediaPlaybackRequiresUserGesture(true);
+            ws.setUserAgentString(Policy.desktopUserAgent(ws.getUserAgentString()));
+            ytActs.addJavascriptInterface(new CommentBridge(), "TVBridge");
+            ytActs.setWebViewClient(new WebViewClient() {
+                @Override
+                public boolean shouldOverrideUrlLoading(WebView w, WebResourceRequest r) {
+                    return !"www.youtube.com".equals(r.getUrl().getHost()); // this view goes nowhere else
+                }
+
+                @Override
+                public WebResourceResponse shouldInterceptRequest(WebView w, WebResourceRequest r) {
+                    String u = r.getUrl().toString(), accept = r.getRequestHeaders() == null ? null : r.getRequestHeaders().get("Accept");
+                    boolean drop = !r.isForMainFrame() && (Policy.unusedOnCoveredPage(u, accept) || (r.getUrl().getHost() != null && r.getUrl().getHost().endsWith(".googlevideo.com")));
+                    return drop ? new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0])) : null;
+                }
+            });
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(ytActs, asset("web/comment-acts.js"), Collections.singleton("https://www.youtube.com"));
+            content.addView(ytActs, 0, new FrameLayout.LayoutParams(-1, -1)); // under everything, but laid out: YouTube loads comments only then
+        }
+        ui.removeCallbacks(actsIdle);
+        ui.postDelayed(actsIdle, 5 * 60 * 1000);
+        if (!v.equals(actsVideo)) {
+            actsVideo = v;
+            ytActs.loadUrl("https://www.youtube.com/watch?v=" + v + (cid.isEmpty() ? "" : "&lc=" + cid));
+        }
+        actWhenReady(json, v, 60);
+    }
+
+    private void actWhenReady(String json, String v, int tries) {
+        if (ytActs == null || !v.equals(actsVideo)) return;
+        // the address too: the page before this one may still be there for a moment
+        ytActs.evaluateJavascript("!!window.__tvCommentAct&&location.search.indexOf(" + JSONObject.quote("v=" + v) + ")>0", ok -> {
+            if ("true".equals(ok)) ytActs.evaluateJavascript("window.__tvCommentAct(" + JSONObject.quote(json) + ")", null);
+            else if (tries > 0) ui.postDelayed(() -> actWhenReady(json, v, tries - 1), 250);
+        });
+    }
+
+    private final class CommentBridge {
+        /** What YouTube's button said after the press (yt-comments.ts). */
+        @JavascriptInterface
+        public void commentDone(String json) {
+            if (json == null || json.length() > 600) return;
+            ui.post(() -> toWatch("window.__tvWatchComments&&__tvWatchComments(" + JSONObject.quote(json) + ")"));
+        }
+    }
+
     // ---------- the local network, for the page (pairing and linked devices) ----------
     private final java.util.Map<Integer, String> lanAnswers = new java.util.concurrent.ConcurrentHashMap<>(), linkAsked = new java.util.concurrent.ConcurrentHashMap<>();
     private final java.util.Map<Integer, java.util.concurrent.SynchronousQueue<String>> linkWaiting = new java.util.concurrent.ConcurrentHashMap<>();
@@ -1870,10 +1940,11 @@ public class MainActivity extends Activity {
         /** A command from the player or Shorts screen: the app's own part (full screen, the corner player, a Short from Up next) here, the rest to the YouTube view. */
         @JavascriptInterface
         public void uiCmd(String kind, String json) {
-            if (json == null || json.length() > 2000) return;
+            if (json == null || json.length() > 16000) return; // a reply's token or a comment's text is long (600 dropped them)
             ui.post(() -> {
                 if ("watch".equals(kind)) {
-                    if (json.length() <= 600 && !watchAppCmd(json)) ytMain.evaluateJavascript("window.__tvWatchCmd&&__tvWatchCmd(" + JSONObject.quote(json) + ")", null);
+                    if (json.startsWith("{\"a\":\"cact\"")) { commentCmd(json); return; }
+                    if (json.length() > 600 || !watchAppCmd(json)) ytMain.evaluateJavascript("window.__tvWatchCmd&&__tvWatchCmd(" + JSONObject.quote(json) + ")", null);
                 } else if ("shorts".equals(kind)) {
                     if (json.contains("\"next\"")) shortsStepStart(1);
                     else if (json.contains("\"prev\"")) shortsStepStart(-1);
@@ -2585,6 +2656,7 @@ public class MainActivity extends Activity {
         ytMain.destroy();
         ytShorts.destroy();
         ytFeed.destroy();
+        if (ytActs != null) ytActs.destroy();
         stats.destroy();
         super.onDestroy();
     }

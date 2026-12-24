@@ -79,6 +79,12 @@ final class Policy {
         return ua == null ? "" : ua.replace("; wv)", ")").replaceAll(" Version/\\d+\\.\\d+", "");
     }
 
+    /** The same browser saying it is a computer, for YouTube's desktop page. */
+    static String desktopUserAgent(String ua) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("Chrome/[\\d.]+").matcher(ua == null ? "" : ua);
+        return "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) " + (m.find() ? m.group() : "Chrome/140.0.0.0") + " Safari/537.36";
+    }
+
     /** An "intent://host/path#Intent;scheme=https;...;end" link as a plain web address (Google's sign-in and YouTube use them to open an app); null if it is not one. */
     static String fromIntentUrl(String url) {
         if (url == null || !url.startsWith("intent://")) return null;

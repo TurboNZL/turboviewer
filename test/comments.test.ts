@@ -81,4 +81,13 @@ describe('pinned comments, creator hearts and replies (round 23, made-up shapes)
     };
     expect(parseComments(resp).items[0]).toMatchObject({ text: 'Hi', pinned: true, hearted: true, creator: true, rt: 'RT1', replies: '3' });
   });
+  it('reads YouTube’s id of a comment and whether you liked it, in both shapes', () => {
+    const id = 'Ugyy2G5xdRISEhCQmNZ4AaABAg';
+    const now = { frameworkUpdates: { entityBatchUpdate: { mutations: [
+      { entityKey: 'c1', payload: { commentEntityPayload: { properties: { commentKey: 'c1', commentId: id, toolbarStateKey: 's1', content: { content: 'hi' } }, author: { displayName: 'A' }, toolbar: {} } } },
+      { entityKey: 's1', payload: { engagementToolbarStateEntityPayload: { key: 's1', likeState: 'TOOLBAR_LIKE_STATE_LIKED' } } }] } } };
+    expect(parseComments(now).items[0]).toMatchObject({ cid: id, liked: true });
+    const old = (k: string) => ({ commentThreadRenderer: { comment: { commentRenderer: { commentId: id, contentText: { simpleText: 'hi' }, authorText: { simpleText: 'A' }, actionButtons: { commentActionButtonsRenderer: { [k]: { toggleButtonRenderer: { isToggled: true } } } } } } } });
+    expect(parseComments(old('dislikeButton')).items[0]).toMatchObject({ cid: id, disliked: true });
+  });
 });

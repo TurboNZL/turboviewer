@@ -6,6 +6,7 @@
  */
 import type { Look } from '../core/look.ts';
 import { pickQuality } from '../core/look.ts';
+import { commentAct, type CommentAct, type CommentDone } from './yt-comments.ts';
 import { playerVideo } from './active-video.ts';
 import { playerCall, playerInfo, spaNavigate, ytCfg } from './player-api.ts';
 import { findCommentsToken, parseComments, safePicture } from '../core/comments.ts';
@@ -110,6 +111,13 @@ export function runWatchCommand(doc: Document, c: { a?: string; t?: number; d?: 
   // commands that do not need the video
   if (c.a === 'like') { likeButton(doc)?.click(); setTimeout(() => { infoLast = ''; }, 400); return; }
   if (c.a === 'dislike') { dislikeButton(doc)?.click(); setTimeout(() => { infoLast = ''; }, 400); return; }
+  if (c.a === 'cact') { // a comment's own buttons, pressed in YouTube's page (yt-comments.ts)
+    const x = c as unknown as { act?: string; cid?: string; text?: string; n?: number }, n = Number(x.n) || 0, id = idOf(doc);
+    if (!['like', 'dislike', 'reply', 'new'].includes(String(x.act))) return;
+    const tell = (r: CommentDone) => { try { w.TVBridge?.watchComments?.(JSON.stringify({ id, done: r })); w.TVBridge?.event?.(JSON.stringify({ e: 'comment-act', act: String(x.act), ok: r.ok, why: r.why ?? '' })); } catch { /* ignore */ } };
+    void commentAct(doc, { act: x.act as CommentAct['act'], cid: String(x.cid ?? ''), text: typeof x.text === 'string' ? x.text : '', n }).then(tell, () => tell({ n, ok: false, why: 'refused' }));
+    return;
+  }
   if (c.a === 'upmore') { doc.dispatchEvent(new CustomEvent('tv-watch-more')); return; } // feed-collect.ts, in YouTube's own page world
   if (c.a === 'comments') { void comments?.(typeof c.token === 'string' ? c.token : '', typeof c.rk === 'string' && /^r\d{1,5}$/.test(c.rk) ? c.rk : ''); return; }
   if (c.a === 'channel') { const m = meta(doc, idOf(doc)); if (m.channelId && /^UC[\w-]{20,24}$/.test(m.channelId)) { const to = '/channel/' + m.channelId; // (16 Dec) YouTube's own in-page move first: a full load flashed
