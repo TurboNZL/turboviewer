@@ -34,7 +34,11 @@ export function parseBackup(json: unknown): { watches: Watch[]; imports: ImportI
 export function mergeWatches(have: Watch[], incoming: Watch[]): { merged: Watch[]; added: number } {
   const map = new Map(have.map((w) => [w.id, w]));
   let added = 0;
-  for (const w of incoming) if (!map.has(w.id)) { map.set(w.id, w); added++; }
+  for (const w of incoming) {
+    const mine = map.get(w.id);
+    if (!mine) { map.set(w.id, w); added++; }
+    else if (w.exact && mine.exact && w.ms > mine.ms) map.set(w.id, { ...mine, ...w }); // (24 Dec) a watch synced while it was still playing: the longer one is the whole of it
+  }
   const merged = dropTakeoutTwins([...map.values()]).sort((a, b) => a.ts - b.ts);
   return { merged, added: Math.max(0, added - (map.size - merged.length)) };
 }

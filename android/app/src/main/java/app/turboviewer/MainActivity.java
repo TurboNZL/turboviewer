@@ -367,6 +367,7 @@ public class MainActivity extends Activity {
         });
 
         lanSync.name = android.os.Build.MODEL == null ? "Phone" : android.os.Build.MODEL;
+        lanSync.linker = this::linkAnswer;
         Uri start = getIntent() == null ? null : getIntent().getData();
         if (start != null && "turboviewer".equals(start.getScheme())) { yt.loadUrl(HOME); handlePairing(start); return; }
         String link = start == null ? null : Policy.appPath(start.toString());
@@ -1692,6 +1693,17 @@ public class MainActivity extends Activity {
         });
 
         stats.setWebChromeClient(new WebChromeClient() {
+            /** The QR scanner of the pairing card: the camera, only for our own page, only after Android's own question. */
+            @Override
+            public void onPermissionRequest(android.webkit.PermissionRequest r) {
+                boolean ours = "appassets.androidplatform.net".equals(r.getOrigin().getHost()) && java.util.Arrays.asList(r.getResources()).contains(android.webkit.PermissionRequest.RESOURCE_VIDEO_CAPTURE);
+                if (!ours) { r.deny(); return; }
+                if (checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) { r.grant(new String[]{android.webkit.PermissionRequest.RESOURCE_VIDEO_CAPTURE}); return; }
+                if (cameraAsk != null) cameraAsk.deny();
+                cameraAsk = r;
+                requestPermissions(new String[]{android.Manifest.permission.CAMERA}, REQ_CAMERA);
+            }
+
             // A WebView draws no JavaScript dialogs unless the app does: without these, every confirm() would answer "no".
             @Override
             public boolean onJsAlert(WebView v, String url, String message, JsResult r) {
@@ -1785,6 +1797,35 @@ public class MainActivity extends Activity {
         stats.setOutlineProvider(null); // no shadow from the raised view
         stats.setTranslationZ(lift || over ? 60f : 0f);
         stats.setVisibility(statsWanted || lift || over ? View.VISIBLE : View.GONE);
+    }
+
+    // ---------- the local network, for the page (pairing and linked devices) ----------
+    private final java.util.Map<Integer, String> lanAnswers = new java.util.concurrent.ConcurrentHashMap<>(), linkAsked = new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.Map<Integer, java.util.concurrent.SynchronousQueue<String>> linkWaiting = new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.concurrent.atomic.AtomicInteger linkSeq = new java.util.concurrent.atomic.AtomicInteger();
+
+    private void lanDone(int n, String answer) {
+        if (answer != null) lanAnswers.put(n, answer);
+        ui.post(() -> stats.evaluateJavascript("window.__tvLanDone&&__tvLanDone(" + n + "," + (answer != null) + ")", null));
+    }
+
+    /** A linked device sent its part: the page opens it, merges it and seals ours (link-sync.ts). Runs on the server's thread, which waits. */
+    private String linkAnswer(String body) {
+        int n = linkSeq.incrementAndGet();
+        java.util.concurrent.SynchronousQueue<String> q = new java.util.concurrent.SynchronousQueue<>();
+        linkAsked.put(n, body);
+        linkWaiting.put(n, q);
+        ui.post(() -> { loadStatsOnce(); stats.evaluateJavascript("window.__tvLinkAsk?(__tvLinkAsk(" + n + "),1):TVNative.linkReply(" + n + ",'')", null); });
+        try {
+            String a = q.poll(80, java.util.concurrent.TimeUnit.SECONDS);
+            return a == null ? "" : a;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return "";
+        } finally {
+            linkAsked.remove(n);
+            linkWaiting.remove(n);
+        }
     }
 
     /** What the stats page may call. It is only ever given our own files (the page cannot navigate anywhere else with this object). */
@@ -1959,6 +2000,49 @@ public class MainActivity extends Activity {
         public String lanRequest(String host, int port, String method, String body) {
             if (!"GET".equals(method) && !"POST".equals(method)) return null;
             return LanClient.request(host, port, method, "/turboviewer-sync", body, false);
+        }
+
+        /** (24 Dec) The same without stopping the page while it waits: the answer comes to __tvLanDone(n, ok), read with lanTake. Only sync paths. */
+        @JavascriptInterface
+        public void lanCall(int n, String host, int port, String method, String path, String body) {
+            if (path == null || !path.matches("/turboviewer-sync(/(ask|hello|link(/hello\\?id=[a-z0-9]{16})?))?") || (!"GET".equals(method) && !"POST".equals(method))) { lanDone(n, null); return; }
+            new Thread(() -> lanDone(n, LanClient.request(host, port, method, path, body, false, path.contains("hello") ? 1500 : 5000)), "TurboViewer LAN call").start();
+        }
+
+        /** Looks for devices with their pairing screen open; answers like lanCall. */
+        @JavascriptInterface
+        public void lanFind(int n) {
+            new Thread(() -> lanDone(n, LanClient.find()), "TurboViewer LAN search").start();
+        }
+
+        @JavascriptInterface
+        public String lanTake(int n) { return lanAnswers.remove(n); }
+
+        /** This phone's own sync address, for the devices it is linked with ("" off Wi-Fi). */
+        @JavascriptInterface
+        public String lanAddress() { return LanSync.address().replace("http://", ""); }
+
+        /** Linked devices may sync while the app is open; the id is this phone's own ("" when none is linked). */
+        @JavascriptInterface
+        public void linkOpen(String id, String name) {
+            if (name != null && !name.trim().isEmpty()) lanSync.name = name.trim().substring(0, Math.min(40, name.trim().length()));
+            new Thread(() -> lanSync.keepOpen(id), "TurboViewer link").start();
+        }
+
+        @JavascriptInterface
+        public String model() { return android.os.Build.MODEL == null ? "Phone" : android.os.Build.MODEL; }
+
+        @JavascriptInterface
+        public void linkWant(String id) { lanSync.want(id); }
+
+        /** A linked device's part, and the page's answer to it (LanSync.Linker below). */
+        @JavascriptInterface
+        public String linkBody(int n) { return linkAsked.get(n); }
+
+        @JavascriptInterface
+        public void linkReply(int n, String body) {
+            java.util.concurrent.SynchronousQueue<String> q = linkWaiting.get(n);
+            if (q != null) try { q.offer(body == null ? "" : body, 2, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
         }
 
         /** (round 23) pairing without codes: the code the sealed backups use (never shown), the computer asking to pair, and the person's answer */
@@ -2411,6 +2495,19 @@ public class MainActivity extends Activity {
         }
     }
 
+    private static final int REQ_CAMERA = 42;
+    private android.webkit.PermissionRequest cameraAsk;
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] names, int[] results) {
+        super.onRequestPermissionsResult(code, names, results);
+        if (code != REQ_CAMERA || cameraAsk == null) return;
+        android.webkit.PermissionRequest r = cameraAsk;
+        cameraAsk = null;
+        if (results.length > 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) r.grant(new String[]{android.webkit.PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+        else r.deny();
+    }
+
     @Override
     public void onBackPressed() {
         if (ownFull) { setOwnFull(false, false); return; }
@@ -2460,6 +2557,7 @@ public class MainActivity extends Activity {
             // not registered
         }
         lanSync.stop();
+        lanSync.close();
         ytMain.destroy();
         ytShorts.destroy();
         ytFeed.destroy();

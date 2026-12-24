@@ -28,6 +28,7 @@ rmSync('dist', { recursive: true, force: true });
   await build({ ...common, entryPoints: { 'watch-ui': 'src/extension/watch-ui.ts' }, outdir: out, format: 'iife' });
   cpSync('src/extension/watch-ui.html', `${out}/watch-ui.html`);
   writeFileSync(`${out}/watch-ui.css`, `${readFileSync('node_modules/turbothemes/dist/base.css', 'utf8')}\n${readFileSync('src/extension/watch-ui-page.css', 'utf8')}`);
+  await build({ ...common, minify: true, entryPoints: { 'qr-scan': 'src/extension/qr-scan.ts' }, outdir: out, format: 'iife' }); // the camera and jsQR, loaded by stats.js when a code is scanned
   // (2026-12-16, the phone rebuild) the player and Shorts screens inside the app's own page (the stats page loads app-android.js), over a YouTube view that
   // shows only its video; the overlay pages above stay as the fallback while these never say ready.
   {

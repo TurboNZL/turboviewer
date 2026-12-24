@@ -18,10 +18,14 @@ import java.util.Locale;
 /**
  * LAN sync, the phone's half: while the person has "Sync with a computer" open, a tiny HTTP server on the local network hands out this
  * phone's history and takes the computer's. Both are sealed backups (AES-GCM, key from the pairing code, see src/core/backup.ts), so the
- * server never sees plain history and anyone else on the network gets only ciphertext. It answers two requests and stops after 10 minutes.
+ * server never sees plain history and anyone else on the network gets only ciphertext. Pairing stops after 10 minutes.
+ * (24 Dec) Once a device is linked (src/core/link.ts) the server stays up while the app is open, so that device can sync by itself: /link/hello says who
+ * this is, /link takes a sealed part and answers with one. The page does the sealing (Linker); this never holds a key.
  */
 final class LanSync {
     static final int PORT = 8765;
+    /** Where a computer's helper listens while its pairing card is open. */
+    static final int COMPUTER_PORT = 8767;
     /** Computers on the network ask "TVSYNC?" here; the phone answers with its name and sync port while its sync screen is open. */
     static final int DISCOVERY_PORT = 8766;
     private DatagramSocket discovery;
@@ -33,6 +37,17 @@ final class LanSync {
     private volatile String incoming = null;
     private volatile long until;
     /** (round 23) a computer asking to pair: its name and address, and the person's answer on the phone ("" waiting, "yes", "no") */
+    interface Linker {
+        /** A linked device's sealed part, answered with ours; "" refuses it. */
+        String answer(String body);
+    }
+
+    volatile Linker linker;
+    /** This device's id for the ones it is linked with; the server stays up while it is set. */
+    private volatile String selfId = "";
+    /** The linked devices the person pressed Sync now for: they are told when they next ask. */
+    private final java.util.Set<String> wanted = java.util.Collections.synchronizedSet(new java.util.HashSet<>());
+
     private volatile String askName = null, askFrom = null, askAnswer = "", code = "";
 
     /** The code the sealed backups use; it goes to the computer only after the person accepts it on the phone. */
@@ -46,6 +61,22 @@ final class LanSync {
         outgoing = sealedJson == null ? "" : sealedJson;
         incoming = null;
         until = System.currentTimeMillis() + LIFETIME_MS;
+        return open();
+    }
+
+    /** Linked devices may ask from now on, for as long as the app is open ("" ends that). */
+    synchronized void keepOpen(String id) {
+        selfId = id == null || !id.matches("[a-z0-9]{16}") ? "" : id;
+        if (!selfId.isEmpty()) open();
+        else if (!pairing()) close();
+    }
+
+    void want(String id) { if (id != null && id.matches("[a-z0-9]{16}")) wanted.add(id); }
+
+    private boolean pairing() { return System.currentTimeMillis() < until; }
+
+    private String open() {
+        if (server != null) return address();
         try {
             ServerSocket s = new ServerSocket();
             s.setReuseAddress(true);
@@ -60,6 +91,10 @@ final class LanSync {
         Thread t = new Thread(() -> loop(s), "TurboViewer LAN sync");
         t.setDaemon(true);
         t.start();
+        return address();
+    }
+
+    static String address() {
         String ip = localAddress();
         return ip == null ? "" : "http://" + ip + ":" + PORT;
     }
@@ -86,7 +121,7 @@ final class LanSync {
                 d.receive(p);
                 String got = new String(p.getData(), 0, p.getLength(), StandardCharsets.US_ASCII).trim();
                 if (!got.equals("TVSYNC?") || !Policy.privateIpv4(p.getAddress().getHostAddress())) continue;
-                byte[] r = ("{\"tv\":1,\"name\":" + org.json.JSONObject.quote(name) + ",\"port\":" + PORT + "}").getBytes(StandardCharsets.UTF_8);
+                byte[] r = ("{\"tv\":1,\"name\":" + org.json.JSONObject.quote(name) + ",\"port\":" + PORT + ",\"open\":" + pairing() + "}").getBytes(StandardCharsets.UTF_8);
                 d.send(new DatagramPacket(r, r.length, p.getAddress(), p.getPort()));
             } catch (Exception e) {
                 if (d.isClosed()) return;
@@ -97,7 +132,15 @@ final class LanSync {
     /** What computers see in the list of phones that answered (the phone's model, not a person's name). */
     volatile String name = "Phone";
 
+    /** Pairing ends; the server goes too unless linked devices use it. */
     synchronized void stop() {
+        until = 0;
+        outgoing = "";
+        askName = null;
+        if (selfId.isEmpty()) close();
+    }
+
+    synchronized void close() {
         if (discovery != null) {
             discovery.close();
             discovery = null;
@@ -120,11 +163,11 @@ final class LanSync {
     }
 
     boolean running() {
-        return server != null && System.currentTimeMillis() < until;
+        return server != null && pairing();
     }
 
     private void loop(ServerSocket s) {
-        while (!s.isClosed() && System.currentTimeMillis() < until) {
+        while (!s.isClosed() && (pairing() || !selfId.isEmpty())) {
             try (Socket c = s.accept()) {
                 c.setSoTimeout(15000);
                 handle(c);
@@ -135,7 +178,7 @@ final class LanSync {
             }
         }
         synchronized (this) {
-            if (server == s) stop();
+            if (server == s) close();
         }
     }
 
@@ -152,7 +195,20 @@ final class LanSync {
         OutputStream out = c.getOutputStream();
         String from = c.getInetAddress().getHostAddress();
         if (path.equals("/turboviewer-sync/hello")) {
-            reply(out, 200, "{\"tv\":1,\"name\":" + org.json.JSONObject.quote(name) + "}");
+            reply(out, 200, "{\"tv\":1,\"name\":" + org.json.JSONObject.quote(name) + ",\"open\":" + pairing() + "}");
+        } else if (path.startsWith("/turboviewer-sync/link/hello") && method.equals("GET") && !selfId.isEmpty()) {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("[?&]id=([a-z0-9]{16})$").matcher(path);
+            boolean want = m.find() && wanted.contains(m.group(1));
+            reply(out, 200, "{\"tv\":1,\"id\":\"" + selfId + "\",\"name\":" + org.json.JSONObject.quote(name) + ",\"want\":" + want + "}");
+        } else if (path.equals("/turboviewer-sync/link") && method.equals("POST") && length > 0 && length <= MAX_BODY && !selfId.isEmpty()) {
+            byte[] body = new byte[length];
+            for (int off = 0, n; off < length && (n = in.read(body, off, length - off)) > 0; ) off += n;
+            String asked = new String(body, StandardCharsets.UTF_8), ours = linker == null ? "" : linker.answer(asked);
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("^\\{\"from\":\"([a-z0-9]{16})\"").matcher(asked);
+            if (!ours.isEmpty() && m.find()) wanted.remove(m.group(1));
+            reply(out, ours.isEmpty() ? 403 : 200, ours);
+        } else if (path.startsWith("/turboviewer-sync") && !method.equals("OPTIONS") && !pairing()) {
+            reply(out, 409, "not pairing");
         } else if (path.equals("/turboviewer-sync/ask") && method.equals("POST") && length > 0 && length <= 2000) {
             // a computer asks to pair: the phone shows its name and the person accepts or declines; only then does that computer get the code
             byte[] body = new byte[length];

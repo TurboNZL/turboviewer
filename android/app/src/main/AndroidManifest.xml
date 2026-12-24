@@ -3,6 +3,9 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- The QR scanner of Settings, Pair devices; asked for when it is first used. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
     <!-- Only to hand the downloaded update to Android's installer, which always asks the person first. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Twitch go-live alerts (switched on by the person on the Twitch screen; Android 13+ asks them first). -->

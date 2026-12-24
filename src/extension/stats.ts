@@ -13,11 +13,13 @@ import { computeInsights } from '../core/insights.ts';
 import { DEFAULT_FILTER, activeCount, filterRange, filterWatches, type Filter } from '../core/filter.ts';
 import { dropTakeoutTwins, parseTakeout } from '../core/takeout.ts';
 import { makeBackup, mergeImports, mergeWatches, parseBackup, seal, unseal, type Sealed } from '../core/backup.ts';
-import { SYNC_PATH, makeCode, normalizeAddress, normalizeCode, pairingLink } from '../core/sync.ts';
+import { SYNC_PATH, makeCode, normalizeAddress, normalizeCode, pairingLink, parsePairingLink } from '../core/sync.ts';
+import { readLink, type Peer } from '../core/link.ts';
+import { answerLink, getPeers, linkSetup, linkTick, newKey, remember, sealed, selfId, setPeers, syncPeer, takeIn, type Request } from './link-sync.ts';
 import { NO_ACCOUNT, cleanAccount, listAccounts, reassign } from '../core/accounts.ts';
 import { countUnknown, healChannels } from '../core/heal.ts';
 import { applyShortAnswers, idsToCheck } from '../core/shorts-repair.ts';
-import { applyAvatarAnswers, channelsToCheck, ogImageOf } from '../core/avatar-repair.ts';
+import { applyAvatarAnswers, channelsToCheck, pictureInPage } from '../core/avatar-repair.ts';
 import { LEGACY_ID, RECORDED_ID, groupOf, groupImports, importIdFor, removeImport, upsertImport, visibleWatches, type ImportInfo } from '../core/imports.ts';
 import { allWatches, clearWatches, getMeta, putWatches, removeWatches, setMeta } from './db.ts';
 import { findPhones, listenForPhone, type Phone, readSafetyCopy, safetyCopy, type SafetyCopy, autoCheckOn, canUseHelper, helperInfo, installViaHelper, type HelperInfo, canUpdateInPlace, checkNow, currentVersion, installUpdate, isUpdate, lastState, nativeApp, pickFolder, storedFolderName, type UpdateState } from './updater.ts';
@@ -34,7 +36,7 @@ const TABS: [Tab, string][] = [['overview', 'Overview'], ['top', 'Top'], ['activ
 const screenOf = (t: Tab): Screen => (t === 'home' || t === 'tw' ? 'home' : t === 'you' ? 'you' : t === 'data' || t === 'app' || t === 'yt' || t === 'twitch' || t === 'plugins' ? 'settings' : 'stats');
 /** Settings tabs: General (shared: appearance, updates, what opens, pairing), one per service, and the history's Data (round 23). */
 const SETTINGS_TABS = (t: Tab) => t === 'app' || t === 'yt' || t === 'twitch' || t === 'plugins' || t === 'data';
-const SUBTABS: Partial<Record<Screen, Tab[]>> = { stats: ['overview', 'top', 'activity', 'insights', 'history'], settings: ['app', 'yt', 'twitch', 'data', 'plugins'] };
+const SUBTABS: Partial<Record<Screen, Tab[]>> = { stats: ['overview', 'top', 'activity', 'insights', 'history'], settings: ['app', 'yt', 'twitch', 'plugins'] }; // (24 Dec, owner) Data is all YouTube's: a page of its own under the YouTube tab
 const lastTab: Partial<Record<Screen, Tab>> = { stats: 'overview', settings: 'app' };
 /** The extension's page shows the engine's app shell (side bar or tab bar); the Android app has its own dock. */
 const inExtension = () => !(globalThis as unknown as { TVNative?: unknown }).TVNative;
@@ -89,7 +91,7 @@ const urlTab = hosted ? (hw.__tvStartTab ?? null) : new URLSearchParams(location
 const state = {
   feed: null as null | { cards: FeedCard[]; more: boolean; at: number },
   feedState: '' as '' | 'loading' | 'empty' | 'failed' | 'permission', feedMsg: '',
-  tab: (TABS.some(([id]) => id === urlTab) || urlTab === 'home' || urlTab === 'you' ? urlTab : 'overview') as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], update: null as UpdateState | null, autoUpdate: true, helper: undefined as HelperInfo | null | undefined, safety: undefined as SafetyCopy | null | undefined, safetyOn: true, persisted: undefined as boolean | undefined, copied: false, updateProblem: '', folder: '', updateMsg: '', updateBusy: false, thumbs: true, channelPics: true, opens: 'youtube' as Opens, appFlags: { ownHome: true, ownShorts: true } as Record<string, boolean>, frameProbe: null as { at: number; version: string; probe: Record<string, unknown>[] } | null, previewProbe: null as PreviewProbe | null, deskEvents: [] as Record<string, unknown>[], look: normalizeLook(null) as Look, sync: { address: '', code: '', asking: '', busy: false, msg: '', addrIn: '', codeIn: '', phones: [] as Phone[], finding: false, searched: false, qr: null as null | { link: string; stop: () => void }, pending: null as null | { body: string; code: string; device: string; count: number }, auto: false, lastAsker: '' }, paired: [] as Peer[], twChat: { status: '', msg: '', login: '', msgs: [] as ChatMessage[], h: null as ChatHandle | null }, device: 'This browser', account: '', profiles: [] as string[], importAccount: '',
+  tab: (TABS.some(([id]) => id === urlTab) || urlTab === 'home' || urlTab === 'you' ? urlTab : 'overview') as Tab, filter: { ...DEFAULT_FILTER } as Filter, all: [] as Watch[], imports: [] as ImportInfo[], update: null as UpdateState | null, autoUpdate: true, helper: undefined as HelperInfo | null | undefined, safety: undefined as SafetyCopy | null | undefined, safetyOn: true, persisted: undefined as boolean | undefined, copied: false, updateProblem: '', folder: '', updateMsg: '', updateBusy: false, thumbs: true, channelPics: true, opens: 'youtube' as Opens, appFlags: { ownHome: true, ownShorts: true } as Record<string, boolean>, frameProbe: null as { at: number; version: string; probe: Record<string, unknown>[] } | null, previewProbe: null as PreviewProbe | null, deskEvents: [] as Record<string, unknown>[], look: normalizeLook(null) as Look, sync: { address: '', code: '', asking: '', busy: false, msg: '', addrIn: '', codeIn: '', phones: [] as Phone[], finding: false, searched: false, qr: null as null | { link: string; stop: () => void }, pending: null as null | { body: string; code: string; key: string; device: string; count: number }, reply: null as null | ((yes: boolean) => void), auto: false, lastAsker: '' }, paired: [] as Peer[], twChat: { status: '', msg: '', login: '', msgs: [] as ChatMessage[], h: null as ChatHandle | null }, device: 'This browser', account: '', profiles: [] as string[], importAccount: '',
   top: { kind: 'channels' as 'channels' | 'videos' | 'categories', by: 'plays' as 'plays' | 'ms' }, metric: 'auto' as 'auto' | 'plays' | 'ms', historyLimit: 100, notice: null as { kind: 'ok' | 'bad'; text: string } | null,
 };
 
@@ -159,6 +161,8 @@ const picsFix = { running: false, stop: false, total: 0, done: 0, found: 0, msg:
 async function findPictures(): Promise<void> {
   if (picsFix.running) return;
   const known = await getMeta<Record<string, string>>('avatarChecks', {});
+  // (24 Dec) until now the computer read too little of each page and kept "no picture" for every channel: those are asked again, once
+  if ((await getMeta('avatarChecksV', 1)) < 2) { for (const id of Object.keys(known)) if (!known[id]) delete known[id]; await setMeta('avatarChecksV', 2); }
   const ids = channelsToCheck(state.all, known);
   Object.assign(picsFix, { running: true, stop: false, total: ids.length, done: 0, found: 0, msg: '' });
   render();
@@ -192,7 +196,7 @@ async function fetchPicturesExt(ids: string[]): Promise<{ pics: Record<string, s
       try {
         const res = await fetch(`https://www.youtube.com/channel/${id}`, { credentials: 'omit' });
         if (res.status === 429 || res.status >= 500) { error = `YouTube answered ${res.status}`; continue; }
-        if (res.ok) { const u = ogImageOf((await res.text()).slice(0, 600_000)); if (u) pics[id] = u; }
+        if (res.ok) { const u = await pictureInPage(res); if (u) pics[id] = u; }
         checked++;
       } catch { error = 'the browser did not let this page ask youtube.com'; }
     }
@@ -231,7 +235,7 @@ async function load(): Promise<void> {
   state.all = dropTakeoutTwins(await allWatches());
   await heal();
   state.imports = await getMeta<ImportInfo[]>('imports', []);
-  state.paired = await getMeta<Peer[]>('pairedDevices', []);
+  state.paired = await getPeers();
   state.twChat.login = await getMeta('twChatLogin', '');
   void helperInfo().then(async (h) => {
     state.helper = h;
@@ -1221,7 +1225,7 @@ function appTab(): string {
 
 /** The YouTube tab: how YouTube looks and plays here. */
 function ytTab(): string {
-  return `${state.notice ? `<div class="notice ${state.notice.kind}" role="status">${esc(state.notice.text)}</div>` : ''}<h2>Pictures</h2><div class="card">
+  return `${state.notice ? `<div class="notice ${state.notice.kind}" role="status">${esc(state.notice.text)}</div>` : ''}<button type="button" class="card row data-link" data-tab="data"><span class="grow"><b>Your YouTube history</b><br><span class="muted">${state.all.length.toLocaleString()} watches. Import from Google, profiles, backups, missing pictures and names.</span></span><span aria-hidden="true">›</span></button><h2>Pictures</h2><div class="card">
     ${sw('channelPics', state.channelPics, 'Show channel pictures', 'Loads each channel’s picture from YouTube’s image server, which tells Google which channels you are looking at.')}
     ${sw('thumbs', state.thumbs, 'Show video thumbnails', 'Loads each picture from YouTube’s image server, which tells Google which videos you are looking at.')}</div>${youtubeLook()}${appOnly()}`;
 }
@@ -1341,187 +1345,229 @@ function opensCard(): string {
   return `<h2>Toolbar button</h2><div class="card">${choices('opens', 'Clicking it opens', [['settings', 'Settings'], ['youtube', 'YouTube'], ['twitch', 'Twitch']], state.opens)}<p class="muted">Right-click the button for the others.</p></div>`;
 }
 
-interface SyncNative { syncCode?: (code: string) => void; syncAsking?: () => string; syncAnswer?: (yes: boolean) => void; syncStart?: (sealed: string) => string; syncTake?: () => string | null; syncRunning?: () => boolean; syncStop?: () => void }
+interface SyncNative { syncCode?: (code: string) => void; syncAsking?: () => string; syncAnswer?: (yes: boolean) => void; syncStart?: (sealed: string) => string; syncTake?: () => string | null; syncRunning?: () => boolean; syncStop?: () => void;
+  lanCall?: (n: number, host: string, port: number, method: string, path: string, body: string | null) => void; lanFind?: (n: number) => void; lanTake?: (n: number) => string | null; lanAddress?: () => string; linkOpen?: (id: string, name: string) => void; linkWant?: (id: string) => void; linkBody?: (n: number) => string | null; linkReply?: (n: number, body: string) => void; model?: () => string }
 const syncNative = () => (globalThis as unknown as { TVNative?: SyncNative }).TVNative;
 
-/** A device this one has synced with: kept so the person can see, sync again or forget it (meta pairedDevices). */
-interface Peer { name: string; address: string; last: number }
-async function rememberPeer(name: string, address: string): Promise<void> {
-  const nm = (name || 'A device').slice(0, 40), addr = normalizeAddress(address) ?? '';
-  const rest = state.paired.filter((p) => !(addr && p.address === addr) && p.name !== nm);
-  state.paired = [{ name: nm, address: addr, last: Date.now() }, ...rest].slice(0, 12);
-  await setMeta('pairedDevices', state.paired);
+// ---- the local network, the same for the app (its own bridge) and a computer (the background's fetch) ----
+const lanWaiting = new Map<number, (v: string | null) => void>(); let lanSeq = 0;
+(window as unknown as { __tvLanDone?: (n: number, ok: boolean) => void }).__tvLanDone = (n, ok) => { const f = lanWaiting.get(n); lanWaiting.delete(n); f?.(ok ? syncNative()?.lanTake?.(n) ?? null : null); };
+const lanAsk = (go: (n: number) => void): Promise<string | null> => new Promise((done) => { const n = ++lanSeq; lanWaiting.set(n, done); go(n); setTimeout(() => { if (lanWaiting.delete(n)) done(null); }, 100_000); });
+const lanReq: Request = async (address, method, path, body) => {
+  const n = syncNative();
+  if (n) { if (!n.lanCall) return null; const u = new URL(address); return lanAsk((k) => n.lanCall!(k, u.hostname, Number(u.port), method, path, body)); }
+  const r = await xfetch(address + path, { method, cache: 'no-store', ...(body === null ? {} : { headers: { 'Content-Type': 'text/plain' }, body }) }).catch(() => null);
+  return r?.ok ? r.text : null;
+};
+/** After history came in from another device: what this page shows is read again. */
+async function afterSync(): Promise<void> {
+  state.all = dropTakeoutTwins(await allWatches()); state.imports = await getMeta<ImportInfo[]>('imports', []); state.paired = await getPeers();
+  await heal(); await linkOpen(); render();
 }
-function pairedList(phoneSide: boolean): string {
+/** The app: its server stays up for linked devices while the app is open. A computer: the background goes round them. */
+async function linkOpen(): Promise<void> {
+  const n = syncNative(), linked = state.paired.some((p) => p.key);
+  if (n) n.linkOpen?.(linked ? await selfId() : '', await linkName());
+  else { const rt = (globalThis as unknown as { chrome?: { runtime?: { sendMessage?: (m: unknown) => Promise<unknown> } } }).chrome?.runtime; void Promise.resolve(rt?.sendMessage?.({ type: 'link-changed' })).catch(() => undefined); }
+}
+async function linkName(): Promise<string> {
+  const n = syncNative(), d = await getMeta('device', '');
+  if (n && (!d || /^(this )?phone$/i.test(d))) { const m = n.model?.() || 'Phone'; await setMeta('device', m); state.device = m; return m; }
+  return d;
+}
+const plural = (n: number) => `${n} new watch${n === 1 ? '' : 'es'}`;
+const ago = (t: number): string => { const m = Math.round((Date.now() - t) / 60_000); return m < 2 ? 'just now' : m < 60 ? `${m} minutes ago` : m < 24 * 60 ? `${Math.round(m / 60)} h ago` : humanDate(t); };
+
+function pairedList(): string {
   if (!state.paired.length) return '';
-  return `<p><b>Paired devices</b></p><div class="list">${state.paired.map((p, i) => `<div class="row peer"><span><b>${esc(p.name)}</b> <span class="muted">· last synced ${esc(humanDate(p.last))}${p.address ? ` · ${esc(p.address.replace(/^https?:\/\//, ''))}` : ''}</span></span><span class="form">${!phoneSide && p.address ? `<button class="btn" data-peer-sync="${i}">Sync now</button>` : ''}<button class="btn btn-ghost" data-peer-forget="${i}">Forget</button></span></div>`).join('')}</div><p class="muted">Forgetting a device only removes it from this list: nothing synced is taken back, and it has to be accepted again next time.</p><hr>`;
+  const phoneSide = !!syncNative(), y = state.sync;
+  return `<h3 class="sub">Linked devices</h3><div class="list">${state.paired.map((p, i) => {
+    const how = p.key ? `Synced ${esc(ago(p.last))}` : `Last synced ${esc(humanDate(p.last))}. Pair it once more to keep it linked.`;
+    return `<div class="row peer"><span class="grow"><b>${esc(p.name)}</b><br><span class="muted">${how}</span></span><span class="form">${p.key && (phoneSide || p.kind === 'phone') ? `<button class="btn" data-peer-sync="${i}"${y.busy ? ' disabled' : ''}>Sync now</button>` : ''}<button class="btn btn-ghost" data-peer-forget="${i}">Forget</button></span></div>`;
+  }).join('')}</div><p class="muted">Linked devices sync by themselves while both are open on the same network. Forgetting one stops that; what was synced stays.</p><hr>`;
 }
 
-/** LAN sync: the phone shows an address and a code; the computer types them in. Both sides end up with every watch from both. */
+/** Pairing, the same on the phone and on a computer (24 Dec, owner: "There should be parity in both versions"): this device's own code, a search over Wi-Fi,
+ *  and an address to type; the phone can also scan. Whoever is asked accepts. */
 function syncCard(): string {
-  const y = state.sync, n = syncNative();
+  const y = state.sync, n = syncNative(), phone = !!n, helper = phone || (canUseHelper() && state.helper !== null);
   const msg = y.msg ? `<div class="notice" role="status">${esc(y.msg)}</div>` : '';
-  if (n?.syncStart) {
-    const on = !!y.code && (n.syncRunning?.() ?? true);
-    return `<h2>Pair devices</h2><div class="card">${pairedList(true)}${on
-      ? `${y.asking ? `<div class="notice" role="alertdialog" aria-label="Pairing request"><p><b>${esc(y.asking)}</b> wants to pair with this phone.</p><div class="form"><button class="btn btn-accent" id="askYes">Accept</button><button class="btn" id="askNo">Decline</button></div></div>` : ''}<p>On the other device, open TurboViewer's <b>Pair devices</b> card and press <b>Start search</b>, or type this address under <b>Pair by address</b>. You'll be asked to accept it here.</p><div class="sync-big"><span class="muted">This phone's address</span><b>${esc(y.address)}</b></div><p class="muted">Keep this screen open. It stops by itself after 10 minutes. Both devices end up with every watch from both.</p><div class="form"><button class="btn" id="syncStop">Stop</button></div>`
-      : `<p class="muted">Both devices need to be on the same Wi-Fi. Your history goes straight from this phone to the computer, locked with a code that is made fresh each time; nothing goes through the internet.</p><div class="form"><button class="btn btn-accent" id="syncServe"${y.busy ? ' disabled' : ''}>Let another device pair</button></div>`}${msg}</div>`;
-  }
-  const helper = canUseHelper() && state.helper !== null;
-  const phones = y.phones.length ? `<div class="form">${y.phones.map((p) => `<button class="btn${normalizeAddress(y.addrIn) === normalizeAddress(p.address) ? ' btn-accent' : ''}" data-phone="${esc(p.address)}">${esc(p.name)} · ${esc(p.address)}</button>`).join('')}</div>` : y.searched ? '<p class="muted">Nothing answered. On the phone open Settings → Data and press <b>Let another device pair</b>, then search again. If the two are on different Wi-Fi bands and still nothing shows, pair by the phone\'s address below.</p>' : '';
-  const pending = y.pending ? `<div class="notice" role="alertdialog" aria-label="Pairing request"><p><b>${esc(y.pending.device)}</b> wants to pair and sent ${y.pending.count} watch${y.pending.count === 1 ? '' : 'es'}.</p><div class="form"><button class="btn btn-accent" id="pairAccept">Accept</button><button class="btn" id="pairDecline">Decline</button></div></div>` : '';
-  return `<h2>Pair devices</h2><div class="card">${pending}${pairedList(false)}
-    ${helper ? `<p><b>Scan with your phone</b></p>${y.qr ? `<div class="sync-qr">${qrSvg(y.qr.link)}</div><p class="muted">Open TurboViewer on the phone (or its camera) and scan this. You will be asked to accept the phone here. The code works for 10 minutes. <button class="btn" id="qrStop">Stop</button></p>` : '<div class="form"><button class="btn btn-accent" id="qrShow">Show a QR to scan</button></div>'}
-    <hr><p><b>Pair over Wi-Fi</b></p><p class="muted">On the phone open Settings → Data and press <b>Let another device pair</b>, then search here and pick it. The phone asks you to accept.</p>
-    <div class="form"><button class="btn" id="syncFind"${y.finding ? ' disabled' : ''}>${y.finding ? 'Searching…' : 'Start search'}</button></div>${phones}` : '<p class="muted">Install the TurboViewer helper (This extension → Updates) and this card shows a code to scan and can search the network for your phone. Without it, use the manual option below.</p>'}
+  const ask = (who: string, extra: string, yes: string, no: string) => `<div class="notice" role="alertdialog" aria-label="Pairing request"><p><b>${esc(who)}</b> wants to pair${extra}.</p><div class="form"><button class="btn btn-accent" id="${yes}">Accept</button><button class="btn" id="${no}">Decline</button></div></div>`;
+  const asked = y.asking ? ask(y.asking, ' with this device', 'askYes', 'askNo') : y.pending ? ask(y.pending.device, ` and sent ${y.pending.count} watch${y.pending.count === 1 ? '' : 'es'}`, 'pairAccept', 'pairDecline') : '';
+  const link = phone ? (y.code && y.address && (n!.syncRunning?.() ?? true) ? pairingLink(y.address.split(':')[0]!, Number(y.address.split(':')[1]) || 8765, y.code) : null) : y.qr?.link ?? null;
+  const mine = link ? `<div class="sync-qr">${qrSvg(link)}</div><p class="muted">Scan this with TurboViewer on the other device, or its camera. This device can also be found over Wi-Fi now${phone ? `, or by its address, <b>${esc(y.address)}</b>` : ''}. It stops after 10 minutes.</p><div class="form"><button class="btn" id="${phone ? 'syncStop' : 'qrStop'}">Stop</button></div>`
+    : `<div class="form"><button class="btn${phone ? '' : ' btn-accent'}" id="${phone ? 'syncServe' : 'qrShow'}"${y.busy ? ' disabled' : ''}>Show this ${phone ? 'phone' : 'computer'}’s code</button></div>`;
+  const found = y.phones.length ? `<div class="form">${y.phones.map((p) => `<button class="btn" data-phone="${esc(p.address)}">${esc(p.name)}</button>`).join('')}</div>` : y.searched && !y.finding ? '<p class="muted">Nothing answered. On the other device open Pair devices and show its code, then search again.</p>' : '';
+  return `<h2 id="pairCard">Pair devices</h2><div class="card">${asked}${msg}${pairedList()}
+    ${phone && n!.lanCall ? '<h3 class="sub">Scan a code</h3><p class="muted">On the other device open Settings, General, Pair devices, and scan the code it shows.</p><div class="form"><button class="btn btn-accent" id="qrScan">Scan a code</button></div>' : ''}
+    ${helper ? `<h3 class="sub">${phone ? 'Or let the other device scan this phone' : 'Scan with your phone'}</h3>${mine}
+    <h3 class="sub">Pair over Wi-Fi</h3><p class="muted">With the code showing on the other device, search here and pick it. It asks there whether to accept.</p>
+    <div class="form"><button class="btn" id="syncFind"${y.finding ? ' disabled' : ''}>${y.finding ? 'Searching…' : 'Start search'}</button></div>${found}` : '<p class="muted">Install the TurboViewer helper (Settings, General, Updates) and this card shows a code to scan and can search the network. Without it, pair by address below.</p>'}
     <details class="more"><summary>Pair by address</summary>
-    <div class="form"><label class="lbl" for="syncAddr">The other device's address</label><input class="input" type="text" id="syncAddr" value="${esc(y.addrIn)}" placeholder="192.168.1.20:8765" autocomplete="off"></div>
-    <div class="form"><button class="btn btn-accent" id="syncNow"${y.busy ? ' disabled' : ''}>Ask to pair</button></div>
-    <p class="muted">The browser asks once whether TurboViewer may talk to that address on your network.</p></details>
-    ${msg}</div>`;
+    <div class="form"><label class="lbl" for="syncAddr">The other device's address</label><input class="input" type="text" inputmode="${phone ? 'decimal' : 'text'}" id="syncAddr" value="${esc(y.addrIn)}" placeholder="192.168.1.20" autocomplete="off"></div>
+    <div class="form"><button class="btn" id="syncNow"${y.busy ? ' disabled' : ''}>Ask to pair</button></div></details>
+    <p class="muted">Both devices need to be on the same network. The history goes straight from one to the other, encrypted; nothing goes through the internet.</p></div>`;
 }
-
-/** Merges a backup that came from the other device; returns how many watches were new. */
-const mergeIncoming = (json: unknown) => serial(async () => {
-  const { watches, imports } = parseBackup(json), have = new Set(state.all.map((w) => w.id)), m = mergeWatches(state.all, watches);
-  await putWatches(m.merged.filter((w) => !have.has(w.id)));
-  state.all = m.merged;
-  state.imports = mergeImports(state.imports, imports); await saveImports();
-  await heal();
-  return m.added;
-});
 
 let syncTimer = 0;
+/** The phone shows its code: for ten minutes its server hands out this history, sealed with the code, and takes the other device's. */
 async function phoneSyncStart(): Promise<void> {
   const n = syncNative()!, y = state.sync;
   y.busy = true; y.msg = 'Getting ready…'; render();
-  const code = makeCode();
-  const sealed = await seal(makeBackup(state.all, Date.now(), state.imports), code);
-  const address = n.syncStart!(JSON.stringify(sealed));
+  await linkName();
+  const code = makeCode(), key = newKey(), address = n.syncStart!(await sealed(code, 0, key));
   y.busy = false;
-  if (!address) { y.msg = 'Sync could not start. Check that the phone is on Wi-Fi (or its hotspot is on) and try again.'; render(); return; }
+  if (!address) { y.msg = 'Pairing could not start. Check that the phone is on Wi-Fi (or its hotspot is on) and try again.'; render(); return; }
   n.syncCode?.(code);
-  Object.assign(y, { address: address.replace(/^http:\/\//, ''), code, asking: '', msg: 'Waiting for another device…' }); render();
+  Object.assign(y, { address: address.replace(/^http:\/\//, ''), code, asking: '', msg: '' }); render();
   clearInterval(syncTimer);
   syncTimer = window.setInterval(async () => {
-    // (round 23) a computer asks to pair: the person accepts here, and only then does it get what it needs (no code to type)
+    // (round 23) another device asks to pair: the person accepts here, and only then does it get what it needs (no code to type)
     const asking = n.syncAsking?.() ?? '';
     if (asking !== y.asking) { if (asking) y.lastAsker = asking; y.asking = asking; render(); }
-    if (!(n.syncRunning?.() ?? true)) { clearInterval(syncTimer); Object.assign(y, { code: '', msg: y.msg.startsWith('Synced') ? y.msg : 'Sync stopped after 10 minutes.' }); render(); return; }
+    if (!(n.syncRunning?.() ?? true)) { clearInterval(syncTimer); Object.assign(y, { code: '', address: '' }); render(); return; }
     const got = n.syncTake?.();
     if (!got) return;
-    try { const added = await mergeIncoming(await unseal(JSON.parse(got) as Sealed, code)); await rememberPeer(y.lastAsker || 'A computer', ''); y.msg = `Synced: ${added} new watch${added === 1 ? '' : 'es'} from the computer. The computer has everything from this phone.`; }
-    catch { y.msg = 'Something arrived that this code cannot open, so it was ignored.'; }
-    render();
-  }, 2000);
+    try {
+      const r = await serial(() => takeIn(got, code)), p = await remember(r.link, y.lastAsker || 'A device', '', key);
+      clearInterval(syncTimer); n.syncStop?.(); Object.assign(y, { code: '', address: '', lastAsker: '' });
+      y.msg = `Paired with ${p.name}: ${plural(r.added)}. ${p.key ? 'The two now stay linked.' : 'Update TurboViewer there to keep the two linked.'}`; await afterSync();
+    } catch { y.msg = 'Something arrived that this code cannot open, so it was ignored.'; render(); }
+  }, 1500);
 }
 
 async function searchPhones(): Promise<void> {
-  const y = state.sync; y.finding = true; y.msg = ''; render();
-  try { y.phones = (await findPhones()).phones; if (y.phones.length === 1 && !y.addrIn) y.addrIn = y.phones[0]!.address; } catch (e) { y.msg = (e as Error).message; y.phones = []; }
+  const y = state.sync, n = syncNative(); y.finding = true; y.msg = ''; render();
+  try { y.phones = n ? (JSON.parse(await lanAsk((k) => n.lanFind!(k)) || '[]') as { address: string; name: string }[]).filter((p) => normalizeAddress(p.address)) : (await findPhones()).phones; } catch (e) { y.msg = (e as Error).message; y.phones = []; }
   y.finding = false; y.searched = true; render();
 }
 
-/** The computer shows a QR code: the helper holds this history (sealed with a fresh code) for the phone and takes the phone's. */
+/** The computer shows a QR code: the helper holds this history (sealed with a fresh code) for the other device and takes its. */
 async function showQr(): Promise<void> {
-  const y = state.sync, code = makeCode();
+  const y = state.sync, code = makeCode(), key = newKey();
   y.msg = 'Getting ready…'; render();
+  let accepted = false;
   try {
-    const sealed = JSON.stringify(await seal(makeBackup(state.all, Date.now(), state.imports), code));
-    const l = await listenForPhone(sealed, (body) => {
-      // the phone scanned the code: ask before anything from it is merged, naming the device (most common device name in what it sent)
+    const l = await listenForPhone(await sealed(code, 0, key), (body) => {
+      // it scanned the code: ask before anything from it is merged, naming the device (unless the person already accepted it over Wi-Fi)
       void (async () => {
         try {
-          const inc = parseBackup(await unseal(JSON.parse(body) as Sealed, code));
+          const j = await unseal(JSON.parse(body) as Sealed, code), inc = parseBackup(j);
           const names = new Map<string, number>(); for (const w of inc.watches) if (w.device) names.set(w.device, (names.get(w.device) ?? 0) + 1);
-          const device = [...names.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'A device';
-          y.pending = { body, code, device: device.slice(0, 40), count: inc.watches.length };
-          y.msg = '';
+          const device = readLink(j)?.name ?? [...names.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'A device';
+          y.pending = { body, code, key, device: device.slice(0, 40), count: inc.watches.length }; y.msg = '';
+          if (accepted) { await acceptPairing(); return; }
         } catch { y.msg = 'Something arrived that this code cannot open, so it was ignored.'; }
         render();
       })();
-    });
+    }, state.device, (who) => { y.asking = who; y.reply = (yes) => { accepted = yes; l.answer(yes, code); }; render(); });
     const link = pairingLink(l.address, l.port, code);
-    if (!link) { l.stop(); y.msg = 'This computer is not on a home network address, so a phone could not reach it.'; render(); return; }
-    y.qr = { link, stop: l.stop }; y.msg = 'Waiting for the phone…';
+    if (!link) { l.stop(); y.msg = 'This computer is not on a home network address, so another device could not reach it.'; render(); return; }
+    y.qr = { link, stop: l.stop }; y.msg = '';
     setTimeout(() => { if (y.qr?.link === link) { y.qr.stop(); y.qr = null; y.msg = 'The code expired after 10 minutes.'; render(); } }, 600_000);
   } catch (e) { y.msg = (e as Error).message; }
   render();
 }
-
-/** The phone read a computer's QR code: fetch its history, merge, and send this phone's back. The app's own bridge does the network part. */
-/** The person pressed Accept on a pairing request: merge what the phone sent. */
+/** The person pressed Accept on a pairing request: merge what the other device sent. */
 async function acceptPairing(): Promise<void> {
   const y = state.sync, p = y.pending; if (!p) return;
   y.pending = null;
-  try { const added = await mergeIncoming(await unseal(JSON.parse(p.body) as Sealed, p.code)); await rememberPeer(p.device, ''); y.msg = `Paired with ${p.device}: ${added} new watch${added === 1 ? '' : 'es'}. It has everything from here.`; y.qr?.stop(); y.qr = null; }
-  catch { y.msg = 'That could not be read any more, so nothing was merged.'; }
-  render();
+  try {
+    const r = await serial(() => takeIn(p.body, p.code)), q = await remember(r.link, p.device, '', p.key);
+    y.qr?.stop(); y.qr = null; y.msg = `Paired with ${q.name}: ${plural(r.added)}. ${q.key ? 'The two now stay linked.' : 'Update TurboViewer there to keep the two linked.'}`; await afterSync();
+  } catch { y.msg = 'That could not be read any more, so nothing was merged.'; render(); }
 }
 
-async function pairFromQr(host: string, port: number, rawCode: string): Promise<void> {
-  const y = state.sync, code = normalizeCode(rawCode), n = (globalThis as unknown as { TVNative?: { lanRequest?: (h: string, p: number, m: string, b: string | null) => string | null } }).TVNative;
-  state.tab = 'data'; render();
-  if (!code || !n?.lanRequest) { y.msg = 'This code could not be read.'; render(); return; }
-  y.msg = 'Fetching from the computer…'; render();
-  const got = n.lanRequest(host, port, 'GET', null);
-  if (!got) { y.msg = 'Could not reach the computer. Check that both are on the same Wi-Fi and the code is still showing on the computer.'; render(); return; }
+/** A code from another device (scanned, or handed over when it accepted): take its history, send ours, and keep the two linked. */
+async function pairWith(addr: string, rawCode: string): Promise<void> {
+  const y = state.sync, code = normalizeCode(rawCode);
+  if (!code) { y.msg = 'This code could not be read.'; render(); return; }
+  y.busy = true; y.msg = 'Fetching the other device’s history…'; render();
   try {
-    const added = await mergeIncoming(await unseal(JSON.parse(got) as Sealed, code));
-    await rememberPeer('Computer at ' + host, '');
-    const put = n.lanRequest(host, port, 'POST', JSON.stringify(await seal(makeBackup(state.all, Date.now(), state.imports), code)));
-    y.msg = put ? `Synced: ${added} new watch${added === 1 ? '' : 'es'} from the computer, and the computer now has everything from this phone.` : `Got ${added} new watch${added === 1 ? '' : 'es'} from the computer, but sending this phone's history back failed.`;
-  } catch { y.msg = 'The code does not match, or the computer sent something this app cannot read.'; }
-  render();
+    if (syncNative()) await linkName();
+    const got = await lanReq(addr, 'GET', SYNC_PATH, null);
+    if (!got) throw new Error('Could not reach the other device. Check that both are on the same network and its code is still showing.');
+    let r; try { r = await serial(() => takeIn(got, code)); } catch { throw new Error('The code does not match, or the other device sent something this version cannot read.'); }
+    y.msg = 'Sending this device’s history…'; render();
+    const put = await lanReq(addr, 'POST', SYNC_PATH, await sealed(code));
+    // a computer only listens while its code shows, so its address is not one to keep
+    const p = await remember(r.link, y.phones.find((f) => normalizeAddress(f.address) === addr)?.name ?? new URL(addr).hostname, r.link?.kind === 'computer' ? '' : addr);
+    y.msg = put ? `Paired with ${p.name}: ${plural(r.added)}. ${p.key ? 'The two now stay linked.' : 'Update TurboViewer there to keep the two linked.'}` : `Got ${plural(r.added)} from ${p.name}, but sending this history back failed. Try once more.`;
+    y.phones = []; y.searched = false; y.busy = false; await afterSync(); return;
+  } catch (e) { y.msg = (e as Error).message; }
+  y.busy = false; render();
+}
+async function pairFromQr(host: string, port: number, code: string): Promise<void> {
+  state.tab = 'app'; render(); setTimeout(() => document.getElementById('pairCard')?.scrollIntoView({ block: 'start' }), 60);
+  const addr = normalizeAddress(`${host}:${port}`); if (addr) await pairWith(addr, code);
+}
+async function scanCode(): Promise<void> {
+  const w = window as unknown as { __tvScan?: (ok: (t: string) => boolean) => Promise<string> };
+  if (!w.__tvScan) await new Promise<void>((done) => { const sc = document.createElement('script'); sc.src = 'qr-scan.js'; sc.onload = sc.onerror = () => done(); document.head.appendChild(sc); });
+  const text = await w.__tvScan?.((t) => !!parsePairingLink(t)), p = text ? parsePairingLink(text) : null;
+  if (p) await pairFromQr(p.host, p.port, p.code);
 }
 
 /** (round 23) pairing without a code: ask the other device; the person accepts there, and it answers with what the sealed backups need. */
 async function askPair(): Promise<void> {
-  const y = state.sync, addr = normalizeAddress(y.addrIn);
-  if (!addr) { y.msg = 'Type the address the other device shows, like 192.168.1.20:8765.'; render(); return; }
-  const perms = (globalThis as unknown as { chrome?: { permissions?: { request: (p: { origins: string[] }) => Promise<boolean> } }; browser?: { permissions?: { request: (p: { origins: string[] }) => Promise<boolean> } } });
-  const req = (perms.browser ?? perms.chrome)?.permissions?.request, host = new URL(addr).hostname;
+  const y = state.sync; let addr = normalizeAddress(y.addrIn);
+  if (!addr) { y.msg = 'Type the address the other device shows, like 192.168.1.20.'; render(); return; }
+  const perms = (globalThis as unknown as { chrome?: { permissions?: { request: (p: { origins: string[] }) => Promise<boolean> } } });
+  const req = perms.chrome?.permissions?.request, host = new URL(addr).hostname;
   if (req && !(await req({ origins: [`http://${host}/*`] }).catch(() => false))) { y.msg = 'TurboViewer needs your permission to talk to that device.'; render(); return; }
   y.busy = true; y.msg = 'Asking it to pair. Accept on the other device…'; render();
   try {
-    const r = await xfetch(addr + SYNC_PATH + '/ask', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ device: state.device }) }).catch(() => null);
-    if (!r?.ok) throw new Error('Could not reach it. Check that both are on the same network and its pairing screen is open.');
+    if (syncNative()) await linkName();
+    const me = JSON.stringify({ device: await getMeta('device', state.device) });
+    let r = await lanReq(addr, 'POST', SYNC_PATH + '/ask', me);
+    if (!r && !/:\d+\s*$/.test(y.addrIn)) { addr = `http://${host}:8767`; r = await lanReq(addr, 'POST', SYNC_PATH + '/ask', me); } // no port typed: a computer listens there
+    if (!r) throw new Error('Could not reach it. Check that both are on the same network and its code is showing.');
     for (let i = 0; i < 90; i++) {
       await new Promise((res) => setTimeout(res, 1000));
-      const a = await xfetch(addr + SYNC_PATH + '/ask', { cache: 'no-store' }).then((x) => JSON.parse(x.text) as { state?: string; code?: string }).catch(() => null);
+      type Answer = { state?: string; code?: string } | null; let a = null as Answer;
+      try { a = JSON.parse(await lanReq(addr, 'GET', SYNC_PATH + '/ask', null) ?? 'null') as Answer; } catch { /* the next second */ }
       if (a?.state === 'no') throw new Error('It was declined on the other device.');
-      if (a?.state === 'yes' && a.code && normalizeCode(a.code)) { y.codeIn = a.code; y.busy = false; await computerSync(); return; }
+      if (a?.state === 'yes' && a.code) { await pairWith(addr, a.code); return; }
       if (a?.state === 'none') throw new Error('The other device stopped waiting. Try again.');
     }
     throw new Error('Nobody accepted on the other device in time.');
   } catch (e) { y.msg = (e as Error).message; }
   y.busy = false; render();
 }
-async function computerSync(): Promise<void> {
-  const y = state.sync, addr = normalizeAddress(y.addrIn), code = normalizeCode(y.codeIn);
-  if (!addr) { y.msg = 'Type the phone address exactly as the phone shows it, like 192.168.1.20:8765.'; render(); return; }
-  if (!code) { y.msg = 'The code is 12 letters and numbers, like ABCD-EFGH-JKMN.'; render(); return; }
-  // the browser only lets an extension talk to an address the person allowed, and only asks during the click
-  const perms = (globalThis as unknown as { chrome?: { permissions?: { request: (p: { origins: string[] }) => Promise<boolean> } }; browser?: { permissions?: { request: (p: { origins: string[] }) => Promise<boolean> } } });
-  const req = (perms.browser ?? perms.chrome)?.permissions?.request;
-  const host = new URL(addr).hostname;
-  if (req && !(await req({ origins: [`http://${host}/*`] }).catch(() => false))) { y.msg = 'TurboViewer needs your permission to talk to the phone.'; render(); return; }
-  y.busy = true; y.msg = 'Fetching from the phone…'; render();
+
+/** Sync now with a linked device. A computer cannot be called: it comes by itself within a minute while a browser with TurboViewer runs there. */
+async function syncNow(p: Peer): Promise<void> {
+  const y = state.sync, n = syncNative();
+  if (n && p.kind !== 'phone') { n.linkWant?.(p.id!); y.msg = `${p.name} syncs within a minute, as long as its browser is open. Keep TurboViewer open here.`; render(); return; }
+  y.busy = true; y.msg = `Syncing with ${p.name}…`; render();
   try {
-    let res: XAnswer;
-    try { res = await xfetch(addr + SYNC_PATH, { cache: 'no-store' }); } catch { throw new Error('Could not reach the phone. Check that both are on the same Wi-Fi and the sync screen is still open on the phone.'); }
-    if (!res.ok) throw new Error(`The phone answered ${res.status}.`);
-    let incoming: unknown;
-    try { incoming = await unseal(JSON.parse(res.text) as Sealed, code); } catch { throw new Error('The code does not match what the phone shows.'); }
-    const added = await mergeIncoming(incoming);
-    await rememberPeer(y.phones.find((f) => normalizeAddress(f.address) === addr)?.name ?? state.paired.find((f) => f.address === addr)?.name ?? addr.replace(/^https?:\/\//, ''), addr);
-    y.msg = 'Sending this computer’s history to the phone…'; render();
-    const back = await seal(makeBackup(state.all, Date.now(), state.imports), code);
-    const put = await xfetch(addr + SYNC_PATH, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(back) }).catch(() => null);
-    y.msg = put?.ok ? `Synced: ${added} new watch${added === 1 ? '' : 'es'} from the phone, and the phone now has everything from here.` : `Got ${added} new watch${added === 1 ? '' : 'es'} from the phone, but sending this computer’s history back failed.`;
-    y.codeIn = '';
+    let r: { added: number; name: string };
+    if (n) r = await serial(() => syncPeer(lanReq, p.id!));
+    else {
+      const rt = (globalThis as unknown as { chrome?: { runtime?: { sendMessage?: (m: unknown) => Promise<unknown> } } }).chrome?.runtime;
+      const a = await rt?.sendMessage?.({ type: 'link-sync', id: p.id }) as { ok?: boolean; error?: string; added?: number; name?: string } | undefined;
+      if (!a?.ok) throw new Error(a?.error || 'The extension did not answer.');
+      r = { added: Number(a.added) || 0, name: String(a.name ?? p.name) };
+    }
+    y.msg = `Synced with ${r.name}: ${plural(r.added)}.`; y.busy = false; await afterSync(); return;
   } catch (e) { y.msg = (e as Error).message; }
   y.busy = false; render();
+}
+/** The app: what linked devices ask of its server, and its own round of linked phones. */
+async function startLinks(): Promise<void> {
+  const n = syncNative(); if (!n?.linkOpen) return;
+  linkSetup('phone', () => n.lanAddress?.() ?? '');
+  (window as unknown as { __tvLinkAsk?: (k: number) => void }).__tvLinkAsk = (k) => {
+    void serial(async () => {
+      const r = await answerLink(n.linkBody?.(k) ?? ''); n.linkReply?.(k, r.reply);
+      if (!r.reply) return;
+      state.paired = await getPeers(); if (r.added) { state.all = dropTakeoutTwins(await allWatches()); state.imports = await getMeta<ImportInfo[]>('imports', []); }
+      if (state.sync.msg.includes('syncs within a minute')) state.sync.msg = `Synced: ${plural(r.added)}.`;
+      if (state.tab === 'app' || r.added) render();
+    });
+  };
+  await linkOpen();
+  setInterval(() => { if (state.paired.some((p) => p.key && p.kind === 'phone')) void serial(() => linkTick(lanReq)).then((r) => { if (r.synced) void afterSync(); }); }, 60_000);
 }
 
 /** The history is also kept in a file outside the browser, so signing out, clearing site data or removing the extension cannot take it. */
@@ -1538,8 +1584,8 @@ function safetyCard(): string {
 function data(): string {
   const exact = state.all.filter((w) => w.exact).length, est = state.all.length - exact;
   const first = state.all[0]?.ts, last = state.all[state.all.length - 1]?.ts;
-  return `${state.notice ? `<div class="notice ${state.notice.kind}" role="status">${esc(state.notice.text)}</div>` : ''}
-  <h2>Your data</h2><div class="card"><p><b>${state.all.length}</b> watches stored on this device: ${exact} measured by the extension, ${est} imported.${first ? ` From ${new Date(first).toDateString()} to ${new Date(last!).toDateString()}.` : ''}</p></div>
+  return `<button type="button" class="btn btn-ghost" data-tab="yt">‹ YouTube</button>${state.notice ? `<div class="notice ${state.notice.kind}" role="status">${esc(state.notice.text)}</div>` : ''}
+  <h2>Your YouTube history</h2><div class="card"><p><b>${state.all.length}</b> watches stored on this device: ${exact} measured by the extension, ${est} imported.${first ? ` From ${new Date(first).toDateString()} to ${new Date(last!).toDateString()}.` : ''}</p></div>
   <h2>Import YouTube history (Google Takeout)</h2><div class="card"><p class="muted">In <a href="https://takeout.google.com" target="_blank" rel="noreferrer noopener"><u>takeout.google.com</u></a> choose only YouTube → History, with History in <b>JSON</b> format, then pick <code>watch-history.json</code> here (you can pick several). It is read on this device and never uploaded.</p>
   <div class="form"><label class="btn btn-accent file-btn">Choose watch-history.json<input type="file" id="takeout" accept=".json,application/json" multiple hidden></label></div></div>
   ${sourcesCard()}
@@ -1698,8 +1744,8 @@ function typingNow(): boolean {
 function render(): void {
   if (typingNow()) { pendingRender = true; return; }
   pendingRender = false;
-  // the pairing code is shown by itself when the Data tab opens (the helper is needed to listen for the phone)
-  if (state.tab === 'data' && !nativeApp() && canUseHelper() && state.helper && !state.sync.qr && !state.sync.auto) { state.sync.auto = true; void showQr(); }
+  // the pairing code is shown by itself when Settings, General opens (it sat on the Data tab's condition after the card moved) (the helper is needed to listen for the phone)
+  if (state.tab === 'app' && !nativeApp() && canUseHelper() && state.helper && !state.sync.qr && !state.sync.auto) { state.sync.auto = true; void showQr(); }
   // Keep the reader where they are: a background refresh (an update check, a new watch) used to rebuild the page and throw the scroll position away.
   const scrollY = window.scrollY, tabsEl = $('tabs'), tabsX = tabsEl.scrollLeft;
   // the in-page tabs of the screen that shows (Stats: Overview … History; Settings: This App, Data); Home and You have none
@@ -1707,7 +1753,7 @@ function render(): void {
   if (state.tab !== 'plugins' && pluginsOff) { pluginsOff(); pluginsOff = null; }
   if (lastTab[screen] !== state.tab) dbg('tab', { tab: state.tab, screen });
   lastTab[screen] = state.tab;
-  const tabsHtml = subs.map((id) => `<button role="tab" class="tab" data-tab="${id}" aria-selected="${state.tab === id}">${TABS.find(([t]) => t === id)?.[1] ?? id}</button>`).join('');
+  const tabsHtml = subs.map((id) => `<button role="tab" class="tab" data-tab="${id}" aria-selected="${state.tab === id || (id === 'yt' && state.tab === 'data')}">${TABS.find(([t]) => t === id)?.[1] ?? id}</button>`).join('');
   if (tabsHtml !== lastTabs) { tabsEl.innerHTML = tabsHtml; lastTabs = tabsHtml; }
   tabsEl.scrollLeft = tabsX;
   tabsEl.hidden = !subs.length;
@@ -1998,7 +2044,7 @@ function wire(): void {
     if ((e.target as HTMLElement).closest('#feedRetry')) { state.feed = null; void fetchHomeExt(); return; }
     const fb = (e.target as HTMLElement).closest<HTMLElement>('#feedMore,#feedReload');
     if (fb) { if (fb.id === 'feedMore') { const b = fb as HTMLButtonElement; b.textContent = 'Loading…'; b.disabled = true; b.dataset.busy = String(state.feed?.cards.length ?? 0); setTimeout(() => { if (b.disabled) { b.textContent = 'Nothing new yet. Try again'; b.disabled = false; } }, 8000); /* (16 Dec) it used to go back to "Load more" silently, which looked broken */ homeMoreAt = Date.now(); homeTries = 0; const up = upNextMore(); if (upNextFresh().length < 12) (window as unknown as { __tvUpNextMore?: () => void }).__tvUpNextMore?.(); /* (24 Dec) and more of Up next for the next time */ if (up) { b.textContent = 'Load more'; b.disabled = false; } else if (framed) toHost({ tvHomeMore: 1 }); else appNative()?.feedMore?.(); } else { state.feed = null; render(); appNative()?.feedReload?.(); } return; }
-    const t = (e.target as HTMLElement).closest<HTMLElement>('#syncFind,#qrShow,#qrStop,#pairAccept,#pairDecline,#askYes,#askNo,#twChatGo,#twChatStop,[data-phone],[data-peer-sync],[data-peer-forget],#safetyRestore,#syncServe,#syncStop,#syncNow,#updCheck,#updNow,#updCopy,#updRetry,#updApk,#updPick,#updInstall,[data-tab],[data-go],[data-kind],[data-by],[data-metric],[data-del],[data-imp-hide],[data-imp-del],[data-acctdel],#lk-reset-cap,#acctAdd,#more,#export,#exportEnc,#wipe,#clear');
+    const t = (e.target as HTMLElement).closest<HTMLElement>('#syncFind,#qrScan,#qrShow,#qrStop,#pairAccept,#pairDecline,#askYes,#askNo,#twChatGo,#twChatStop,[data-phone],[data-peer-sync],[data-peer-forget],#safetyRestore,#syncServe,#syncStop,#syncNow,#updCheck,#updNow,#updCopy,#updRetry,#updApk,#updPick,#updInstall,[data-tab],[data-go],[data-kind],[data-by],[data-metric],[data-del],[data-imp-hide],[data-imp-del],[data-acctdel],#lk-reset-cap,#acctAdd,#more,#export,#exportEnc,#wipe,#clear');
     // <body data-tab=…> (set for the CSS) matched [data-tab], so a click on anything unhandled switched to the current tab, scrolled to the top and moved focus (owner: "clicking anything snaps me to the top")
     if (!t || t === document.body || t === document.documentElement) return;
     const d = t.dataset;
@@ -2020,14 +2066,15 @@ function wire(): void {
     if (t.id === 'qrShow') { await showQr(); return; }
     if (t.id === 'pairAccept') { await acceptPairing(); return; }
     if (t.id === 'pairDecline') { state.sync.pending = null; state.sync.msg = 'Declined: nothing was merged.'; render(); return; }
+    if (t.id === 'qrScan') { await scanCode(); return; }
     if (t.id === 'qrStop') { state.sync.qr?.stop(); state.sync.qr = null; state.sync.msg = ''; render(); return; }
     if (d.phone) { state.sync.addrIn = d.phone; await askPair(); return; } // round 23: picking a found device asks it to pair (it used to only fill the address)
-    if (d.peerForget !== undefined) { state.paired.splice(Number(d.peerForget), 1); await setMeta('pairedDevices', state.paired); render(); return; }
-    if (d.peerSync !== undefined) { const p = state.paired[Number(d.peerSync)]; if (p?.address) { state.sync.addrIn = p.address; await askPair(); } return; }
+    if (d.peerForget !== undefined) { const gone = state.paired[Number(d.peerForget)]; state.paired = (await getPeers()).filter((x) => !(gone && (gone.id ? x.id === gone.id : x.name === gone.name))); await setPeers(state.paired); await linkOpen(); render(); return; }
+    if (d.peerSync !== undefined) { const p = state.paired[Number(d.peerSync)]; if (p?.id && p.key) await syncNow(p); return; }
     if (t.id === 'syncServe') { await phoneSyncStart(); return; }
     if (t.id === 'syncStop') { syncNative()?.syncStop?.(); clearInterval(syncTimer); Object.assign(state.sync, { code: '', msg: '' }); render(); return; }
     if (t.id === 'syncNow') { await askPair(); return; }
-    if (t.id === 'askYes' || t.id === 'askNo') { syncNative()?.syncAnswer?.(t.id === 'askYes'); state.sync.asking = ''; state.sync.msg = t.id === 'askYes' ? 'Accepted. Syncing…' : 'Declined: nothing was shared.'; render(); return; }
+    if (t.id === 'askYes' || t.id === 'askNo') { if (syncNative()) syncNative()!.syncAnswer?.(t.id === 'askYes'); else state.sync.reply?.(t.id === 'askYes'); state.sync.asking = ''; state.sync.msg = t.id === 'askYes' ? 'Accepted. Syncing…' : 'Declined: nothing was shared.'; render(); return; }
     if (d.tab || d.go) { state.tab = (d.tab ?? d.go) as Tab; state.notice = null; render(); jumpTop(); $('view').focus({ preventScroll: true }); if (d.anchor) document.getElementById(d.anchor)?.scrollIntoView({ block: 'start' }); }
     else if (d.kind) { state.top.kind = d.kind as 'channels' | 'videos' | 'categories'; render(); }
     else if (d.by) { state.top.by = d.by as 'plays' | 'ms'; render(); }
@@ -2211,12 +2258,13 @@ function wire(): void {
     if (e.key !== 'i' || e.ctrlKey || e.metaKey || e.altKey || (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))) return;
     toHost({ tvKey: 'i' });
   });
+  void startLinks();
   // the app has a new or longer feed list for our Home
   // the app: a YouTube address that is not a video (a link tapped in another app, the channel on the watch screen), and Back
   (window as unknown as { __tvOpenPath?: (p: string) => void }).__tvOpenPath = (path) => openPath(String(path));
   (window as unknown as { __tvNotes?: (r: DOMRect) => void }).__tvNotes = notesOver;
   if (framed) { setTimeout(() => { if (document.visibilityState === 'visible') loadNotes(); }, 5000); setInterval(() => { if (document.visibilityState === 'visible') loadNotes(); }, 10 * 60_000); } // for the count on the bell
-  (window as unknown as { __tvBack?: () => boolean }).__tvBack = () => { if (cardMenu) { closeCardMenu(); return true; } if (state.tab !== 'you' || !list) return false; closeList(); return true; };
+  (window as unknown as { __tvBack?: () => boolean }).__tvBack = () => { const sc = (window as unknown as { __tvScanClose?: () => boolean }).__tvScanClose; if (sc) return sc(); if (state.tab === 'data') { state.tab = 'yt'; render(); jumpTop(); return true; } if (cardMenu) { closeCardMenu(); return true; } if (state.tab !== 'you' || !list) return false; closeList(); return true; };
   (window as unknown as { __tvSearch?: (q: string) => void }).__tvSearch = (q) => { if (!openSearch(q)) openYoutube(`/results?search_query=${encodeURIComponent(q)}`); };
   // (17 Dec, owner: the channel picture on the watch screen sometimes missing) a picture we already have for that channel, from Home or the history
   (window as unknown as { __tvAvatarFor?: (cid: string) => string }).__tvAvatarFor = (cid) => {

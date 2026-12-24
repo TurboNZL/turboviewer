@@ -170,5 +170,23 @@ class Helper(unittest.TestCase):
             l.stop()
 
 
+    def test_a_phone_can_ask_to_pair_and_gets_the_code_only_when_accepted(self):
+        import json, urllib.request
+        asked = []
+        l = h.Listener('{}', lambda b: None, lifetime=30, name='Desk', on_ask=asked.append)
+        try:
+            base = f'http://127.0.0.1:{l.port}{h.SYNC_PATH}'
+            get = lambda p: json.loads(urllib.request.urlopen(base + p, timeout=5).read())
+            self.assertEqual(get('/hello'), {'tv': 1, 'name': 'Desk', 'open': True})
+            self.assertEqual(get('/ask'), {'state': 'none'})
+            urllib.request.urlopen(urllib.request.Request(base + '/ask', data=b'{"device":"Pixel <8>"}', method='POST'), timeout=5)
+            self.assertEqual(asked, ['Pixel 8']); self.assertEqual(get('/ask'), {'state': 'waiting'})
+            l.reply(True, 'ABCD-EFGH-JKMN')
+            self.assertEqual(get('/ask'), {'state': 'yes', 'code': 'ABCD-EFGH-JKMN'})
+            l.reply(False, 'x'); self.assertEqual(get('/ask'), {'state': 'no'})
+        finally:
+            l.stop()
+
+
 if __name__ == '__main__':
     unittest.main()

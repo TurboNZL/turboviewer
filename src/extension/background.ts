@@ -1,6 +1,7 @@
 import { allWatches, putWatches, getMeta, setMeta, serveDb } from './db.ts';
 import { makeBackup } from '../core/backup.ts';
-import { autoCheckOn, checkInstalled, checkNow, lastState, setBadge, writeSafetyCopy } from './updater.ts';
+import { autoCheckOn, checkInstalled, checkNow, lastState, setBadge, writeSafetyCopy, canUseHelper, findPhones } from './updater.ts';
+import { getPeers, linkSetup, linkTick, syncPeer, type Request } from './link-sync.ts';
 import type { Watch } from '../core/model.ts';
 import { QUALITIES, normalizeLook } from '../core/look.ts';
 import { TWITCH_CLIENT_ID, TWITCH_GQL, freshLive, liveNow, liveQuery } from '../core/twitch-live.ts';
@@ -130,6 +131,13 @@ api.runtime.onMessage.addListener((m, _sender, send) => {
     return pageHelp(m as Record<string, unknown>, send);
   }
   if (msg?.type === 'mirror-soon') { soon(); return false; }
+  // (24 Dec) linked devices: Sync now for one of them, and "the list changed" after a pairing
+  if (msg?.type === 'link-sync' || msg?.type === 'link-changed') {
+    if (!ownPage(_sender as { id?: string; url?: string; frameId?: number })) { send({ ok: false, error: 'not allowed' }); return false; }
+    if (msg.type === 'link-changed') { void linkAlarm(); return false; }
+    syncPeer(lanRequest, String((m as { id?: unknown }).id ?? ''), findAll).then((r) => { if (r.added) { soon(); changed(); } send({ ok: true, ...r }); }, (e) => send({ ok: false, error: (e as Error).message }));
+    return true;
+  }
   if (msg?.type === 'look') { getMeta('look', null).then((l) => send(l)); return true; }
   // Settings saved a new look: every youtube.com tab applies it now (they otherwise read it on load and when the tab comes back)
   if (msg?.type === 'look-changed') {
@@ -146,6 +154,22 @@ api.runtime.onMessage.addListener((m, _sender, send) => {
   if (msg?.type === 'device') { Promise.all([getMeta('device', 'This browser'), getMeta('account', '')]).then(([d, a]) => send({ device: d, account: a })); return true; }
   return false;
 });
+
+// ---- linked devices (core/link.ts): once a minute, while a linked phone has TurboViewer open on this network, what is new goes both ways ----
+linkSetup('computer', () => '');
+const lanRequest: Request = async (address, method, path, body) => {
+  if (!/^http:\/\/(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)[\d.]+:\d+$/.test(address)) return null;
+  try {
+    const r = await fetch(address + path, { method, ...(body === null ? {} : { body, headers: { 'Content-Type': 'text/plain' } }), credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(path.includes('/hello') ? 2500 : 90_000) });
+    return r.ok ? await r.text() : null;
+  } catch { return null; }
+};
+const findAll = async (): Promise<string[]> => (canUseHelper() ? (await findPhones(true)).phones.map((p) => p.address) : []);
+async function linkAlarm(): Promise<void> {
+  if ((await getPeers()).some((p) => p.key && p.kind === 'phone')) api.alarms?.create('link', { periodInMinutes: 1, delayInMinutes: 1 });
+  else (api.alarms as unknown as { clear?: (n: string) => void } | undefined)?.clear?.('link');
+}
+void linkAlarm();
 
 /** An extension page of ours, or our content script in a youtube.com top frame (where TurboViewer's page now lives). */
 function ownPage(sender: { id?: string; url?: string; frameId?: number }): boolean {
@@ -229,6 +253,6 @@ if (menus) {
 // Updates: a check every 12 hours (when switched on in Data > Updates) puts an arrow on the toolbar button when a newer release exists.
 api.alarms?.create('update-check', { periodInMinutes: 720, delayInMinutes: 5 });
 // Installing is always your choice: the Update now button in "This extension" (no automatic installs).
-api.alarms?.onAlarm.addListener(async (a) => { if (a.name === 'update-check' && (await autoCheckOn())) await checkNow(); if (a.name === 'mirror' || a.name === 'mirror-hourly') await mirrorNow().catch(() => undefined); if (a.name === 'tw-live') await twitchAlertsNow().catch(() => undefined); });
+api.alarms?.onAlarm.addListener(async (a) => { if (a.name === 'update-check' && (await autoCheckOn())) await checkNow(); if (a.name === 'link') { const r = await linkTick(lanRequest, findAll).catch(() => null); if (r?.synced) { if (r.added) soon(); changed(); } } if (a.name === 'mirror' || a.name === 'mirror-hourly') await mirrorNow().catch(() => undefined); if (a.name === 'tw-live') await twitchAlertsNow().catch(() => undefined); });
 void checkInstalled();
 lastState().then(setBadge);

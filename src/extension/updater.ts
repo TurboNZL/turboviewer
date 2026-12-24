@@ -149,12 +149,13 @@ export async function readSafetyCopy(): Promise<unknown | null> {
 
 // ---- LAN sync through the helper: find phones on the network, and hold a sealed backup for a phone that scans the QR code ----
 export interface Phone { address: string; name: string }
-export async function findPhones(): Promise<{ phones: Phone[]; me: string | null }> {
-  const r = await askHelper({ type: 'discover' }, () => undefined, 8000);
+/** `all`: also those whose pairing screen is closed (to find a linked phone whose address changed). */
+export async function findPhones(all = false): Promise<{ phones: Phone[]; me: string | null }> {
+  const r = await askHelper({ type: 'discover', all }, () => undefined, 8000);
   return { phones: ((r.phones as Phone[]) ?? []).map((p) => ({ address: String(p.address), name: String(p.name) })), me: (r.me as string | null) ?? null };
 }
 /** Starts the helper's listener; `onReceived` gets what the phone sends. Returns where it listens and a way to stop. */
-export function listenForPhone(sealed: string, onReceived: (json: string) => void): Promise<{ address: string; port: number; stop: () => void }> {
+export function listenForPhone(sealed: string, onReceived: (json: string) => void, name = '', onAsk: (who: string) => void = () => undefined): Promise<{ address: string; port: number; stop: () => void; answer: (yes: boolean, code: string) => void }> {
   return new Promise((resolve, reject) => {
     let port: Port;
     try { port = api.runtime.connectNative!(NATIVE_HOST); } catch (e) { reject(e as Error); return; }
@@ -162,11 +163,12 @@ export function listenForPhone(sealed: string, onReceived: (json: string) => voi
     const t = setTimeout(() => { stop(); reject(new Error('The helper did not answer.')); }, 8000);
     port.onMessage.addListener((m) => {
       const msg = m as Record<string, unknown>;
-      if (msg.type === 'listening') { clearTimeout(t); resolve({ address: String(msg.address), port: Number(msg.port), stop }); }
+      if (msg.type === 'listening') { clearTimeout(t); resolve({ address: String(msg.address), port: Number(msg.port), stop, answer: (yes, code) => { try { port.postMessage({ type: 'answer', yes, code }); } catch { /* gone */ } } }); }
+      else if (msg.type === 'asking') onAsk(String(msg.name ?? 'A phone').slice(0, 40));
       else if (msg.type === 'received') onReceived(String(msg.json ?? ''));
       else if (msg.type === 'error') { clearTimeout(t); stop(); reject(new Error(String(msg.msg ?? 'The helper failed.'))); }
     });
     port.onDisconnect.addListener(() => { clearTimeout(t); reject(new Error(api.runtime.lastError?.message || 'The helper stopped.')); });
-    port.postMessage({ type: 'listen', sealed });
+    port.postMessage({ type: 'listen', sealed, name });
   });
 }

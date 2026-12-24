@@ -18,12 +18,56 @@ final class LanClient {
     private LanClient() {
     }
 
+    /** The devices of this network whose pairing screen is open, as [{"address":"ip:port","name":…}]: a broadcast, then a plain question to every address of
+     *  this phone's own network (some routers drop broadcasts). 8765 is a phone, 8767 a computer with its pairing card open. */
+    static String find() {
+        final java.util.Map<String, String> found = new java.util.concurrent.ConcurrentHashMap<>();
+        final String me = LanSync.localAddress();
+        if (me == null) return "[]";
+        final String base = me.substring(0, me.lastIndexOf('.') + 1);
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(64);
+        for (int i = 1; i < 255; i++) {
+            final String host = base + i;
+            if (host.equals(me)) continue;
+            for (final int port : new int[]{LanSync.PORT, LanSync.COMPUTER_PORT}) pool.execute(() -> {
+                try {
+                    org.json.JSONObject j = new org.json.JSONObject(ask(host, port, 600));
+                    if (j.optInt("tv") == 1 && j.optBoolean("open", true)) found.put(host + ":" + port, j.optString("name", "A device").replaceAll("[<>\\p{Cntrl}]", ""));
+                } catch (Exception ignored) {
+                    // nobody there
+                }
+            });
+        }
+        pool.shutdown();
+        try {
+            pool.awaitTermination(12, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        pool.shutdownNow();
+        org.json.JSONArray out = new org.json.JSONArray();
+        try {
+            for (java.util.Map.Entry<String, String> e : found.entrySet()) out.put(new org.json.JSONObject().put("address", e.getKey()).put("name", e.getValue()));
+        } catch (org.json.JSONException ignored) {
+            // names and addresses are plain strings
+        }
+        return out.toString();
+    }
+
+    private static String ask(String host, int port, int ms) {
+        return request(host, port, "GET", "/turboviewer-sync/hello", null, false, ms);
+    }
+
     /** The response body of GET/POST, or null when anything went wrong (refused address, no connection, not a 200). */
     static String request(String host, int port, String method, String path, String body, boolean allowLoopback) {
+        return request(host, port, method, path, body, allowLoopback, 5000);
+    }
+
+    static String request(String host, int port, String method, String path, String body, boolean allowLoopback, int connectMs) {
         if (!(Policy.privateIpv4(host) || (allowLoopback && host.equals("127.0.0.1")))) return null;
         try (Socket s = new Socket()) {
-            s.connect(new InetSocketAddress(host, port), 5000);
-            s.setSoTimeout(30000);
+            s.connect(new InetSocketAddress(host, port), connectMs);
+            s.setSoTimeout(connectMs < 5000 ? 2000 : 90000);
             byte[] b = body == null ? new byte[0] : body.getBytes(StandardCharsets.UTF_8);
             OutputStream out = s.getOutputStream();
             ByteArrayOutputStream req = new ByteArrayOutputStream();

@@ -12,7 +12,7 @@ Run by hand:  turboviewer-updater.py --update   (install the latest release now)
 """
 import base64, hashlib, http.server, io, ipaddress, json, os, re, socket, struct, sys, tempfile, threading, time, urllib.request, zipfile
 
-HELPER_VERSION = 5
+HELPER_VERSION = 6
 HOST = 'com.turbonzl.turboviewer'
 REPO = 'TurboNZL/turboviewer'
 API = f'https://api.github.com/repos/{REPO}/releases/latest'
@@ -259,8 +259,9 @@ def local_ip():
         s.close()
 
 
-def discover(wait=1.5, port=DISCOVERY_PORT, targets=None, accept=None):
-    """Asks the local network "TVSYNC?" and lists the phones that answer: [{address, name}]. The phone answers only while its sync screen is open."""
+def discover(wait=1.5, port=DISCOVERY_PORT, targets=None, accept=None, all_devices=False):
+    """Asks the local network "TVSYNC?" and lists the phones that answer: [{address, name}]: those with their pairing screen
+    open, or (all_devices) every one running TurboViewer, to find a linked phone whose address changed."""
     targets_default, ip_now = targets is None, None
     if targets is None:
         ip = ip_now = local_ip()
@@ -286,16 +287,16 @@ def discover(wait=1.5, port=DISCOVERY_PORT, targets=None, accept=None):
                 p = int(j['port'])
             except (ValueError, KeyError, TypeError):
                 continue
-            if j.get('tv') == 1 and (accept or is_private)(ip) and 1024 <= p <= 65535:
+            if j.get('tv') == 1 and (all_devices or j.get('open') is not False) and (accept or is_private)(ip) and 1024 <= p <= 65535:
                 found[f'{ip}:{p}'] = {'address': f'{ip}:{p}', 'name': re.sub(r'[^\w .-]', '', str(j.get('name', 'Phone')))[:40] or 'Phone'}
     finally:
         s.close()
     if not found and targets_default and ip_now and is_private(ip_now):
-        found.update(sweep(ip_now))
+        found.update(sweep(ip_now, all_devices=all_devices))
     return list(found.values())
 
 
-def sweep(ip, port=8765, timeout=0.4):
+def sweep(ip, port=8765, timeout=0.4, all_devices=False):
     """(round 23) Some routers do not pass broadcasts between their 2.4 GHz and 5 GHz networks or to wired computers; a phone with its pairing
     screen open still answers a plain request. Asks every address of this computer's own /24 network for /turboviewer-sync/hello, in parallel."""
     base = ip.rsplit('.', 1)[0]
@@ -313,7 +314,7 @@ def sweep(ip, port=8765, timeout=0.4):
                         break
                     data += chunk
             j = json.loads(data.split(b'\r\n\r\n', 1)[1].decode('utf-8'))
-            if j.get('tv') == 1:
+            if j.get('tv') == 1 and (all_devices or j.get('open') is not False):
                 with lock:
                     found[f'{host}:{port}'] = {'address': f'{host}:{port}', 'name': re.sub(r'[^\w .-]', '', str(j.get('name', 'Phone')))[:40] or 'Phone'}
         except (OSError, ValueError, IndexError, AttributeError):
@@ -330,9 +331,13 @@ def sweep(ip, port=8765, timeout=0.4):
 class Listener:
     """Holds a sealed backup for a phone to fetch and takes the phone's sealed backup, for the minutes a pairing QR code is on screen."""
     MAX_BODY = 64 * 1024 * 1024
+    PORT = 8767
 
-    def __init__(self, sealed, on_received, lifetime=600):
+    def __init__(self, sealed, on_received, lifetime=600, name='A computer', on_ask=None):
         outer = self
+        # (24 Dec) a phone can also find this computer over Wi-Fi and ask to pair: the person accepts on the page, and only then does that phone get the code
+        self.asker, self.answer, self.code = None, '', ''
+        ours = lambda ip: is_private(ip) or ip == '127.0.0.1'
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def log_message(self, *a):
@@ -349,22 +354,41 @@ class Listener:
             def do_GET(self):
                 if not is_private(self.client_address[0]) and self.client_address[0] != '127.0.0.1':
                     return self._ok(b'no', 403)
+                if self.path == SYNC_PATH + '/hello':
+                    return self._ok(json.dumps({'tv': 1, 'name': name, 'open': True}).encode('utf-8'))
+                if self.path == SYNC_PATH + '/ask':
+                    st = 'none' if self.client_address[0] != outer.asker else (outer.answer or 'waiting')
+                    return self._ok(json.dumps({'state': st, **({'code': outer.code} if st == 'yes' else {})}).encode('utf-8'))
                 self._ok(sealed.encode('utf-8')) if self.path == SYNC_PATH else self._ok(b'not found', 404)
 
             def do_POST(self):
                 n = int(self.headers.get('Content-Length') or 0)
+                if self.path == SYNC_PATH + '/ask' and on_ask and 0 < n <= 2000 and ours(self.client_address[0]):
+                    try:
+                        who = re.sub(r'[^\w .()-]', '', str(json.loads(self.rfile.read(n).decode('utf-8')).get('device', ''))).strip()[:40]
+                    except (ValueError, AttributeError):
+                        who = ''
+                    outer.asker, outer.answer = self.client_address[0], ''
+                    on_ask(who or 'A phone')
+                    return self._ok(b'{"state":"waiting"}')
                 if self.path != SYNC_PATH or not 0 < n <= Listener.MAX_BODY or not (is_private(self.client_address[0]) or self.client_address[0] == '127.0.0.1'):
                     return self._ok(b'no', 400)
                 on_received(self.rfile.read(n).decode('utf-8'))
                 self._ok(b'{"ok":true}')
 
-        self.server = http.server.ThreadingHTTPServer(('0.0.0.0', 0), Handler)
+        try:
+            self.server = http.server.ThreadingHTTPServer(('0.0.0.0', self.PORT), Handler)
+        except OSError:  # another browser's card is open: the QR code still works from any port
+            self.server = http.server.ThreadingHTTPServer(('0.0.0.0', 0), Handler)
         self.port = self.server.server_address[1]
         self.address = local_ip() or '127.0.0.1'
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.timer = threading.Timer(lifetime, self.stop)
         self.timer.daemon = True
         self.timer.start()
+
+    def reply(self, yes, code):
+        self.code, self.answer = (str(code) if yes else ''), ('yes' if yes else 'no')
 
     def stop(self):
         self.timer.cancel()
@@ -503,17 +527,21 @@ def serve():
                 send({'type': 'error', 'msg': str(e) or e.__class__.__name__})
         elif kind == 'discover':
             try:
-                send({'type': 'phones', 'phones': discover(), 'me': local_ip()})
+                send({'type': 'phones', 'phones': discover(all_devices=msg.get('all') is True), 'me': local_ip()})
             except Exception as e:
                 send({'type': 'error', 'msg': str(e) or e.__class__.__name__})
         elif kind == 'listen':
             try:
                 if listener:
                     listener.stop()
-                listener = Listener(str(msg.get('sealed', '')), lambda body: send({'type': 'received', 'json': body}))
+                listener = Listener(str(msg.get('sealed', '')), lambda body: send({'type': 'received', 'json': body}),
+                                    name=re.sub(r'[^\w .()-]', '', str(msg.get('name', '')))[:40] or 'A computer', on_ask=lambda who: send({'type': 'asking', 'name': who}))
                 send({'type': 'listening', 'address': listener.address, 'port': listener.port})
             except Exception as e:
                 send({'type': 'error', 'msg': str(e) or e.__class__.__name__})
+        elif kind == 'answer':
+            if listener:
+                listener.reply(msg.get('yes') is True, msg.get('code', ''))
         elif kind == 'unlisten':
             if listener:
                 listener.stop()
