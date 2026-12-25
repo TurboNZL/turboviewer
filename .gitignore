@@ -1,5 +1,9 @@
-node_modules/
-dist/
 *.log
 .DS_Store
 __pycache__/
+dist/
+native/android/**/build/
+native/android/.gradle/
+native/target/
+native/helper-bin/
+node_modules/

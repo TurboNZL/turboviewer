@@ -1,0 +1,19 @@
+[package]
+name = "tv-jni"
+version = "0.1.0"
+edition = "2021"
+description = "The core and the plugin engine for the Android app"
+
+[lib]
+name = "turboviewer"
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# rquickjs has no ready bindings for Android's processors: they are made while building
+android = ["turbo-plugins/android"]
+
+[dependencies]
+tv-core = { path = "../core" }
+turbo-plugins = { path = "../plugins" }
+serde_json = "1"
+jni = "0.21"

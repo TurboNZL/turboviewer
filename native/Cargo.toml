@@ -1,0 +1,11 @@
+[workspace]
+members = ["screens", "core", "plugins", "jni", "helper"]
+resolver = "2"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+# a plugin or a bad record must not take the app down: panics are caught at the edge (jni)
+panic = "unwind"
+strip = true

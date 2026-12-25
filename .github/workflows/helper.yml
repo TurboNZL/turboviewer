@@ -1,0 +1,53 @@
+# The computer's helper (native/helper): tested on Linux and Windows, and built as one program for each. build.yml puts them in the release.
+name: Helper
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['native/helper/**', 'native/core/**', 'native/Cargo.lock', 'src/extension/helper-line.ts', 'extension/native/**', 'install.*', '.github/workflows/helper.yml']
+  workflow_call:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, target: x86_64-unknown-linux-musl, file: turboviewer-helper }
+          - { os: windows-2025, target: x86_64-pc-windows-msvc, file: turboviewer-helper.exe }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults: { run: { shell: bash } }
+    env: { RUSTFLAGS: '-C target-feature=+crt-static' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with: { path: "~/.cargo/registry\nnative/target", key: "helper-${{ matrix.os }}-${{ hashFiles('native/Cargo.lock') }}", restore-keys: "helper-${{ matrix.os }}-" }
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -yq musl-tools
+      - working-directory: native
+        run: |
+          rustup target add ${{ matrix.target }}
+          cargo test --release --target ${{ matrix.target }} -p tv-core -p tv-helper
+          cargo build --release --target ${{ matrix.target }} -p tv-helper
+          mkdir -p helper-bin && cp target/${{ matrix.target }}/release/${{ matrix.file }} helper-bin/ && ls -l helper-bin
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: The extension's side against it
+        run: |
+          corepack enable && pnpm install --frozen-lockfile --ignore-scripts
+          HELPER=native/helper-bin/${{ matrix.file }} pnpm exec vitest run test/helper-line.test.ts
+      - if: runner.os == 'Windows'
+        name: The Windows script hands over to it
+        shell: powershell
+        run: |
+          $data = Join-Path $env:LOCALAPPDATA 'TurboViewer'; $native = Join-Path $data 'extension\native'; New-Item -ItemType Directory -Force $native | Out-Null
+          Copy-Item native\helper-bin\turboviewer-helper.exe $native; Copy-Item extension\native\turboviewer-updater.* $native; Copy-Item extension\native\turboviewer-updater.* $data
+          [IO.File]::WriteAllText("$data\com.turbonzl.turboviewer.json", '{"name":"com.turbonzl.turboviewer","description":"x","path":"old","type":"stdio","allowed_origins":["chrome-extension://abc/"]}')
+          $src = [IO.File]::ReadAllText("$data\turboviewer-updater.ps1"); $cut = $src.Substring(0, $src.IndexOf('if ($Update)')); [IO.File]::WriteAllText("$data\try.ps1", $cut + "`nUpdate-Self '$data\extension'")
+          & powershell -NoProfile -ExecutionPolicy Bypass -File "$data\try.ps1"
+          $m = Get-Content "$data\com.turbonzl.turboviewer.json" -Raw | ConvertFrom-Json; $m | ConvertTo-Json
+          if ($m.path -ne "$data\turboviewer-helper.exe" -or $m.allowed_origins[0] -ne 'chrome-extension://abc/') { throw 'not handed over' }
+      - uses: actions/upload-artifact@v4
+        with: { name: "helper-${{ runner.os }}", path: native/helper-bin }

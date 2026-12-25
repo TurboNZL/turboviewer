@@ -1,0 +1,128 @@
+package app.turboviewer
+
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.zip.ZipInputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** The few figures the You page and a channel's head still take from the core as numbers; the Stats screen itself is described by the core. */
+class Stats(o: JSONObject) {
+    private val s = o.getJSONObject("stats")
+    val plays = s.optInt("plays"); val ms = s.optDouble("ms", 0.0); val channels = s.optInt("distinctChannels"); val topChannels = Top.all(s.optJSONArray("topChannels"))
+}
+/** What was watched: the numbers, the list, the files it came from. */
+class History(private val m: Model) {
+    private val data = m.data
+    /** What an import, restore or check is doing, in words; "" when nothing is. */
+    var doing by mutableStateOf(""); private set
+    var error by mutableStateOf("")
+
+    private suspend fun <T> tried(f: suspend () -> T): T? = try { f() } catch (e: CoreError) { error = e.message.orEmpty(); null }
+
+    /** The watches of one channel, video or category, for its own screen. */
+    suspend fun statsOf(text: String): Stats? = tried { Stats(data.ask("stats", json("filter" to Filter(platform = "all", minMs = 0, text = text).json(), "top" to 30))) }
+    /** Something the core does to the history, with words for meanwhile and after. */
+    fun change(what: String, name: String, args: JSONObject, said: String) { m.scope.launch { doing = what; error = ""; tried { data.ask(name, args); data.changed(); if (said.isNotEmpty()) m.say(said) }; doing = "" } }
+    fun clear() { m.scope.launch { doing = "Deleting"; data.clear(); doing = ""; m.say("The history on this phone is deleted") } }
+
+    // ---- files ----
+    /** A sealed backup waiting for its password. */
+    var locked by mutableStateOf<String?>(null)
+
+    fun import(uri: Uri) {
+        m.scope.launch {
+            doing = "Reading the file"; error = ""
+            try {
+                val (name, size) = m.act.contentResolver.query(uri, null, null, null, null)?.use { c -> if (!c.moveToFirst()) null else c.getString(c.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME)) to c.getLong(c.getColumnIndexOrThrow(OpenableColumns.SIZE)) } ?: ("file" to 0L)
+                val text = withContext(Dispatchers.IO) { m.act.contentResolver.openInputStream(uri)?.use(::read) } ?: throw CoreError("The file could not be opened.")
+                doing = "Adding what is in it"
+                if (text.trimStart().startsWith("[")) {
+                    val r = data.ask("takeout", json("name" to name, "size" to size, "text" to text, "account" to ""))
+                    m.say("Added ${many(r.optInt("added"), "watch", "watches")} of ${"%,d".format(r.optInt("found"))} in the file")
+                } else restore(text, "")
+                data.changed()
+            } catch (e: CoreError) { error = e.message.orEmpty() } catch (e: java.io.IOException) { error = "The file could not be read." } catch (e: OutOfMemoryError) { error = "The file is too big for this phone." }
+            doing = ""
+        }
+    }
+    /** The text of a file; of a zip from Takeout, the watch history in it. */
+    private fun read(s: InputStream): String {
+        val b = s.buffered(); b.mark(4); val zip = b.read() == 'P'.code && b.read() == 'K'.code; b.reset()
+        if (!zip) return b.reader().readText()
+        val z = ZipInputStream(b)
+        while (true) { val e = z.nextEntry ?: break; if (!e.isDirectory && e.name.endsWith(".json") && ("watch" in e.name || "history" in e.name.lowercase())) return z.reader().readText() }
+        throw CoreError("No watch history in JSON was found in this zip. In Takeout choose JSON for the History format.")
+    }
+    private suspend fun restore(text: String, pass: String) {
+        val r = m.described.ask("restore", json("text" to text, "pass" to pass))
+        if (r.optBoolean("needsPass")) { locked = text; return }
+        val set = r.optJSONArray("deeds").objects(); m.described.run(set)
+        locked = null; m.say("Added ${many(r.optInt("added"), "watch", "watches")}${if (set.isEmpty()) "" else " and the settings"} from the backup")
+    }
+    fun unlock(pass: String) { val t = locked ?: return; m.scope.launch { doing = "Opening the backup"; error = ""; tried { restore(t, pass); data.changed() }; doing = "" } }
+    fun backup(to: Uri, pass: String) {
+        m.scope.launch {
+            doing = "Writing the backup"; error = ""
+            tried { val o = m.described.ask("backup", json("pass" to pass)); withContext(Dispatchers.IO) { m.act.contentResolver.openOutputStream(to, "wt")?.use { it.write(o.toString().toByteArray()) } ?: throw CoreError("The file could not be written.") }; m.say("The backup is saved") }
+            doing = ""
+        }
+    }
+
+    // ---- what YouTube knows and the file does not ----
+    var checking by mutableStateOf(""); private set
+    private var check: Job? = null
+    fun stopCheck() { check?.cancel(); checking = "" }
+    /** Asks YouTube which imported videos are Shorts, or for channels' pictures: slowly, stoppable, never the same twice. */
+    fun check(shorts: Boolean) {
+        if (check?.isActive == true) return
+        check = m.scope.launch {
+            val key = if (shorts) "shortChecks" else "avatarChecks"; val known = data.meta(key) as? JSONObject ?: JSONObject(); var found = 0; var n = 0
+            try {
+                val all = data.ask("toCheck", json("shorts" to (if (shorts) known else JSONObject()), "pics" to (if (shorts) JSONObject() else known))).optJSONArray(if (shorts) "shorts" else "channels").words()
+                if (all.isEmpty()) { m.say("Nothing left to look up"); return@launch }
+                val at = if (shorts) 24 else 8
+                for (part in all.chunked(at)) {
+                    checking = "Looked up %,d of %,d".format(n, all.size)
+                    val got = coroutineScope { part.map { id -> async(Dispatchers.IO) { id to if (shorts) isShort(id) else picture(id) } }.awaitAll() }
+                    for ((id, a) in got) { known.put(id, a); if (a == true || (a is String && a.isNotEmpty())) found++ }
+                    n += part.size; data.keep(key, known)
+                    delay(1500)
+                }
+                m.say(if (shorts) "Found ${many(found, "Short")}" else "Found ${many(found, "picture")}")
+            } catch (e: CoreError) { m.say(e.message.orEmpty()) } catch (e: java.io.IOException) { m.say("YouTube could not be reached; it goes on from here next time.") } finally {
+                checking = ""
+                tried { data.ask("heal", json("shorts" to (data.meta("shortChecks") ?: JSONObject()), "pics" to (data.meta("avatarChecks") ?: JSONObject()))); data.changed() }
+            }
+        }
+    }
+    private fun ask(url: String, follow: Boolean, method: String): HttpURLConnection = (URL(url).openConnection() as HttpURLConnection).apply {
+        instanceFollowRedirects = follow; requestMethod = method; connectTimeout = 8000; readTimeout = 10_000; setRequestProperty("Accept-Language", "en")
+        setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Mobile Safari/537.36")
+        if (responseCode == 429 || responseCode >= 500) throw CoreError("YouTube answered $responseCode. Try again later; it goes on from here.")
+    }
+    private fun isShort(id: String): Boolean = ask("${Tube.BASE}/shorts/$id", false, "HEAD").run { try { if (getHeaderField("Location").orEmpty().contains("consent")) throw CoreError("YouTube asked for consent first."); responseCode == 200 } finally { disconnect() } }
+    private fun picture(id: String): String = ask("${Tube.BASE}/channel/$id", true, "GET").run {
+        try {
+            if ("consent" in url.host) throw CoreError("YouTube asked for consent first."); if (responseCode != 200) return ""
+            val r = inputStream.reader(); val buf = CharArray(16_384); var tail = ""; var n = 0 // the picture is about 900 KB into the page
+            while (n < 3_000_000) { val got = r.read(buf); if (got < 0) break; n += got; tail += String(buf, 0, got); OG.find(tail)?.let { return it.groupValues[1].replace("&amp;", "&").replace(Regex("=s\\d{3,4}-"), "=s176-") }; tail = tail.takeLast(2000) }
+            ""
+        } finally { disconnect() }
+    }
+    private companion object { val OG = Regex("<meta[^>]+property=[\"']og:image[\"'][^>]+content=[\"'](https://yt3\\.(?:ggpht|googleusercontent)\\.com/[^\"']+)[\"']", RegexOption.IGNORE_CASE) }
+}

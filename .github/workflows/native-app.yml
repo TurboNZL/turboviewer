@@ -1,0 +1,86 @@
+# The native app (native/android): its Rust core and plugin engine, the APK, and a run on an emulator. Publishes nothing.
+name: Native app
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['native/**', 'android/shared/**', 'android/ci/**', '.github/workflows/native-app.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with: { path: "~/.cargo/registry\n~/.cargo/bin\nnative/target", key: "native-${{ hashFiles('native/Cargo.lock') }}", restore-keys: native- }
+      - name: Rust, tested and built for phones
+        working-directory: native
+        run: |
+          rustup target add aarch64-linux-android x86_64-linux-android
+          command -v cargo-ndk || cargo install cargo-ndk --locked
+          cargo test
+          ls $ANDROID_HOME/ndk
+          # NDK 30 refuses the plain "aarch64-linux-android" that bindgen (QuickJS) asks for
+          export ANDROID_NDK_HOME=$(ls -d $ANDROID_HOME/ndk/2[78].* | sort -V | tail -1); echo $ANDROID_NDK_HOME
+          rm -rf target/jniLibs
+          cargo ndk -t arm64-v8a -t x86_64 -P 29 -o target/jniLibs build --release -p tv-jni --features android
+          ls -lR target/jniLibs
+      - uses: pnpm/action-setup@v4
+        with: { version: 10 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - name: The scripts for YouTube's page
+        run: pnpm install --frozen-lockfile --ignore-scripts && node scripts/build.mjs && node scripts/native-assets.mjs
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '9.9.4' }
+      - name: Signing key (as build.yml)
+        env:
+          SUITE_PASS: ${{ secrets.TURBOSUITE_SIGNING_PASS }}
+        run: |
+          if [ -n "$SUITE_PASS" ] && curl -fsSL https://raw.githubusercontent.com/TurboNZL/turboengine/main/signing/turbosuite-android.jks.enc -o "$RUNNER_TEMP/suite.enc" \
+             && openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in "$RUNNER_TEMP/suite.enc" -out "$RUNNER_TEMP/release.jks" -pass env:SUITE_PASS; then
+            { echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.jks"; echo "ANDROID_KEYSTORE_PASSWORD=$SUITE_PASS"; echo "ANDROID_KEY_ALIAS=turbosuite"; echo "ANDROID_KEY_PASSWORD=$SUITE_PASS"; } >> "$GITHUB_ENV"
+          else
+            echo "::warning::signing with the public debug key"
+          fi
+      - name: The APK
+        run: |
+          gradle -p native/android :kit:testDebugUnitTest :app:assembleRelease -PappVersion=2026.12.$((1000 + ${{ github.run_number }})) # never released; higher than any release, so it installs over one
+          mkdir -p out && cp native/android/app/build/outputs/apk/release/app-release.apk out/app.apk && cp native/android/app/build/outputs/mapping/release/mapping.txt out/ && ls -l out
+      - uses: actions/upload-artifact@v4
+        with: { name: apk, path: out }
+  emulator:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/download-artifact@v4
+        with: { name: apk, path: out }
+      - name: Start an emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          sdk=$ANDROID_HOME; img="system-images;android-36;google_apis;x86_64"
+          export ANDROID_AVD_HOME=$HOME/avd && mkdir -p $ANDROID_AVD_HOME
+          yes | $sdk/cmdline-tools/latest/bin/sdkmanager "emulator" "platform-tools" "$img" >/dev/null
+          echo no | $sdk/cmdline-tools/latest/bin/avdmanager create avd -n test -k "$img" -d pixel_6
+          $sdk/emulator/emulator -avd test -no-window -no-audio -no-boot-anim -memory 4096 -cores 4 -gpu swiftshader_indirect >/tmp/emulator.log 2>&1 &
+          echo "$sdk/platform-tools" >> $GITHUB_PATH
+          timeout 900 $sdk/platform-tools/adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -40 /tmp/emulator.log; exit 1; }
+      - name: Use the app
+        timeout-minutes: 20
+        env: { APP: turbonzl.turboviewer.android, GH_TOKEN: "${{ github.token }}" }
+        run: |
+          # the last web app, with a made-up history: this one has to take its place without losing anything
+          gh release download v2026.12.126 -p "*-android.apk" -D old && export OLD=$(ls old/*.apk)
+          node native/android/ci/drive.mjs out/app.apk shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: shots, path: shots }

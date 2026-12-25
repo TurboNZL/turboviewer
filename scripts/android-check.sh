@@ -26,6 +26,6 @@ echo 'package app.turboviewer; public class BuildConfig { public static final St
 CP="$WORK/android-all-14-robolectric-10818077.jar:$WORK/json-20231013.jar:$WORK/junit-4.13.2.jar:$WORK/hamcrest-core-1.3.jar"
 rm -rf "$WORK/out" && mkdir "$WORK/out"
 SRC="$REPO/android/app/src"
-javac -nowarn -d "$WORK/out" -cp "$CP" $(find "$WORK/stubs" -name '*.java') "$SRC"/main/java/app/turboviewer/*.java "$SRC"/test/java/app/turboviewer/*Test.java 2>&1 | grep -v '^Picked\|^Note' || true
+javac -nowarn -d "$WORK/out" -cp "$CP" $(find "$WORK/stubs" -name '*.java') "$SRC"/main/java/app/turboviewer/*.java "$REPO"/android/shared/java/app/turboviewer/*.java "$SRC"/test/java/app/turboviewer/*Test.java 2>&1 | grep -v '^Picked\|^Note' || true
 TESTS=$(cd "$SRC/test/java" && find . -name '*Test.java' | sed 's#^\./##; s#\.java$##; s#/#.#g' | tr '\n' ' ')
 java -cp "$WORK/out:$CP" org.junit.runner.JUnitCore $TESTS 2>&1 | grep -E '^OK|Failures|Tests run|^[0-9]+\)' 

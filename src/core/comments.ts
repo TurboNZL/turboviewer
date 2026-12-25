@@ -4,6 +4,7 @@
  * keys whose text lives in `frameworkUpdates.entityBatchUpdate.mutations[].payload.commentEntityPayload`. Both are read; anything that
  * is not plainly a comment is skipped. Pure functions, unit tested with made-up shapes (the real ones are unverified until a device runs them).
  */
+import { shortCount } from './numbers.ts';
 
 /** cid: YouTube's id of the comment, and whether you liked or disliked it (24 Dec). pinned: the channel pinned it; hearted: the creator gave it a heart; creator: written by the video's channel; rt: the token that loads its replies (round 23). */
 export interface Comment { author: string; text: string; likes: string; when: string; avatar: string; replies: string; pinned?: boolean; hearted?: boolean; creator?: boolean; rt?: string; cid?: string; liked?: boolean; disliked?: boolean }
@@ -85,7 +86,7 @@ export function parseComments(resp: unknown): CommentPage {
     if (!text) return null;
     const hearted = tb.heartState === 'TOOLBAR_HEART_STATE_HEARTED' || (isObj(tb.heartState) && tb.heartState.hearted === true);
     const cid = typeof pr.commentId === 'string' && /^[\w.-]{10,130}$/.test(pr.commentId) ? pr.commentId : '', st = states.get(typeof pr.toolbarStateKey === 'string' ? pr.toolbarStateKey : '') ?? '';
-    return { ...(cid ? { cid } : {}), ...(/_LIKED$/.test(st) ? { liked: true } : /_DISLIKED$/.test(st) ? { disliked: true } : {}), author: textOf(au.displayName), text, likes: textOf(tb.likeCountNotliked) || textOf(tb.likeCountLiked), when: textOf(pr.publishedTime), avatar: safePicture(au.avatarThumbnailUrl), replies: textOf(tb.replyCount), pinned: !!textOf(pr.pinnedText), hearted, creator: au.isCreator === true };
+    return { ...(cid ? { cid } : {}), ...(/_LIKED$/.test(st) ? { liked: true } : /_DISLIKED$/.test(st) ? { disliked: true } : {}), author: textOf(au.displayName), text, likes: shortCount(textOf(tb.likeCountNotliked) || textOf(tb.likeCountLiked)), when: textOf(pr.publishedTime), avatar: safePicture(au.avatarThumbnailUrl), replies: shortCount(textOf(tb.replyCount)), pinned: !!textOf(pr.pinnedText), hearted, creator: au.isCreator === true };
   };
   const fromRenderer = (r: Obj): Comment | null => {
     const text = textOf(r.contentText);
@@ -96,7 +97,7 @@ export function parseComments(resp: unknown): CommentPage {
     const btns = isObj(r.actionButtons) && isObj(r.actionButtons.commentActionButtonsRenderer) ? r.actionButtons.commentActionButtonsRenderer : {};
     const pressed = (k: string) => { const b = btns[k]; return isObj(b) && isObj(b.toggleButtonRenderer) && b.toggleButtonRenderer.isToggled === true; };
     const cid = typeof r.commentId === 'string' && /^[\w.-]{10,130}$/.test(r.commentId) ? r.commentId : '';
-    return { ...(cid ? { cid } : {}), ...(pressed('likeButton') ? { liked: true } : pressed('dislikeButton') ? { disliked: true } : {}), author: textOf(r.authorText), text, likes: textOf(r.voteCount), when: textOf(r.publishedTimeText), avatar: lastThumb(r.authorThumbnail), replies: textOf(r.replyCount), pinned: !!r.pinnedCommentBadge, hearted, creator: r.authorIsChannelOwner === true };
+    return { ...(cid ? { cid } : {}), ...(pressed('likeButton') ? { liked: true } : pressed('dislikeButton') ? { disliked: true } : {}), author: textOf(r.authorText), text, likes: shortCount(textOf(r.voteCount)), when: textOf(r.publishedTimeText), avatar: lastThumb(r.authorThumbnail), replies: shortCount(textOf(r.replyCount)), pinned: !!r.pinnedCommentBadge, hearted, creator: r.authorIsChannelOwner === true };
   };
   const seen = new Set<string>();
   walk(resp, (o, path) => {
@@ -126,7 +127,7 @@ export function parseComments(resp: unknown): CommentPage {
       });
       return true;
     }
-    if (isObj(o.commentsHeaderRenderer) && !count) { count = textOf(o.commentsHeaderRenderer.countText) || textOf(o.commentsHeaderRenderer.commentsCount); return true; }
+    if (isObj(o.commentsHeaderRenderer) && !count) { count = shortCount(textOf(o.commentsHeaderRenderer.countText) || textOf(o.commentsHeaderRenderer.commentsCount)); return true; }
   });
   // an entity store with no thread objects (some responses only carry the store): take its comments in order
   if (!items.length) for (const c of entities.values()) { const x = fromEntity(c); if (x) items.push(x); }
