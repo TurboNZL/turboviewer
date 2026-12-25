@@ -1,0 +1,54 @@
+# The Android app on an emulator with the real youtube.com, nobody signed in: opening, Shorts, picture in picture, a video. Publishes nothing (build.yml does).
+# Runs on branches that touch the app; on demand it can check a released version.
+name: Android on an emulator
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['android/**', 'src/extension/**', 'extension/native.js', '.github/workflows/android-emulator.yml']
+  workflow_dispatch:
+    inputs: { release: { description: 'Check this released version (v2026.12.123) in place of a build of the branch', required: false } }
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    env: { GH_TOKEN: '${{ github.token }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { version: 10 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: The app
+        env: { RELEASE: "${{ inputs.release || (contains(github.event.head_commit.message, '[released]') && 'latest') || '' }}" }
+        run: |
+          mkdir -p out
+          if [ -n "$RELEASE" ]; then
+            [ "$RELEASE" = latest ] && RELEASE=""
+            gh release download $RELEASE -R "$GITHUB_REPOSITORY" -p '*-android.apk' -O out/app.apk
+          else
+            pnpm install --frozen-lockfile --ignore-scripts && node scripts/build.mjs
+            ./android/gradlew -p android :app:testDebugUnitTest :app:assembleRelease -PappVersion=2099.1.0 --no-daemon
+            cp android/app/build/outputs/apk/release/app-release.apk out/app.apk
+          fi
+      - name: Start an emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          sdk=$ANDROID_HOME; img="system-images;android-36;google_apis;x86_64"
+          export ANDROID_AVD_HOME=$HOME/avd && mkdir -p $ANDROID_AVD_HOME
+          yes | $sdk/cmdline-tools/latest/bin/sdkmanager "emulator" "platform-tools" "$img" >/dev/null
+          echo no | $sdk/cmdline-tools/latest/bin/avdmanager create avd -n test -k "$img" -d pixel_6
+          $sdk/emulator/emulator -avd test -no-window -no-audio -no-boot-anim -memory 4096 -cores 4 -gpu swiftshader_indirect >/tmp/emulator.log 2>&1 &
+          echo "$sdk/platform-tools" >> $GITHUB_PATH
+          timeout 900 $sdk/platform-tools/adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -40 /tmp/emulator.log; exit 1; }
+      - name: Use the app
+        timeout-minutes: 15
+        run: node android/ci/drive.mjs out/app.apk shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: shots, path: shots }
