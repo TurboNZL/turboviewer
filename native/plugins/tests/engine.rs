@@ -49,7 +49,9 @@ fn only_the_sites_it_named() {
 #[test]
 fn cannot_hang_or_eat_the_app() {
     for bad in ["for (;;) {}", "for (;;) await 0"] { assert_eq!(go(bad, &mut Fake::default()).unwrap_err().0, "the plugin took too long", "{bad}"); }
-    assert_eq!(go("const f = () => Promise.resolve().then(f); await f()", &mut Fake::default()).unwrap_err().0, "the plugin ran out of memory");
+    // which limit it meets first depends on how fast the computer is
+    let why = go("const f = () => Promise.resolve().then(f); await f()", &mut Fake::default()).unwrap_err().0;
+    assert!(["the plugin ran out of memory", "the plugin took too long"].contains(&why.as_str()), "{why}");
     assert!(go("const a = []; for (;;) a.push(new Array(10000).fill('x'.repeat(100) + a.length))", &mut Fake::default()).is_err());
     assert!(go("const f = () => f() + 1; return f()", &mut Fake::default()).is_err());
     assert_eq!(go("await new Promise(() => {})", &mut Fake::default()).unwrap_err().0, "the plugin stopped without an answer");
