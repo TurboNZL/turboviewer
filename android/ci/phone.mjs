@@ -8,7 +8,7 @@ mkdirSync(out, { recursive: true });
 const once = (...a) => execFileSync('adb', a, { maxBuffer: 1 << 28, timeout: 120_000 });
 // a busy runner loses the emulator for a moment ("device offline"); one that is really gone does not come back
 export const adb = (...a) => { for (let i = 0; ; i++) try { return once(...a); } catch (e) {
-  if (i > 3 || !/offline|closed|not found/.test(String(e.stderr))) throw e;
+  if (i > 3 || !/offline|closed|not found|no devices/.test(String(e.stderr))) throw e;
   let up = ''; try { up = execFileSync('sh', ['-c', 'pgrep -a qemu | cut -c1-60; tail -3 /tmp/emulator.log; uptime']).toString(); } catch { /* only for the log */ }
   console.log('LOST the emulator, trying again', up); execFileSync('sleep', ['5']); try { execFileSync('adb', ['reconnect', 'offline'], { timeout: 20_000 }); execFileSync('adb', ['wait-for-device'], { timeout: 60_000 }); } catch { /* next try */ }
 } };
@@ -54,7 +54,7 @@ export async function state(name) {
 export const size = () => sh('wm size').match(/(\d+)x(\d+)/).slice(1).map(Number);
 export const texts = () => { sh('uiautomator dump /sdcard/u.xml'); return [...sh('cat /sdcard/u.xml').matchAll(/<node [^>]*>/g)].map((m) => ({ t: (/ text="([^"]*)"/.exec(m[0]) || [])[1] || (/content-desc="([^"]*)"/.exec(m[0]) || [])[1], b: (/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(m[0]) || []).slice(1).map(Number) })).filter((x) => x.t); };
 export async function tap(label, fx, fy) {
-  const [w, h] = size(), hit = texts().filter((x) => x.t === label).pop();
+  const [w, h] = size(), hit = texts().filter((x) => x.t === label && x.b[2] > x.b[0] && x.b[3] > x.b[1]).pop();
   const [x, y] = hit ? [(hit.b[0] + hit.b[2]) / 2, (hit.b[1] + hit.b[3]) / 2] : [w * fx, h * fy];
   console.log('tap', label, hit ? 'found' : 'by place', Math.round(x), Math.round(y)); sh(`input tap ${Math.round(x)} ${Math.round(y)}`);
 }

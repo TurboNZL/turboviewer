@@ -95,6 +95,8 @@ class Tube(private val act: ComponentActivity, private val data: Data, private v
     /** Room the screen keeps: the clock at the top, and at the bottom the bar the corner player sits above. In pixels. */
     var top = 0; set(v) { if (field != v) { field = v; arrange() } }
     var bottom = 0; set(v) { if (field != v) { field = v; arrange() } }
+    /** Whether the page has the search bar at its top, which the corner player stays clear of. */
+    var barred = true; set(v) { if (field != v) { field = v; arrange(animate = mini && corner < 2) } }
     private var homeSeen = false
     private var signingIn = false
     private var preloading = false
@@ -244,7 +246,7 @@ class Tube(private val act: ComponentActivity, private val data: Data, private v
     /** The corner player: {left, top, width, height} and how much the page is scaled. */
     private fun corner(w: Int, h: Int): IntArray {
         val b = Policy.miniBox(w, h, (12 * density).roundToInt())
-        return intArrayOf(if (corner % 2 == 1) w - b[2] - b[4] else b[4], if (corner >= 2) h - bottom - b[3] - b[4] else top + (BAR * density).roundToInt() + b[4], b[2], b[3], b[0], b[1])
+        return intArrayOf(if (corner % 2 == 1) w - b[2] - b[4] else b[4], if (corner >= 2) h - bottom - b[3] - b[4] else top + ((if (barred) BAR else 0) * density).roundToInt() + b[4], b[2], b[3], b[0], b[1])
     }
 
     private var moving: android.animation.ValueAnimator? = null

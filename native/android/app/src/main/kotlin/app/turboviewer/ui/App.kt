@@ -111,6 +111,7 @@ private fun Shell(m: Model, menus: Menus) {
     val pages = rememberSaveableStateHolder()
     val shorts = m.tab == Tab.SHORTS
     // Shorts show through the page: it fades off them, and is whole again at once when they are left
+    val bar = barred(m, m.tab, m.page); LaunchedEffect(bar) { m.tube.barred = bar }
     val veil by animateFloatAsState(if (shorts) 0f else 1f, if (shorts) tween(240) else snap(), label = "veil")
     val dock = remember { Tab.entries.map { DockItem(it.icon, it.label) } }
     Box(Modifier.fillMaxSize()) {
@@ -123,7 +124,7 @@ private fun Shell(m: Model, menus: Menus) {
                 val right = if (targetState.first != initialState.first) targetState.first > initialState.first else targetState.second != null
                 (slideInHorizontally(spring(dampingRatio = 0.9f, stiffness = 500f)) { if (right) it / 5 else -it / 5 } + fadeIn()) togetherWith fadeOut(spring(stiffness = 1500f))
             }) { (tab, page) ->
-                val corner = if (m.mini) 132.dp else 0.dp // what the corner player covers can be scrolled out from under it
+                val corner = if (m.mini) 144.dp else 0.dp // what the corner player covers can be scrolled out from under it
                 val room = PaddingValues(start = 12.dp, end = 12.dp, top = clock + 8.dp + (if (barred(m, tab, page)) Tube.BAR.dp else 6.dp) + (if (m.corner < 2) corner else 0.dp), bottom = low + 12.dp + (if (m.corner >= 2) corner else 0.dp))
                 if (tab == Tab.SHORTS) Box(Modifier.fillMaxSize())
                 else pages.SaveableStateProvider(page?.let { System.identityHashCode(it) } ?: tab.name) {
