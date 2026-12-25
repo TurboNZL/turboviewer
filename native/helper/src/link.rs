@@ -15,8 +15,10 @@ pub fn id(h: &mut History) -> Res<String> {
     let i = h.ask("deviceId", json!({}))?["id"].as_str().unwrap_or("").to_string(); h.set_meta("linkId", &json!(i))?; Ok(i)
 }
 fn name(h: &History) -> Res<String> { Ok(h.meta("computerName")?.and_then(|v| v.as_str().map(Into::into)).unwrap_or_else(|| "A computer".into())) }
+/// Where a linked phone finds this computer; "" when it is on no home network.
+pub fn address() -> String { lan::local_ip().map_or(String::new(), |i| format!("http://{i}:{PORT}")) }
 /// What this computer says about itself inside a sealed part.
-pub fn myself(h: &mut History) -> Res<Value> { Ok(json!({ "id": id(h)?, "name": name(h)?, "kind": "computer", "address": lan::local_ip().map_or(String::new(), |i| format!("http://{i}:{PORT}")) })) }
+pub fn myself(h: &mut History) -> Res<Value> { Ok(json!({ "id": id(h)?, "name": name(h)?, "kind": "computer", "address": address() })) }
 
 /// What the lasting server says. `changed`: told how many watches were new.
 pub fn answers(h: Shared, changed: Arc<dyn Fn(u64) + Send + Sync>) -> Arc<Answer> {

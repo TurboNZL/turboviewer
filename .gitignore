@@ -5,4 +5,5 @@ dist/
 native/android/**/build/
 native/android/.gradle/
 native/target/
+native/helper-bin/
 node_modules/

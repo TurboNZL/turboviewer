@@ -187,6 +187,19 @@ class Helper(unittest.TestCase):
         finally:
             l.stop()
 
+    def test_hands_over_to_the_program_that_came_with_the_release(self):
+        import subprocess
+        data = os.path.join(self.dir, 'turboviewer'); os.makedirs(os.path.join(data, 'extension', 'native')); new = os.path.join(data, 'extension', 'native', 'turboviewer-helper')
+        env = dict(os.environ, XDG_DATA_HOME=self.dir)
+        run = lambda: subprocess.run([sys.executable, '-I', h.__file__, '--status'], env=env, capture_output=True, text=True, timeout=30).stdout
+        self.assertEqual(json.loads(run())['helper'], h.HELPER_VERSION)
+        with open(new, 'w') as f:
+            f.write('not a program')
+        self.assertEqual(json.loads(run())['helper'], h.HELPER_VERSION)  # cannot run: this file goes on, and takes a better one when a release brings it
+        with open(new, 'w') as f:
+            f.write('#!/bin/sh\necho rust "$@"\n')
+        self.assertEqual(run().strip(), 'rust --status')
+
 
 if __name__ == '__main__':
     unittest.main()

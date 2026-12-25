@@ -6,6 +6,7 @@ import { mergeWatches } from '../src/core/backup.ts';
 // two devices in one process: the store below is whichever one is "in use"
 const { box } = vi.hoisted(() => ({ box: { cur: null as unknown as { w: Map<string, unknown>; m: Map<string, unknown> } } }));
 vi.mock('../src/extension/db.ts', () => ({
+  homeAddress: async () => '',
   allWatches: async () => [...box.cur.w.values()], putWatches: async (l: { id: string }[]) => { for (const x of l) box.cur.w.set(x.id, x); },
   getMeta: async (k: string, d: unknown) => (box.cur.m.has(k) ? structuredClone(box.cur.m.get(k)) : d), setMeta: async (k: string, v: unknown) => { box.cur.m.set(k, structuredClone(v)); },
 }));

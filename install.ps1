@@ -29,11 +29,22 @@ Write-Host "TurboViewer $ver is in $ext"
 $host_ = 'com.turbonzl.turboviewer'
 Copy-Item -Force (Join-Path $ext 'native\turboviewer-updater.ps1') (Join-Path $data 'turboviewer-updater.ps1')
 Copy-Item -Force (Join-Path $ext 'native\turboviewer-updater.cmd') (Join-Path $data 'turboviewer-updater.cmd')
+# since helper 7: the program that comes with the release, when it runs on this computer; the script is the fallback
+$start = Join-Path $data 'turboviewer-updater.cmd'
+$exe = Join-Path $data 'turboviewer-helper.exe'
+if (Test-Path (Join-Path $ext 'native\turboviewer-helper.exe')) {
+  try {
+    if (Test-Path $exe) { Remove-Item -Force "$exe.old" -ErrorAction SilentlyContinue; Move-Item -Force $exe "$exe.old" }
+    Copy-Item -Force (Join-Path $ext 'native\turboviewer-helper.exe') $exe
+    & $exe --status | Out-Null
+    if ($LASTEXITCODE -eq 0) { $start = $exe }
+  } catch { }
+}
 $key = (Get-Content (Join-Path $ext 'manifest.json') -Raw | ConvertFrom-Json).key
 $hash = [Security.Cryptography.SHA256]::Create().ComputeHash([Convert]::FromBase64String($key))
 $id = -join ((-join ($hash[0..15] | ForEach-Object { '{0:x2}' -f $_ })).ToCharArray() | ForEach-Object { [char](97 + [Convert]::ToInt32([string]$_, 16)) })
 $hostJson = Join-Path $data "$host_.json"
-$hm = [ordered]@{ name = $host_; description = 'TurboViewer updater'; path = (Join-Path $data 'turboviewer-updater.cmd'); type = 'stdio'; allowed_origins = @("chrome-extension://$id/") }
+$hm = [ordered]@{ name = $host_; description = 'TurboViewer updater'; path = $start; type = 'stdio'; allowed_origins = @("chrome-extension://$id/") }
 [IO.File]::WriteAllText($hostJson, ($hm | ConvertTo-Json), (New-Object Text.UTF8Encoding($false)))
 foreach ($r in 'Google\Chrome', 'Chromium', 'BraveSoftware\Brave-Browser', 'Microsoft\Edge', 'Vivaldi', 'Thorium') {
   $k = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey("Software\$r\NativeMessagingHosts\$host_")

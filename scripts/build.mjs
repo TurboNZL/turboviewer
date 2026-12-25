@@ -1,6 +1,6 @@
 // Bundles the extension (dist/extension, Chromium browsers: Chrome, Brave, Edge, Helium) and zips it for releases. No Firefox build (owner, 2026-12-14).
 import { build } from 'esbuild';
-import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 
 const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
@@ -89,6 +89,8 @@ for (const [target, out] of [['chrome', 'dist/extension']]) {
   writeFileSync(`${out}/manifest.json`, JSON.stringify(manifestFor(), null, 2));
   // the install script and the updater helper (Linux, Chromium browsers): see extension/native/install.sh
   if (target === 'chrome') cpSync('extension/native', `${out}/native`, { recursive: true, filter: (p) => !p.includes('__pycache__') });
+  // the Rust helper (native/helper), built by helper.yml for Linux and Windows; a build without it ships the older helpers alone
+  if (target === 'chrome' && existsSync('native/helper-bin')) cpSync('native/helper-bin', `${out}/native`, { recursive: true });
   if (process.argv.includes('--zip')) {
     const name = `turboviewer-${version}-extension.zip`;
     execFileSync('zip', ['-qr', `../${name}`, '.'], { cwd: out });

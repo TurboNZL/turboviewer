@@ -92,6 +92,9 @@ impl History {
             "missing" => json!(self.missing(&list(&a[0])?)?),
             "watchesPage" => self.page(&a[0])?,
             "removeWatches" => { let l = list(&a[0])?; let l: HashSet<&str> = l.iter().filter_map(Value::as_str).collect(); self.remove(&l.into_iter().collect::<Vec<_>>())?; Value::Null }
+            // [changes by other programs, changes on this line]: the same two numbers mean the same watches
+            "stamp" => json!([self.db.query_row("PRAGMA data_version", [], |r| r.get::<_, i64>(0)).map_err(sql)?, self.writes]),
+            "address" => json!(crate::link::address()),
             "clearWatches" => { self.writes += 1; self.db.execute("DELETE FROM watches", []).map_err(sql)?; Value::Null }
             "getMeta" => { let k = a[0].as_str().unwrap_or(""); json!({ "value": self.meta(k)? }) }
             "setMeta" => { let k = a[0].as_str().filter(|k| !k.is_empty() && !k.starts_with('~')).ok_or("That cannot be set.")?.to_string(); self.set_meta(&k, &a[1])?; Value::Null }
