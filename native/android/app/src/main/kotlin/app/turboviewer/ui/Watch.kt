@@ -102,8 +102,8 @@ fun WatchScreen(m: Model, menus: Menus) {
     }
     val room = (screen.screenHeightDp - high.value).dp
     when (sheet) {
-        "comments" -> Sheet({ sheet = "" }, "Comments" + m.thread.count.let { if (it.isEmpty()) "" else "  $it" }) { Column(Modifier.fillMaxWidth().height((room - 130.dp).coerceAtLeast(240.dp))) { Comments(m, short = false) } }
-        "about" -> Sheet({ sheet = "" }, "About this video") { Column(Modifier.fillMaxWidth().heightIn(max = (room - 130.dp).coerceAtLeast(240.dp))) { Description(m.about) { link -> sheet = ""; m.openPath(link) } } }
+        "comments" -> Sheet({ sheet = "" }, "Comments" + m.thread.count.let { if (it.isEmpty()) "" else "  $it" }) { Column(Modifier.fillMaxWidth().height((room - 156.dp).coerceAtLeast(240.dp))) { Comments(m, short = false) } }
+        "about" -> Sheet({ sheet = "" }, "About this video") { Column(Modifier.fillMaxWidth().heightIn(max = (room - 156.dp).coerceAtLeast(240.dp))) { Description(m.about) { link -> sheet = ""; m.openPath(link) } } }
     }
 }
 
