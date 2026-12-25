@@ -34,7 +34,7 @@ import java.util.concurrent.Executors;
  */
 final class AppUpdater {
     static final class State {
-        final String status;   // idle, checking, downloading, ready, none, error
+        final String status;   // idle, checking, found, downloading, ready, none, error
         final String version;
         final int percent;
         final String message;
@@ -76,6 +76,11 @@ final class AppUpdater {
     }
 
     static void check(Context context) {
+        check(context, true);
+    }
+
+    /** {@code fetch} false only looks: a newer version is "found", and nothing is downloaded until the person asks for it. */
+    static void check(Context context, boolean fetch) {
         final Context ctx = context.getApplicationContext();
         if (state.status.equals("checking") || state.status.equals("downloading")) return;
         set(new State("checking", null, -1, null));
@@ -94,6 +99,10 @@ final class AppUpdater {
                     return;
                 }
                 String version = found[0].startsWith("v") ? found[0].substring(1) : found[0];
+                if (!fetch) {
+                    set(new State("found", version, -1, null));
+                    return;
+                }
                 set(new State("downloading", version, 0, null));
                 File dir = new File(ctx.getCacheDir(), "updates");
                 dir.mkdirs();

@@ -5,7 +5,7 @@ use serde_json::{json, Map, Value};
 use turbo_screens::*;
 
 /// The settings this screen reads, as the host stores them.
-pub const KEYS: [&str; 8] = ["look", "nativeLook", "thumbs", "channelPics", "recordOff", "device", "account", "pairedDevices"];
+pub const KEYS: [&str; 9] = ["look", "nativeLook", "thumbs", "channelPics", "recordOff", "device", "account", "pairedDevices", "autoUpdate"];
 
 /// What a backup holds besides the history: every setting but this device's name and the devices it is paired with.
 const SAVED: [&str; 6] = ["look", "nativeLook", "thumbs", "channelPics", "recordOff", "account"];
@@ -51,6 +51,7 @@ impl World<'_> {
             ])],
             "data" => vec![self.bring_in(), self.files(), self.backup(), self.look_up(), self.recording()],
             "devices" => vec![self.pair(), self.peers()],
+            _ if self.newer() => vec![self.about(), self.appearance(), self.entries()], // what waits to be done comes first
             _ => vec![self.appearance(), self.entries(), self.about()],
         };
         Screen { title: "Settings".into(), tabs: TABS.iter().map(|(i, l)| Choice { id: (*i).into(), label: (*l).into() }).collect(), tab: or(tab, "appearance").into(), go: Some(act("tab")), sections, asking: self.asking(), ..Screen::default() }
@@ -85,10 +86,23 @@ impl World<'_> {
         section("entries", "Icons on the home screen", vec![own("YouTube", "entryYouTube"), own("Twitch", "entryTwitch"), quiet("Each opens its own part. While YouTube has its icon, TurboViewer’s own opens these settings. The launcher can take a moment.")])
     }
     fn about(&self) -> Section {
-        let mut t = format!("TurboViewer Native {}, a try-out beside the TurboViewer you have. It holds {}.", s(self.app, "version"), watches(self.watches.len()));
+        let mut t = format!("TurboViewer {}. It holds {}.", s(self.app, "version"), watches(self.watches.len()));
         if self.unread > 0 { t += &format!(" {} could not be read; they are kept as they are.", watches(self.unread)); }
-        section("about", "This app", vec![quiet(t)])
+        let up = &self.app["update"]; let to = s(up, "version"); let look = |l: &str| button(l, act("update").of(json!(false))).part();
+        let mut p = vec![quiet(t)];
+        match s(up, "status") {
+            "checking" => p.push(Part::Busy { text: "Looking for an update…".into() }),
+            "found" => p.extend([text(Tone::Title, format!("TurboViewer {to} is out")), button("Update", act("update").of(json!(true))).tone(Tone::Strong).part()]),
+            "downloading" => p.push(Part::Busy { text: format!("Getting {to}, {}%", up["percent"].as_i64().unwrap_or(0).max(0)) }),
+            "ready" => p.extend([quiet("Android asks you before it installs it. Your history and settings stay."), button(&format!("Install {to}"), act("update").of(json!(true))).tone(Tone::Strong).part()]),
+            "none" => p.extend([quiet(or(s(up, "message"), "This is the newest version.")), look("Look again")]),
+            "error" => p.extend([text(Tone::Bad, s(up, "message")), look("Try again")]),
+            _ => p.push(look("Look for an update")),
+        }
+        p.push(switch("Look for updates by itself", self.flag("autoUpdate", true), act("flag").of(json!("autoUpdate"))));
+        section("about", "This app", p)
     }
+    fn newer(&self) -> bool { ["found", "downloading", "ready"].contains(&s(&self.app["update"], "status")) }
 
     fn video(&self) -> Section {
         let own = |label, name: &str| switch(label, self.app[name] == true, act("switch").of(json!(name))); let kept = |label, key: &str| switch(label, self.flag(key, true), act("flag").of(json!(key)));
@@ -211,6 +225,7 @@ impl World<'_> {
             "caption" => if of.is_object() { caption(s(of, "k"), Some(of["v"].clone()), true) } else { caption(&word(of), Some(match value.as_f64() { Some(n) => json!(N(round(n))), None => value.clone() }), true) },
             "name" => { let k = of.as_str().filter(|k| ["device", "account"].contains(k)).ok_or("no such name")?; let mut d = keep(k, json!(word(value).trim())); d.push(Deed::Say { text: "Saved. It counts from the next video.".into() }); d }
             "visit" => vec![Deed::Visit { place: word(of) }],
+            "update" => vec![Deed::Update { get: of == true }],
             "chooseFile" => vec![Deed::ChooseFile {}],
             "backup" => vec![Deed::SaveBackup { pass: field("backupPass") }],
             "unlock" => vec![Deed::Unlock { pass: Some(field("unlock")) }],

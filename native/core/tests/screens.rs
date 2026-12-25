@@ -22,8 +22,9 @@ fn every_action_on_every_tab_is_answered() {
     let own = json!({ "size": true, "font": true, "edge": true, "color": true, "bg": true, "bgOpacity": true });
     let kept = json!({ "look": { "captions": { "own": own } }, "nativeLook": { "palette": "ink" }, "pairedDevices": [{ "name": "PC", "id": "x", "key": "k", "last": 1_772_355_900_000u64 }] });
     let mut busy = app(); busy["doing"] = json!("Reading"); busy["error"] = json!("no"); busy["checking"] = json!("Looked up 1"); busy["link"] = json!({ "busy": "Pairing", "error": "no", "code": "AAAA-BBBB-CCCC", "address": "10.0.0.2:8765", "asking": "PC", "found": [{ "name": "PC", "address": "10.0.0.3" }] });
+    busy["update"] = json!({ "status": "found", "version": "2" }); let mut got = app(); got["update"] = json!({ "status": "ready", "version": "2" });
     let (mut kinds, mut n) = (std::collections::BTreeSet::new(), 0);
-    for (tab, _) in TABS { for a in [&app(), &busy] {
+    for (tab, _) in TABS { for a in [&app(), &busy, &got] {
         let s = at(&mut c, tab, &kept, a); for p in parts(&s) { kinds.insert(p["part"].as_str().unwrap().to_string()); }
         let mut all = vec![]; acts(&s, &mut all);
         for x in all.iter().filter(|x| x["act"] != "tab") { n += 1; let r = call(&mut c, "act", json!({ "name": "settings", "act": x["act"], "of": x["of"], "value": true, "fields": {}, "kept": kept, "app": a })); assert!(r["deeds"].as_array().is_some_and(|d| !d.is_empty()), "{x} gave {r}"); }
@@ -92,4 +93,12 @@ fn the_painters_names_are_up_to_date() {
     let want = format!("// Written by native/core/tests/screens.rs (WRITE=1 cargo test -p tv-core --test screens). Do not edit.\n@file:Suppress(\"EnumEntryName\")\npackage app.turboviewer\n\n{}{}{}{}{}{}{}", kotlin("PartKind", Part::VARIANTS), kotlin("Tone", Tone::VARIANTS), kotlin("Spread", Spread::VARIANTS), kotlin("Lettering", Lettering::VARIANTS), kotlin("Edge", Edge::VARIANTS), kotlin("Icon", Icon::VARIANTS), kotlin("Deed", Deed::VARIANTS));
     if std::env::var("WRITE").is_ok() { std::fs::write(path, &want).unwrap(); }
     assert_eq!(std::fs::read_to_string(path).unwrap_or_default().replace("\r\n", "\n"), want, "run: WRITE=1 cargo test -p tv-core --test screens");
+}
+
+#[test]
+fn an_update_comes_first_and_is_only_fetched_when_asked() {
+    let mut c = core(); let none = json!({}); let s = at(&mut c, "appearance", &none, &app()); assert_eq!(s["sections"][0]["id"], "appearance");
+    let mut a = app(); a["update"] = json!({ "status": "found", "version": "2026.12.200", "percent": -1 });
+    let s = at(&mut c, "appearance", &none, &a); assert_eq!(s["sections"][0]["id"], "about"); assert!(s.to_string().contains("TurboViewer 2026.12.200 is out"));
+    let r = call(&mut c, "act", json!({ "name": "settings", "act": "update", "of": true, "kept": {}, "app": a })); assert_eq!(r["deeds"], json!([{ "do": "update", "get": true }]));
 }

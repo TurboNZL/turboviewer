@@ -6,16 +6,17 @@
     <!-- The QR scanner of Settings, Pair devices; asked for when it is first used. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <!-- Only to hand a fetched update to Android's installer, which always asks the person first. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Twitch go-live alerts (switched on by the person; Android 13+ asks them first). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
-    <!-- Beside the released app for now: its own name, and no youtube.com links, which would make Android ask which of the two to use. -->
     <application
         android:allowBackup="false"
         android:networkSecurityConfig="@xml/network_security_config"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
-        android:label="TurboViewer Native"
+        android:label="${label}"
         android:theme="@style/Theme.TurboViewer">
 
         <activity
@@ -38,14 +39,26 @@
             </intent-filter>
         </activity>
 
+        <!-- Links to videos open here instead of in the YouTube app; not in a try-out, or Android would ask which of the two to use. -->
+        <activity-alias android:name=".Links" android:targetActivity=".MainActivity" android:exported="true" android:enabled="${links}">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="www.youtube.com" />
+                <data android:scheme="https" android:host="m.youtube.com" />
+                <data android:scheme="https" android:host="youtu.be" />
+            </intent-filter>
+        </activity-alias>
+
         <!-- YouTube and Twitch as icons of their own (Settings switches them; MainActivity.opened). -->
-        <activity-alias android:name=".YouTubeEntry" android:targetActivity=".MainActivity" android:exported="true" android:label="YouTube Native" android:icon="@mipmap/ic_entry_youtube" android:roundIcon="@mipmap/ic_entry_youtube">
+        <activity-alias android:name=".YouTubeEntry" android:targetActivity=".MainActivity" android:exported="true" android:label="${youtube}" android:icon="@mipmap/ic_entry_youtube" android:roundIcon="@mipmap/ic_entry_youtube">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".TwitchEntry" android:targetActivity=".MainActivity" android:exported="true" android:label="Twitch Native" android:icon="@mipmap/ic_entry_twitch" android:roundIcon="@mipmap/ic_entry_twitch">
+        <activity-alias android:name=".TwitchEntry" android:targetActivity=".MainActivity" android:exported="true" android:label="${twitch}" android:icon="@mipmap/ic_entry_twitch" android:roundIcon="@mipmap/ic_entry_twitch">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -56,5 +69,13 @@
             android:name=".TwitchAlerts"
             android:permission="android.permission.BIND_JOB_SERVICE"
             android:exported="false" />
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
+        </provider>
     </application>
 </manifest>

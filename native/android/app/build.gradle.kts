@@ -3,7 +3,7 @@ plugins {
     kotlin("plugin.compose")
 }
 
-// The formula of the released app (android/app/build.gradle): this app takes its place one day, and Android only installs a higher number.
+// The formula of the web app it took the place of (android/app/build.gradle): Android only installs a higher number over it.
 val appVersion = (findProperty("appVersion") as String?) ?: "0.1.0"
 val parts = appVersion.split(".").map { it.toIntOrNull() ?: 0 }
 val code = parts.getOrElse(0) { 0 } * 1000000 + parts.getOrElse(1) { 0 } * 10000 + minOf(parts.getOrElse(2) { 0 }, 9999)
@@ -13,8 +13,10 @@ android {
     compileSdk { version = release(37) { minorApiLevel = 2 } }
 
     defaultConfig {
-        // Beside the released app for now (owner, 25 Dec); it becomes turbonzl.turboviewer.android when it takes over.
-        applicationId = "turbonzl.turboviewer.next"
+        // The app itself since the owner's "time to make this the main app" (25 Dec); -Ptryout makes one that installs beside it and leaves youtube.com's links alone.
+        val tryout = hasProperty("tryout"); val more = if (tryout) " Try-out" else ""
+        applicationId = if (tryout) "turbonzl.turboviewer.next" else "turbonzl.turboviewer.android"
+        manifestPlaceholders += mapOf("label" to "TurboViewer$more", "youtube" to "YouTube$more", "twitch" to "Twitch$more", "links" to "${!tryout}")
         minSdk = 29
         targetSdk = 36
         versionCode = maxOf(code, 1)

@@ -12,6 +12,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import turbonzl.kit.LOOKS
 import turbonzl.kit.Look
 import turbonzl.kit.Palette
 import turbonzl.kit.hex
@@ -45,6 +46,7 @@ class Model(val act: MainActivity, val data: Data, val scope: CoroutineScope) : 
     lateinit var tube: Tube
     val history = History(this)
     val links = Links(this)
+    val updates = Updates(this)
     val twitch = TwitchLive(this)
     /** The screens the core describes; `settingsAt` rises when a setting was changed somewhere else. */
     val described = Described(this)
@@ -284,7 +286,13 @@ class Model(val act: MainActivity, val data: Data, val scope: CoroutineScope) : 
         data.keep(key, value)
         when (key) { "nativeLook" -> readLook(); "look" -> { readVideoLook(); tube.scripts() }; "device", "account" -> tube.scripts(); "pairedDevices" -> links.reread(); else -> if (value is Boolean) settings[key] = value }
     }
-    fun readLook() { (data.meta("nativeLook") as? JSONObject)?.let { style = it.text("style").ifEmpty { "liquid" }; palette = it.text("palette"); follow = it.optBoolean("follow", palette.isEmpty()) } }
+    /** The look and colours chosen in the web app that this one took the place of (its words: ui, theme). */
+    private fun oldLook() {
+        val old = data.meta("appearance") as? JSONObject ?: return
+        val style = old.text("ui").takeIf { x -> LOOKS.any { it.id == x } } ?: "liquid"; val own = old.text("theme").takeIf { x -> palettes.any { it.id == x } }
+        data.keep("nativeLook", json("style" to style, "palette" to own, "follow" to (own == null || old.optBoolean("follow"))))
+    }
+    fun readLook() { if (data.meta("nativeLook") == null) oldLook(); (data.meta("nativeLook") as? JSONObject)?.let { style = it.text("style").ifEmpty { "liquid" }; palette = it.text("palette"); follow = it.optBoolean("follow", palette.isEmpty()) } }
 
     /** The look of captions and the wanted quality, in the web app's words (core/look.ts). */
     var look by mutableStateOf(JSONObject()); private set

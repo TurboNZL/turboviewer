@@ -17,6 +17,8 @@ pub enum Deed {
     /// Ask the core `name` with `args`, showing `doing` meanwhile and `said` after.
     Change { name: String, args: Value, doing: String, said: String },
     Clear {},
+    /// Look for a newer version of the app; with `get`, fetch it and hand it to the phone's installer.
+    Update { get: bool },
     ChooseFile {},
     SaveBackup { pass: String },
     /// The password for the backup that waits for one; without it, forget that backup.

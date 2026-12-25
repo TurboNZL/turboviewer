@@ -218,7 +218,7 @@ fun HomePage(m: Model, room: PaddingValues) {
 
 @Composable
 private fun Welcome(m: Model) = Section("Bring your history over") {
-    Small("Everything the TurboViewer you have now knows can come along. In it, open Settings > YouTube > Data and make a backup; then choose that file here. Nothing is taken out of the old app.")
+    Small("A backup from TurboViewer on another device, or the watch history from Google Takeout. Without one, it fills up as you watch.")
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { KButton("Choose the file", strong = true) { m.act.chooseFile() }; KButton("Not now") { m.setFlag("welcomed", true) } }
     if (m.history.doing.isNotEmpty()) Small(m.history.doing + "…")
     if (m.history.error.isNotEmpty()) Small(m.history.error, LocalPalette.current.bad)

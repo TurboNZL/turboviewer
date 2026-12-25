@@ -89,7 +89,7 @@ class MainActivity : ComponentActivity() {
         ContextCompat.registerReceiver(this, heard, IntentFilter().apply { addAction(PLAY); addAction(PREV); addAction(NEXT) }, ContextCompat.RECEIVER_NOT_EXPORTED)
         registerReceiver(heard, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
         lifecycleScope.launch {
-            try { data.open(); model.links.start(); model.described.ready() } catch (e: CoreError) { model.history.error = "The history could not be read: ${e.message}" }
+            try { data.open(); model.links.start(); model.updates.start(); model.described.ready() } catch (e: CoreError) { model.history.error = "The history could not be read: ${e.message}" }
             model.signedIn = tube.signedIn; model.twitch.start()
         }
         if (saved == null) follow(intent)
@@ -115,7 +115,7 @@ class MainActivity : ComponentActivity() {
     private fun dark(c: Configuration) = c.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
 
     override fun onResume() { super.onResume(); model.signedIn = tube.signedIn }
-    override fun onDestroy() { unregisterReceiver(heard); turning.disable(); model.links.stop(); tube.destroy(); super.onDestroy() }
+    override fun onDestroy() { unregisterReceiver(heard); turning.disable(); model.links.stop(); model.updates.stop(); tube.destroy(); super.onDestroy() }
 
     // ---- the whole screen, and what is kept on ----
 

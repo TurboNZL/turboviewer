@@ -23,6 +23,7 @@ class Described(private val m: Model) {
         "version" to BuildConfig.VERSION_NAME, "styles" to JSONArray(LOOKS.map { json("id" to it.id, "label" to it.label) }), "palettes" to JSONArray(m.palettes.map { json("id" to it.id, "label" to it.label, "bg" to it.bg.hex(), "accent" to it.accent.hex(), "dark" to it.dark, "pair" to it.pair) }), "night" to m.night, "entryYouTube" to m.act.entryOn("YouTubeEntry"), "entryTwitch" to m.act.entryOn("TwitchEntry"),
         "ads" to AdBlock.enabled(m.act), "pip" to Prefs.sp(m.act).getBoolean("pipAuto", true), "alerts" to m.twitch.alerts, "signedIn" to m.signedIn, "twitchIn" to m.twitch.signedIn,
         "doing" to m.history.doing, "error" to m.history.error, "checking" to m.history.checking, "locked" to (m.history.locked != null),
+        "update" to m.updates.state.run { json("status" to status, "version" to version, "percent" to percent, "message" to message) },
         "link" to m.links.run { json("busy" to busy, "error" to error, "code" to code, "address" to address, "asking" to asking, "found" to found?.let { l -> JSONArray(l.map { json("name" to it.name, "address" to it.address) }) }) },
     )
     /** What a backup's settings, or an action, ask for. */
@@ -54,6 +55,7 @@ class Described(private val m: Model) {
             Deed.say -> m.say(d.text("text"))
             Deed.change -> h.change(d.text("doing"), d.text("name"), d.getJSONObject("args"), d.text("said"))
             Deed.clear -> h.clear()
+            Deed.update -> if (d.optBoolean("get")) m.updates.get() else m.updates.look()
             Deed.chooseFile -> m.act.chooseFile()
             Deed.saveBackup -> m.act.saveBackup(d.text("pass"))
             Deed.unlock -> if (d.isNull("pass")) h.locked = null else h.unlock(d.text("pass"))

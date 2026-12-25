@@ -49,7 +49,7 @@ jobs:
           fi
       - name: The APK
         run: |
-          gradle -p native/android :kit:testDebugUnitTest :app:assembleRelease -PappVersion=2026.12.${{ github.run_number }}
+          gradle -p native/android :kit:testDebugUnitTest :app:assembleRelease -PappVersion=2026.12.$((1000 + ${{ github.run_number }})) # never released; higher than any release, so it installs over one
           mkdir -p out && cp native/android/app/build/outputs/apk/release/app-release.apk out/app.apk && cp native/android/app/build/outputs/mapping/release/mapping.txt out/ && ls -l out
       - uses: actions/upload-artifact@v4
         with: { name: apk, path: out }
@@ -76,8 +76,11 @@ jobs:
           timeout 900 $sdk/platform-tools/adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -40 /tmp/emulator.log; exit 1; }
       - name: Use the app
         timeout-minutes: 20
-        env: { APP: turbonzl.turboviewer.next }
-        run: node native/android/ci/drive.mjs out/app.apk shots
+        env: { APP: turbonzl.turboviewer.android, GH_TOKEN: "${{ github.token }}" }
+        run: |
+          # the last web app, with a made-up history: this one has to take its place without losing anything
+          gh release download v2026.12.126 -p "*-android.apk" -D old && export OLD=$(ls old/*.apk)
+          node native/android/ci/drive.mjs out/app.apk shots
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: shots, path: shots }

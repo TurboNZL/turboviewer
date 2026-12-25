@@ -253,7 +253,7 @@ class Tube(private val act: ComponentActivity, private val data: Data, private v
         if (w <= 0 || h <= 0) return
         val small = pip && place != Place.SHORTS
         // the main page
-        main.visibility = if (place == Place.WATCH || place == Place.SIGNIN || mini || (!homeSeen && place != Place.SHORTS)) View.VISIBLE else View.INVISIBLE // YouTube holds back Home for a page that was never visible
+        main.visibility = if (place == Place.WATCH || place == Place.SIGNIN || mini || !homeSeen) View.VISIBLE else View.INVISIBLE // YouTube holds back Home for a page that was never visible
         val inCorner = mini && !pip
         if (!inCorner) { moving?.cancel(); moving = null; main.setOnTouchListener(null); host.clipToOutline = false; host.outlineProvider = null; host.removeView(cornerKeys) }
         when {
