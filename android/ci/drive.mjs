@@ -5,7 +5,13 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 const [apk, out] = process.argv.slice(2), APP = 'turbonzl.turboviewer.android';
 mkdirSync(out, { recursive: true });
-const adb = (...a) => execFileSync('adb', a, { maxBuffer: 1 << 28 });
+const once = (...a) => execFileSync('adb', a, { maxBuffer: 1 << 28, timeout: 120_000 });
+// a busy runner loses the emulator for a moment ("device offline"); one that is really gone does not come back
+const adb = (...a) => { for (let i = 0; ; i++) try { return once(...a); } catch (e) {
+  if (i > 3 || !/offline|closed|not found/.test(String(e.stderr))) throw e;
+  let up = ''; try { up = execFileSync('sh', ['-c', 'pgrep -a qemu | cut -c1-60; tail -3 /tmp/emulator.log; uptime']).toString(); } catch { /* only for the log */ }
+  console.log('LOST the emulator, trying again', up); execFileSync('sleep', ['5']); try { execFileSync('adb', ['reconnect', 'offline'], { timeout: 20_000 }); execFileSync('adb', ['wait-for-device'], { timeout: 60_000 }); } catch { /* next try */ }
+} };
 const sh = (c) => { try { return adb('shell', c).toString(); } catch (e) { return String(e.stdout || ''); } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let n = 0;
