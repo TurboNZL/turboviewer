@@ -9,7 +9,7 @@ const playing = async (part) => { const v = await page(part); return v ? await a
 await ready();
 let brought = 0;
 if (process.env.OLD) {
-  adb('install', process.env.OLD); sh(`monkey -p ${APP} -c android.intent.category.LAUNCHER 1`); await sleep(25_000); shot('web-app');
+  adb('install', process.env.OLD); sh(`am start -n ${APP}/app.turboviewer.MainActivity`); await sleep(25_000); shot('web-app');
   const { synth } = await import('../../../test/fixtures/synth.mjs'); const all = synth({ now: Date.now() }).exact; let v;
   for (const x of await list()) if (await ask(x, 'typeof TVNative') === 'object') v = x;
   if (v) { for (let i = 0; i < all.length; i += 200) await ask(v, `TVNative.putWatches(${JSON.stringify(JSON.stringify(all.slice(i, i + 200)))})`); await ask(v, `TVNative.setMeta('appearance','{"theme":"blue","ui":"groove","follow":false}');TVNative.setMeta('device','"Test phone"')`); brought = all.length; await sleep(1500); }

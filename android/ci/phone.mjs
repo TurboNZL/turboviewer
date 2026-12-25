@@ -8,7 +8,7 @@ mkdirSync(out, { recursive: true });
 const once = (...a) => execFileSync('adb', a, { maxBuffer: 1 << 28, timeout: 120_000 });
 // a busy runner loses the emulator for a moment ("device offline"); one that is really gone does not come back
 export const adb = (...a) => { for (let i = 0; ; i++) try { return once(...a); } catch (e) {
-  if (i > 3 || !/offline|closed|not found/.test(String(e.stderr))) throw e;
+  if (i > 3 || !/offline|closed|not found|no devices/.test(String(e.stderr))) throw e;
   let up = ''; try { up = execFileSync('sh', ['-c', 'pgrep -a qemu | cut -c1-60; tail -3 /tmp/emulator.log; uptime']).toString(); } catch { /* only for the log */ }
   console.log('LOST the emulator, trying again', up); execFileSync('sleep', ['5']); try { execFileSync('adb', ['reconnect', 'offline'], { timeout: 20_000 }); execFileSync('adb', ['wait-for-device'], { timeout: 60_000 }); } catch { /* next try */ }
 } };
