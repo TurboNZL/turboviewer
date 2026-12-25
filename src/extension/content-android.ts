@@ -56,7 +56,7 @@ if (!window.__tvStarted) {
  */
 function deskPage(): void {
   const st = document.createElement('style'); st.id = 'tv-desk-phone-css';
-  const S = 'html.tv-own-shorts', P = `${S} ytd-shorts #shorts-player`;
+  const S = 'html.tv-own-shorts', P = `${S} #shorts-player`;
   st.textContent = `${S} :has(#shorts-player){transform:none!important;filter:none!important;contain:none!important;perspective:none!important;will-change:auto!important;border-radius:0!important}`
     + `${P}{position:fixed!important;left:0!important;top:0!important;width:100vw!important;height:100vh!important;max-width:none!important;max-height:none!important;border-radius:0!important;background:#000!important;z-index:2147483000!important}`
     + `${P} .html5-video-container,${P} video{position:absolute!important;left:0!important;top:0!important;width:100%!important;height:100%!important;object-fit:contain!important;transform:none!important}`
@@ -78,5 +78,7 @@ function deskPage(): void {
   bare(); setInterval(bare, 300);
   const put = () => { const h = document.head || document.documentElement; if (h && !st.isConnected) h.appendChild(st); };
   put(); document.addEventListener('DOMContentLoaded', put);
+  // YouTube now and then replaces its page's head while it starts, and the style went with it: the Short then sat below a gap, laid out by YouTube
+  setInterval(put, 300);
   startActs((type, detail) => { if (type === 'tv-act-done') try { window.TVBridge?.actDone?.(detail); } catch { /* the app is gone */ } });
 }
