@@ -32,12 +32,12 @@ import java.util.concurrent.Executors;
  * A Java port of the engine's {@code updaters} module (Kotlin in TurboMusic); same rules: the release list rather than
  * /releases/latest (which skips pre-releases), the token never follows a redirect to the storage host.
  */
-final class AppUpdater {
-    static final class State {
-        final String status;   // idle, checking, found, downloading, ready, none, error
-        final String version;
-        final int percent;
-        final String message;
+public final class AppUpdater {
+    public static final class State {
+        public final String status;   // idle, checking, found, downloading, ready, none, error
+        public final String version;
+        public final int percent;
+        public final String message;
 
         State(String status, String version, int percent, String message) {
             this.status = status;
