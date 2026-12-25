@@ -33,7 +33,7 @@ function oldVideo(id: string, v: HTMLVideoElement): boolean {
 }
 /** (25 Dec) Why YouTube will not play this video, in its own words: its page is not shown, so our screen says it (else it "loads" for ever). */
 function refusal(doc: Document): string {
-  const at = doc.querySelector('yt-playability-error-supported-renderers:not([hidden]) #reason, yt-player-error-message-renderer #reason, #movie_player .ytp-error-content-wrap-reason');
+  const at = doc.querySelector('yt-player-interstitial-renderer .interstitialViewModelTextTitle, yt-playability-error-supported-renderers:not([hidden]) #reason, yt-player-error-message-renderer #reason, #movie_player .ytp-error-content-wrap-reason');
   return (at?.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 140);
 }
 /** The state the screen draws (numbers, flags and quality names only). */

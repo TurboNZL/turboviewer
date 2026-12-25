@@ -60,6 +60,10 @@ function deskPage(): void {
   st.textContent = `${S} :has(#shorts-player){transform:none!important;filter:none!important;contain:none!important;perspective:none!important;will-change:auto!important;border-radius:0!important}`
     + `${P}{position:fixed!important;left:0!important;top:0!important;width:100vw!important;height:100vh!important;max-width:none!important;max-height:none!important;border-radius:0!important;background:#000!important;z-index:2147483000!important}`
     + `${P} .html5-video-container,${P} video{position:absolute!important;left:0!important;top:0!important;width:100%!important;height:100%!important;object-fit:contain!important;transform:none!important}`
+    // (25 Dec, owner: "Shorts are a black screen that displays in picture in picture") a phone's hardware can show a video that fills the page on a layer of its own,
+    // seen through a hole in the page; under our see-through screen that hole can stay black. In picture in picture the view is scaled, which rules that layer out. A
+    // filter that changes nothing keeps the Short an ordinary picture in the page everywhere. Not seen on an emulator, which has no such layer.
+    + `${P} .html5-video-container{filter:brightness(1.0001)!important}`
     + `${P}>:not(.html5-video-container):not(.ytp-caption-window-container){opacity:0!important;pointer-events:none!important}`
     + ':is(html.tv-own-player,html.tv-own-shorts) :is(ytd-popup-container,tp-yt-iron-overlay-backdrop,ytd-miniplayer,.ytp-miniplayer-ui){display:none!important}'
     + 'html.tv-own-player :has(#movie_player){transform:none!important;filter:none!important;contain:none!important;perspective:none!important;will-change:auto!important}';

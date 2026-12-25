@@ -490,10 +490,29 @@ public class MainActivity extends Activity {
         watchWeb.bringToFront();
         stats.bringToFront();
         yt = ytShorts;
+        // whatever a step, a drag or picture in picture left on the view, and the size it waited at behind the others
+        shortsStepDir = 0;
+        ytShorts.animate().cancel();
+        ytShorts.setTranslationY(0f);
+        ytShorts.setTranslationZ(0f);
+        ytShorts.setAlpha(1f);
+        ytShorts.evaluateJavascript("window.dispatchEvent(new Event('resize'))", null);
+        ui.removeCallbacks(shortsSeen);
+        ui.postDelayed(shortsSeen, 4000);
         currentUrl = urlShorts;
         currentPath = pathShorts;
         ui.post(this::updateWatchUi); // (round 23) the long video's screen stayed on top of the Shorts (owner's screenshot: both screens live at once)
     }
+
+    /** For the report, if a Short is black again: what the view and the video in it were doing a few seconds after it opened (numbers and states only). */
+    private final Runnable shortsSeen = () -> {
+        if (yt != ytShorts || showingStats) return;
+        final String view = "\"alpha\":" + ytShorts.getAlpha() + ",\"ty\":" + ytShorts.getTranslationY() + ",\"z\":" + ytShorts.getZ() + ",\"w\":" + ytShorts.getWidth() + ",\"h\":" + ytShorts.getHeight()
+                + ",\"hw\":" + ytShorts.isHardwareAccelerated() + ",\"kind\":\"" + viewKind() + "\",\"screen\":\"" + screenKind() + "\"";
+        ytShorts.evaluateJavascript("(function(){var v=document.querySelector('#shorts-player video'),q=v&&v.getVideoPlaybackQuality?v.getVideoPlaybackQuality():{},r=v?v.getBoundingClientRect():{};"
+                + "return {cls:document.documentElement.className,rs:v?v.readyState:-1,paused:v?v.paused:true,t:v?Math.round(v.currentTime):-1,frames:q.totalVideoFrames,dropped:q.droppedVideoFrames,vw:v?v.videoWidth:0,vh:v?v.videoHeight:0,x:Math.round(r.left),y:Math.round(r.top),bw:Math.round(r.width),bh:Math.round(r.height)}})()",
+                got -> addEvent("{\"e\":\"shorts-seen\"," + view + ",\"page\":" + (got == null || got.length() > 700 ? "null" : got) + "}"));
+    };
 
     private void goYoutube(String path) {
         if (path.startsWith("/shorts")) {
