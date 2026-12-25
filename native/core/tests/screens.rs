@@ -91,5 +91,5 @@ fn the_painters_names_are_up_to_date() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../android/app/src/main/kotlin/app/turboviewer/Kinds.kt");
     let want = format!("// Written by native/core/tests/screens.rs (WRITE=1 cargo test -p tv-core --test screens). Do not edit.\n@file:Suppress(\"EnumEntryName\")\npackage app.turboviewer\n\n{}{}{}{}{}{}{}", kotlin("PartKind", Part::VARIANTS), kotlin("Tone", Tone::VARIANTS), kotlin("Spread", Spread::VARIANTS), kotlin("Lettering", Lettering::VARIANTS), kotlin("Edge", Edge::VARIANTS), kotlin("Icon", Icon::VARIANTS), kotlin("Deed", Deed::VARIANTS));
     if std::env::var("WRITE").is_ok() { std::fs::write(path, &want).unwrap(); }
-    assert_eq!(std::fs::read_to_string(path).unwrap_or_default(), want, "run: WRITE=1 cargo test -p tv-core --test screens");
+    assert_eq!(std::fs::read_to_string(path).unwrap_or_default().replace("\r\n", "\n"), want, "run: WRITE=1 cargo test -p tv-core --test screens");
 }
