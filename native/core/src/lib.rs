@@ -58,13 +58,13 @@ impl Core {
             "clear" => { self.watches.clear(); self.imports.clear(); json!({}) }
 
             "stats" => {
-                let f: Filter = arg(a, "filter"); let vis = books::visible(&self.watches, &self.imports); let rows = f.apply(&vis, &self.tz); let r = f.range(now, &self.tz);
+                let f: Filter = arg(a, "filter"); f.check()?; let vis = books::visible(&self.watches, &self.imports); let rows = f.apply(&vis, &self.tz); let r = f.range(now, &self.tz);
                 let s = stats::compute(&rows, r, f.min_ms.0, now, a["top"].as_u64().unwrap_or(50) as usize, &self.tz); let by_ms = match text(a, "by") { "ms" => true, "plays" => false, _ => s.ms.0 > 0.0 };
                 json!({ "stats": s, "series": stats::series(&s, r, now, by_ms, &self.tz), "byMs": by_ms, "active": f.active(), "total": vis.len() })
             }
-            "insights" => { let f: Filter = arg(a, "filter"); let vis = books::visible(&self.watches, &self.imports); json!({ "insights": insights::compute(&f.apply(&vis, &self.tz), f.range(now, &self.tz), 0.0, now, &self.tz) }) }
+            "insights" => { let f: Filter = arg(a, "filter"); f.check()?; let vis = books::visible(&self.watches, &self.imports); json!({ "insights": insights::compute(&f.apply(&vis, &self.tz), f.range(now, &self.tz), 0.0, now, &self.tz) }) }
             "history" => {
-                let f: Filter = arg(a, "filter"); let vis = books::visible(&self.watches, &self.imports); let mut l = f.all(&vis, now, &self.tz); stats::by_time(&mut l); l.reverse();
+                let f: Filter = arg(a, "filter"); f.check()?; let vis = books::visible(&self.watches, &self.imports); let mut l = f.all(&vis, now, &self.tz); stats::by_time(&mut l); l.reverse();
                 let (off, n) = (a["offset"].as_u64().unwrap_or(0) as usize, a["limit"].as_u64().unwrap_or(100) as usize);
                 json!({ "total": l.len(), "watches": l.iter().skip(off).take(n).map(|w| { let (d, _) = self.tz.local(w.ts.0); json!({ "watch": w, "day": date_string(d) }) }).collect::<Vec<_>>() })
             }

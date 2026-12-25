@@ -64,7 +64,7 @@ data class Note(val text: String, val whenAgo: String, val path: String, val thu
 }
 
 /** The filter of the Stats screens, in the core's words. */
-data class Filter(val range: String = "all", val from: String = "", val to: String = "", val minMs: Int = 30_000, val kind: String = "all", val platform: String = "youtube", val source: String = "all", val dayPart: String = "all", val days: String = "all", val account: String = "all", val text: String = "") {
+data class Filter(val range: String = "all", val from: String = "", val to: String = "", val minMs: Int = 30_000, val kind: String = "all", val platform: String = "youtube", val source: String = "all", val dayPart: String = "any", val days: String = "all", val account: String = "all", val text: String = "") {
     fun json() = json("range" to range, "from" to from, "to" to to, "minMs" to minMs, "kind" to kind, "platform" to platform, "source" to source, "dayPart" to dayPart, "days" to days, "account" to account, "text" to text)
 }
 

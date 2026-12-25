@@ -65,7 +65,7 @@ fun StatsPage(m: Model, room: PaddingValues) {
         if (h.error.isNotEmpty()) whole("error") { Small(h.error, LocalPalette.current.bad) }
         if (part == 4) { history(m) }
         else if (s == null) whole("busy") { Busy() }
-        else if (s.plays == 0) whole("none") { Blank(R.drawable.ic_l_chart_column, if (m.data.count == 0) "What you watch here is counted from now on. Older history comes in under Settings > Data." else "Nothing was watched in this time with this filter.") }
+        else if (s.plays == 0) whole("none") { Blank(R.drawable.ic_l_chart_column, if (s.total == 0) "What you watch here is counted from now on. Older history comes in under Settings > Data." else "Nothing was watched in this time with this filter.") }
         else when (part) {
             0 -> {
                 whole("tiles") { Tiles(s) }
@@ -191,7 +191,7 @@ private fun FilterSheet(m: Model, done: () -> Unit) = Sheet(done, whole = true) 
         pick("Kind", f.kind, listOf("all" to "Everything", "video" to "Videos", "short" to "Shorts", "live" to "Live")) { h.filter = f.copy(kind = it) }
         pick("Site", f.platform, listOf("youtube" to "YouTube", "twitch" to "Twitch", "all" to "Both")) { h.filter = f.copy(platform = it) }
         pick("Shortest watch", "${f.minMs}", listOf("0" to "Any length", "30000" to "30 s", "60000" to "1 min", "300000" to "5 min")) { h.filter = f.copy(minMs = it.toInt()) }
-        pick("Time of day", f.dayPart, listOf("all" to "Any", "morning" to "Morning", "afternoon" to "Afternoon", "evening" to "Evening", "night" to "Night")) { h.filter = f.copy(dayPart = it) }
+        pick("Time of day", f.dayPart, listOf("any" to "Any", "morning" to "Morning", "afternoon" to "Afternoon", "evening" to "Evening", "night" to "Night")) { h.filter = f.copy(dayPart = it) }
         pick("Days", f.days, listOf("all" to "All", "weekdays" to "Weekdays", "weekends" to "Weekend")) { h.filter = f.copy(days = it) }
         if (h.accounts.isNotEmpty()) pick("Profile", f.account, listOf("all" to "All") + h.accounts.map { it to it }) { h.filter = f.copy(account = it) }
     }

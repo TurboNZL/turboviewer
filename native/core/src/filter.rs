@@ -13,6 +13,13 @@ impl Default for Filter {
 fn day_of(s: &str) -> Option<Day> { let p: Vec<&str> = s.split('-').collect(); if s.len() != 10 || p.len() != 3 { return None; } Some(from_civil(p[0].parse().ok()?, p[1].parse().ok()?, p[2].parse().ok()?)) }
 
 impl Filter {
+    /// A word this code does not know would quietly match nothing, so it is refused.
+    pub fn check(&self) -> Result<(), String> {
+        for (name, now, all) in [("range", &self.range, &["all", "4w", "6m", "1y", "ytd", "custom"][..]), ("kind", &self.kind, &["all", "video", "short", "live"]), ("platform", &self.platform, &["all", "youtube", "twitch"]), ("dayPart", &self.day_part, &["any", "morning", "afternoon", "evening", "night"]), ("days", &self.days, &["all", "weekdays", "weekends"])] {
+            if !all.contains(&now.as_str()) { return Err(format!("The filter has no {name} \"{now}\"")); }
+        }
+        Ok(())
+    }
     pub fn range(&self, now: f64, tz: &Tz) -> Range {
         let back = |d: f64| Range { from: Some(now - d * DAY), to: None };
         match self.range.as_str() {

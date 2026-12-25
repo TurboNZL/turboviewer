@@ -65,3 +65,5 @@ fn linked_devices_exchange_and_strangers_are_refused() {
     let reply: Value = serde_json::from_str(r["reply"].as_str().unwrap()).unwrap(); let g = call(&mut a, "takePart", json!({ "text": reply["sealed"].to_string(), "pass": key })); assert_eq!((g["added"].as_u64(), g["link"]["address"].as_str()), (Some(1), Some("http://192.168.1.9:8765"))); // b0 is old: only what is new comes
     let no = call(&mut b, "answer", json!({ "body": json!({ "from": ib, "sealed": part }).to_string(), "peers": peers, "link": lb })); assert_eq!(no["reply"], ""); let bad = json!([{ "name": "PC", "id": ia, "key": "WRONG" }]); assert_eq!(call(&mut b, "answer", json!({ "body": json!({ "from": ia, "sealed": part }).to_string(), "peers": bad, "link": lb }))["reply"], "");
 }
+#[test]
+fn a_filter_word_nobody_knows_is_refused() { let mut c = loaded(&vectors()); let r = call(&mut c, "stats", json!({ "filter": { "dayPart": "all" } })); assert!(r["error"].as_str().unwrap().contains("dayPart"), "{r}"); }
