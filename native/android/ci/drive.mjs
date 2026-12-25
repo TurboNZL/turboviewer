@@ -33,7 +33,7 @@ await tap('Comments', 0.92, 0.75); await sleep(4000); shot('shorts-comments'); s
 sh('input swipe 500 1500 500 500 120'); await sleep(2500); await state('shorts-next');
 { const was = await short(); { const v = await page('/shorts'); if (v) await ask(v, 'clearInterval(window.__clip)'); } // the made-up clip restarts itself
   sh('input keyevent KEYCODE_BACK'); await sleep(2000); await tap('Settings', 0.9, 0.94); await sleep(2500); shot('shorts-left'); check('Shorts silent behind Settings', await playing('/shorts') === 0, await playing('/shorts'));
-  for (const s of ['Groove', 'Liquid Glass']) { await tap(s, 0.5, 0.4); await sleep(2500); } check('a new look starts no Short', await playing('/shorts') === 0, await playing('/shorts'));
+  await tap('Appearance', 0.15, 0.14); await sleep(2000); for (const s of ['Groove', 'Liquid Glass']) { await tap(s, 0.5, 0.4); await sleep(2500); shot('shorts-left-' + s.slice(0, 6).toLowerCase()); } check('a new look starts no Short', await playing('/shorts') === 0, await playing('/shorts'));
   await tap('Shorts', 0.3, 0.94); await sleep(3000); shot('shorts-returned'); const now = await short(); check('the same Short after coming back', !!was && was === now, `${was} ${now}`); }
 sh('input keyevent KEYCODE_HOME'); await sleep(3000); shot('shorts-pip'); await sleep(4000); shot('shorts-pip-later'); open(); await sleep(2500); shot('shorts-back');
 sh('input keyevent KEYCODE_BACK'); await sleep(2000); shot('home-again');
