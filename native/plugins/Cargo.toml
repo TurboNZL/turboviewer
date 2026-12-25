@@ -1,0 +1,21 @@
+[package]
+name = "turbo-plugins"
+version = "0.1.0"
+edition = "2021"
+description = "Runs TurboSuite plugins (one JavaScript file each) the same way on a phone, a computer and a server"
+
+[features]
+# a plain blocking way to fetch, for a program that has none of its own (the phone app fetches with Android's)
+net = ["dep:ureq"]
+android = ["rquickjs/bindgen"]
+
+[dependencies]
+rquickjs = "0.15"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+url = "2"
+ureq = { version = "3", optional = true }
+
+[[example]]
+name = "ask"
+required-features = ["net"]
