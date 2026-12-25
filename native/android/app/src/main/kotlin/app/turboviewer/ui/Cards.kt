@@ -1,6 +1,12 @@
 // A video in a list, and the pages that are lists of them.
 package app.turboviewer.ui
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -136,10 +142,22 @@ fun VideoCard(m: Model, c: Card, menu: (Card, Rect) -> Unit, modifier: Modifier 
                 Text(c.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Facts(c.channel, c.views, c.age)
             }
-            IconKey(R.drawable.ic_l_ellipsis_vertical, "More about ${c.title}", Modifier.spot(key), size = 40.dp, bare = true) { menu(c, key.rect) }
+            MoreKey("More about ${c.title}", key) { menu(c, key.rect) }
         }
     }
 }
+/** The three dots: bare at rest, a face of its own under the finger and while its menu is open. */
+@Composable
+fun MoreKey(name: String, spot: Spot, run: () -> Unit) {
+    val p = LocalPalette.current; val l = LocalLook.current; val menus = LocalMenus.current
+    val source = remember { MutableInteractionSource() }; val pressed by source.collectIsPressedAsState()
+    val on = pressed || menus.open?.from == spot.rect && spot.rect != Rect.Zero
+    val lit by animateFloatAsState(if (on) 1f else 0f, tween(if (on) 60 else 240), label = "lit")
+    val r by animateFloatAsState(if (l.expressive) (if (pressed) 10f else if (on) 24f else 16f) else if (l.glass) 24f else minOf(l.control.value, 24f), spring(dampingRatio = 0.6f, stiffness = 800f), label = "round")
+    val shape = RoundedCornerShape(r.coerceAtLeast(0f).dp); val fill = if (l.expressive) p.ex.sc else p.fg.copy(alpha = 0.14f)
+    Box(Modifier.spot(spot).squeeze(source, 0.92f).size(48.dp).clip(shape).background(fill.copy(alpha = fill.alpha * lit)).border(1.5.dp, p.accent.copy(alpha = 0.7f * lit), shape).clickable(source, null, role = Role.Button, onClick = run), contentAlignment = Alignment.Center) { Glyph(R.drawable.ic_l_ellipsis_vertical, name, Modifier.size(24.dp), if (on) p.fg else p.muted) }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun Modifier.combinedClickableOnce(run: () -> Unit) = combinedClickable(onClick = run)

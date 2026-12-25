@@ -11,11 +11,11 @@
 import { shortCount } from '../core/numbers.ts';
 import { dateWords } from '../core/dates.ts';
 import { activeVideo } from './active-video.ts';
-import { playerCall, spaNavigate, ytCfg } from './player-api.ts';
-import { findCommentsToken, parseComments, safePicture } from '../core/comments.ts';
+import { playerCall, playerInfo, spaNavigate, ytCfg } from './player-api.ts';
+import { replyKey, findCommentsToken, parseComments, safePicture } from '../core/comments.ts';
 
 type Ev = Record<string, string | number | boolean>;
-interface Bridge { shorts?(json: string): void; shortsComments?(json: string): void; event?(json: string): void }
+interface Bridge { shorts?(json: string): void; shortsComments?(json: string): void; shortsGlow?(json: string): void; event?(json: string): void }
 interface Meta { title?: string; channel?: string; channelId?: string; views?: string; likes?: string; length?: number; desc?: string; date?: string }
 type W = Window & typeof globalThis & {
   TVBridge?: Bridge; __TV_OWN_SHORTS?: boolean; __tvOwnShortsOn?: boolean; __tvOwnShorts?: (on: boolean) => void; __tvShortsCmd?: (json: string) => void;
@@ -139,13 +139,36 @@ export function startShortsPage(w: W, report: (e: Ev) => void): void {
       canLike: !!lb, canComment: true, desc: (m.desc || '').slice(0, 5000), date: dateWords(m.date || ''), // (16 Dec) for the description sheet
       t: v ? Math.round(v.currentTime * 10) / 10 : 0, d: v && isFinite(v.duration) ? Math.round(v.duration * 10) / 10 : (m.length || 0),
       paused: v ? v.paused : true, muted: v ? v.muted : false, vol: v ? Math.round(v.volume * 100) : 100, waiting: v ? v.readyState < 3 && !v.paused : false,
+      // what a swipe leads to, so that the app can show it under the finger (the app's own screen only)
+      next: ahead(id), prev: target(-1, id), rate: v ? v.playbackRate : 1, ...player(),
     };
     const key = JSON.stringify({ ...st, t: 0 });
     const now = Date.now();
     if (key !== last || now - lastSent > 450) { last = key; lastSent = now; send(st); }
   };
+  /** The next few Shorts in YouTube's order. */
+  const ahead = (id: string): string[] => { const out: string[] = []; let at = id; for (let i = 0; i < 3; i++) { const n = target(1, at); if (!n || n === id || out.includes(n)) break; out.push(n); at = n; } return out; };
+  const player = () => { const p = playerInfo(doc); return { q: p.q, qs: p.qs, cc: p.cc }; };
   const send = (st: unknown) => { try { { const a = JSON.stringify(st); w.TVBridge?.shorts?.(a); } } catch { /* the bridge comes later */ } };
   w.setInterval(publish, 250);
+  // The app fills what the Short leaves of the screen (behind the clock and the dock) with its own colours: a tiny picture of it, and where it lies.
+  let small: CanvasRenderingContext2D | null = null, glowKey = '', glowT = -1;
+  w.setInterval(() => {
+    if (!w.TVBridge?.shortsGlow || !own || !onShorts()) return;
+    const v = activeVideo(doc) as HTMLVideoElement | null;
+    if (!v || v.readyState < 2 || !v.videoWidth || !v.videoHeight) return;
+    const r = v.getBoundingClientRect(), k = Math.min(r.width / v.videoWidth, r.height / v.videoHeight), vw = v.videoWidth * k, vh = v.videoHeight * k;
+    const at = [r.left + (r.width - vw) / 2, r.top + (r.height - vh) / 2, vw, vh].map(Math.round);
+    const id = shortIdOf(w.location.pathname), k2 = id + at.join();
+    if (k2 === glowKey && v.currentTime === glowT) return;
+    glowKey = k2; glowT = v.currentTime;
+    try {
+      if (!small) { const c = doc.createElement('canvas'); c.width = 18; c.height = 32; small = c.getContext('2d', { willReadFrequently: true }); }
+      if (!small) return;
+      small.drawImage(v, 0, 0, 18, 32);
+      w.TVBridge.shortsGlow(JSON.stringify({ id, at, pic: small.canvas.toDataURL('image/jpeg', 0.6) }));
+    } catch { /* a picture the page may not read */ }
+  }, 300);
   // On a computer (desktop-own.ts sets __tvDeskShorts): a Short that stops by itself while it starts, or as TurboViewer's screen appears over it, is started
   // again, at most twice per Short, and what paused it goes in the report (owner, round 19: "when it does load the shorts stop playing").
   let startedAt = 0, startedId = '', resumes = 0;
@@ -231,7 +254,7 @@ export function startShortsPage(w: W, report: (e: Ev) => void): void {
     return JSON.parse(await r.text());
   };
   const sendComments = (o: unknown) => { try { { const a = JSON.stringify(o); w.TVBridge?.shortsComments?.(a); } } catch { /* ignore */ } };
-  const comments = async (id: string, token: string) => {
+  const comments = async (id: string, token: string, rk = '') => {
     const started = Date.now();
     try {
       if (!cfg('INNERTUBE_CONTEXT')) throw new Error('no context');
@@ -241,17 +264,17 @@ export function startShortsPage(w: W, report: (e: Ev) => void): void {
         if (!t) { sendComments({ id, items: [], next: '', count: '', state: 'off' }); report({ e: 'comments', ok: 'no-token' }); return; }
       }
       const page = parseComments(await innertube({ continuation: t }));
-      sendComments({ id, ...page, more: !!token, state: 'ok' });
+      sendComments({ id, ...page, more: !!token, state: 'ok', ...(rk ? { rk } : {}) });
       report({ e: 'comments', ok: 'yes', n: page.items.length, more: !!page.next, ms: Date.now() - started });
     } catch (err) {
-      sendComments({ id, items: [], next: '', count: '', more: !!token, state: 'failed' });
+      sendComments({ id, items: [], next: '', count: '', more: !!token, state: 'failed', ...(rk ? { rk } : {}) });
       report({ e: 'comments', ok: 'no', why: String((err as Error)?.message || 'error').slice(0, 40) });
     }
   };
 
   // ---- what the app's screen asks ----
   w.__tvShortsCmd = (json) => {
-    let c: { a?: string; t?: number; token?: string; r?: number; v?: number };
+    let c: { a?: string; t?: number; token?: string; r?: number; v?: number; rk?: string; q?: string };
     try { c = JSON.parse(json) as typeof c; } catch { return; }
     const v = activeVideo(doc) as HTMLVideoElement | null;
     switch (c.a) {
@@ -259,7 +282,9 @@ export function startShortsPage(w: W, report: (e: Ev) => void): void {
       case 'play': w.__tvPlayPauseAt = Date.now(); void v?.play()?.catch(() => {}); break;
       case 'pause': w.__tvPlayPauseAt = Date.now(); v?.pause(); break;
       // (16 Dec, owner) hold a side of the Short for 2x while held
-      case 'rate': if (v && (c.r === 1 || c.r === 2)) v.playbackRate = c.r; break;
+      case 'rate': if (v && typeof c.r === 'number' && c.r >= 0.25 && c.r <= 2) v.playbackRate = c.r; break;
+      case 'quality': if (typeof c.q === 'string' && /^(auto|hd\d{3,4}|large|medium|small|tiny)$/.test(c.q)) { playerCall(doc, 'setPlaybackQualityRange', c.q, c.q); playerCall(doc, 'setPlaybackQuality', c.q); } break;
+      case 'cc': playerCall(doc, 'toggleSubtitles'); break;
       case 'seek': if (v && typeof c.t === 'number' && isFinite(c.t)) v.currentTime = Math.max(0, Math.min(c.t, (v.duration || c.t) - 0.2)); break;
       case 'mute': w.__tvPlayPauseAt = Date.now(); if (v) v.muted = !v.muted; break;
       // the sound key slid sideways: the element and YouTube's own player, so YouTube does not set it back
@@ -268,7 +293,7 @@ export function startShortsPage(w: W, report: (e: Ev) => void): void {
       case 'dislike': dislikeButton()?.click(); w.setTimeout(publish, 300); w.setTimeout(publish, 1200); break;
       case 'next': go(1); break;
       case 'prev': go(-1); break;
-      case 'comments': void comments(shortIdOf(w.location.pathname), typeof c.token === 'string' ? c.token : ''); break;
+      case 'comments': void comments(shortIdOf(w.location.pathname), typeof c.token === 'string' ? c.token : '', replyKey(c.rk)); break;
       case 'channel': { const id = meta(shortIdOf(w.location.pathname)).channelId; if (id && /^UC[\w-]{20,24}$/.test(id)) w.location.assign('/channel/' + id); break; }
       default: break;
     }

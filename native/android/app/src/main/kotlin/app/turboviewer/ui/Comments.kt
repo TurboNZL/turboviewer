@@ -1,6 +1,9 @@
 // Comments under a video or a Short.
 package app.turboviewer.ui
 
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -28,6 +31,8 @@ fun ColumnScope.Comments(m: Model, short: Boolean) {
     /** The comment being answered; an empty one is a new comment. */
     var writing by remember { mutableStateOf<Comment?>(null) }
     var fresh by remember { mutableStateOf(false) }
+    /** The comments whose replies are put away again. */
+    val shut = remember(t.id) { mutableStateListOf<String>() }
     LaunchedEffect(t.id) { if (t.state.isEmpty() && !t.busy) m.loadComments(short) }
     LaunchedEffect(list, t.next) { snapshotFlow { (list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= list.layoutInfo.totalItemsCount - 4 }.collect { if (it && t.next.isNotEmpty() && !t.busy) m.loadComments(short, t.next) } }
     if (!short && t.state == "ok" && !fresh && writing == null) KButton("Write one", Modifier.padding(horizontal = 6.dp)) { fresh = true }
@@ -35,11 +40,17 @@ fun ColumnScope.Comments(m: Model, short: Boolean) {
     LazyColumn(Modifier.weight(1f).fillMaxWidth(), list, PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         for (c in t.items) {
             item("c" + c.cid.ifEmpty { c.author + c.text }) { One(m, c, short) { writing = c; fresh = false } }
-            val r = t.replies[c.rt]
-            if (r != null && c.rt.isNotEmpty()) {
-                items(r.items, { "r" + c.cid + it.cid.ifEmpty { it.author + it.text } }) { Box(Modifier.padding(start = 46.dp)) { One(m, it, short) { writing = it; fresh = false } } }
-                if (r.next.isNotEmpty()) item("m" + c.rt) { Box(Modifier.padding(start = 46.dp)) { Replies("More replies") { m.loadComments(short, r.next, c.rt) } } }
-            } else if (c.rt.isNotEmpty() && c.replies.isNotEmpty()) item("s" + c.rt) { Box(Modifier.padding(start = 46.dp)) { Replies(c.replies + if (c.replies.last().isLetter() && ' ' in c.replies) "" else if (c.replies == "1") " reply" else " replies") { m.loadComments(short, c.rt, c.rt) } } }
+            if (c.rt.isEmpty()) continue
+            val r = t.replies[c.rt]; val open = r != null && c.rt !in shut
+            // the line stays where it was pressed, and a second press puts the replies away again
+            if (c.replies.isNotEmpty() || r != null) item("s" + c.rt) { Under(Modifier.animateItem()) { Replies(if (c.replies.isEmpty()) "Replies" else c.replies + if (c.replies.last().isLetter() && ' ' in c.replies) "" else if (c.replies == "1") " reply" else " replies", open) {
+                if (r == null) m.loadComments(short, c.rt, c.rt) else if (open) shut.add(c.rt) else shut.remove(c.rt)
+            } } }
+            if (r == null || !open) continue
+            items(r.items, { "r" + c.cid + it.cid.ifEmpty { it.author + it.text } }) { Under(Modifier.animateItem()) { One(m, it, short) { writing = it; fresh = false } } }
+            if (r.busy) item("b" + c.rt) { Under { Loading(Modifier.size(28.dp)) } }
+            else if (r.state == "failed") item("f" + c.rt) { Under { Replies("YouTube did not send them. Try again", null) { m.loadComments(short, r.next.ifEmpty { c.rt }, c.rt) } } }
+            else if (r.next.isNotEmpty()) item("m" + c.rt) { Under { Replies("More replies", null) { m.loadComments(short, r.next, c.rt) } } }
         }
         // a name of its own while it is alone: the list stays with the line it shows, and would open at its end
         item(if (t.items.isEmpty()) "alone" else "end") {
@@ -53,10 +64,14 @@ fun ColumnScope.Comments(m: Model, short: Boolean) {
     }
 }
 
-/** One quiet line under a comment, not a button to look at. */
 @Composable
-private fun Replies(text: String, open: () -> Unit) = Row(Modifier.offset(y = (-10).dp).clip(CircleShape).clickable(role = Role.Button, onClick = open).padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-    val p = LocalPalette.current; Glyph(R.drawable.ic_l_chevron_down, null, Modifier.size(14.dp), p.accent); Text(text, color = p.accent, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+private fun Under(modifier: Modifier = Modifier, content: @Composable () -> Unit) = Box(modifier.padding(start = 46.dp)) { content() }
+
+/** One quiet line under a comment, not a button to look at. `open`: whether what it opens is open; null when it only fetches. */
+@Composable
+private fun Replies(text: String, open: Boolean?, run: () -> Unit) = Row(Modifier.offset(y = (-10).dp).clip(CircleShape).clickable(role = Role.Button, onClick = run).padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    val p = LocalPalette.current; val turn by animateFloatAsState(if (open == true) 180f else 0f, spring(dampingRatio = 0.7f, stiffness = 500f), label = "turn")
+    Glyph(R.drawable.ic_l_chevron_down, null, Modifier.size(14.dp).graphicsLayer { rotationZ = turn }, p.accent); Text(text, color = p.accent, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
 }
 
 @Composable

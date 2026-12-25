@@ -40,20 +40,23 @@ data class About(val id: String, val title: String, val channel: String, val cha
     }
 }
 
-data class Short(val about: About, val t: Double, val d: Double, val paused: Boolean, val muted: Boolean, val vol: Int, val waiting: Boolean, val comments: String, val canComment: Boolean) {
-    companion object { fun of(o: JSONObject) = Short(About.of(o), o.optDouble("t", 0.0), o.optDouble("d", 0.0), o.optBoolean("paused"), o.optBoolean("muted"), o.optInt("vol", 100), o.optBoolean("waiting"), o.text("comments"), o.optBoolean("canComment")) }
+data class Short(val about: About, val t: Double, val d: Double, val paused: Boolean, val muted: Boolean, val vol: Int, val waiting: Boolean, val comments: String, val canComment: Boolean, /** the ones YouTube has lined up */ val next: List<String>, val prev: String, val rate: Double, val q: String, val qs: List<String>, val cc: Boolean) {
+    companion object { fun of(o: JSONObject) = Short(About.of(o), o.optDouble("t", 0.0), o.optDouble("d", 0.0), o.optBoolean("paused"), o.optBoolean("muted"), o.optInt("vol", 100), o.optBoolean("waiting"), o.text("comments"), o.optBoolean("canComment"), o.optJSONArray("next").words(), o.text("prev"), o.optDouble("rate", 1.0), o.text("q"), o.optJSONArray("qs").words(), o.optBoolean("cc")) }
 }
 
 data class Comment(val author: String, val text: String, val likes: String, val `when`: String, val avatar: String, val replies: String, val pinned: Boolean, val hearted: Boolean, val creator: Boolean, val rt: String, val cid: String, val liked: Boolean, val disliked: Boolean) {
     companion object { fun of(o: JSONObject) = Comment(o.text("author"), o.text("text"), o.text("likes"), o.text("when"), o.text("avatar"), o.text("replies").takeIf { it != "0" } ?: "", o.optBoolean("pinned"), o.optBoolean("hearted"), o.optBoolean("creator"), o.text("rt"), o.text("cid"), o.optBoolean("liked"), o.optBoolean("disliked")) }
 }
 
+/** The colours of the Short on screen, as a tiny picture, and where its video lies in YouTube's page (left, top, width, height in dp). */
+class Glow(val pic: androidx.compose.ui.graphics.ImageBitmap, val at: List<Float>)
+
 /** A video's comments as far as they are loaded; `replies` by the comment they belong to. */
 data class Talk(val id: String = "", val state: String = "", val items: List<Comment> = emptyList(), val next: String = "", val count: String = "", val replies: Map<String, Talk> = emptyMap(), val busy: Boolean = false) {
     fun with(o: JSONObject): Talk {
         val got = o.optJSONArray("items").objects().map(Comment::of); val id = o.text("id"); val rk = o.text("rk")
         val base = if (id == this.id || id.isEmpty()) this else Talk(id)
-        if (rk.isNotEmpty()) { val r = base.replies[rk] ?: Talk(); return base.copy(replies = base.replies + (rk to Talk(rk, o.text("state"), (r.items + got).distinctBy { it.cid.ifEmpty { it.author + it.text } }, o.text("next")))) }
+        if (rk.isNotEmpty()) { val r = base.replies[rk] ?: Talk(); return base.copy(replies = base.replies + (rk to Talk(rk, o.text("state"), (r.items + got).distinctBy { it.cid.ifEmpty { it.author + it.text } }, if (o.text("state") == "failed") r.next else o.text("next")))) }
         val more = o.optBoolean("more")
         return base.copy(id = id, state = o.text("state"), items = if (more) (base.items + got).distinctBy { it.cid.ifEmpty { it.author + it.text } } else got, next = o.text("next"), count = o.text("count").substringBefore(' ').ifEmpty { base.count }, busy = false)
     }

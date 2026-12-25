@@ -120,10 +120,10 @@ impl Core {
             // the screens described here (turbo-screens): which settings one reads, what is on it, and what using a part does
             "screenKeys" => json!({ "keys": settings::KEYS }),
             "screen" => match text(a, "name") {
-                "settings" => json!(self.settings(a).screen(&self.settings_tab)),
+                "settings" => json!(self.settings(a).screen(&self.settings_tab)), "twitch" => json!(settings::twitch(&a["app"])),
                 n => { let vis = books::visible(&self.watches, &self.imports); let w = stats_screen::World { watches: &vis, all: &self.watches, kept: &a["kept"], tz: &self.tz, now }; match n { "stats" => json!(w.screen(&self.stats)), "you" => json!(you::screen(&vis, &a["kept"], &a["app"], &self.tz, now)), "channel" => json!(w.channel(&self.stats, text(a, "id"))), _ => return Err(format!("the core has no screen \"{n}\"")) } }
             },
-            "act" => json!({ "deeds": match (text(a, "name"), text(a, "act")) { ("settings", "tab") => { self.settings_tab = text(a, "value").into(); vec![] } ("settings", _) => self.settings(a).act(a)?, ("stats", _) => self.stats.act(a)?, ("you", _) => you::go(a)?, _ => stats_screen::go(a)? } }),
+            "act" => json!({ "deeds": match (text(a, "name"), text(a, "act")) { ("settings", "tab") => { self.settings_tab = text(a, "value").into(); vec![] } ("settings" | "twitch", _) => self.settings(a).act(a)?, ("stats", _) => self.stats.act(a)?, ("you", _) => you::go(a)?, _ => stats_screen::go(a)? } }),
             _ => return Err(format!("the core has no \"{name}\"")),
         })
     }

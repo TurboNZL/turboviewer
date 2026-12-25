@@ -29,6 +29,9 @@ fn every_action_on_every_tab_is_answered() {
         let mut all = vec![]; acts(&s, &mut all);
         for x in all.iter().filter(|x| x["act"] != "tab") { n += 1; let r = call(&mut c, "act", json!({ "name": "settings", "act": x["act"], "of": x["of"], "value": true, "fields": {}, "kept": kept, "app": a })); assert!(r["deeds"].as_array().is_some_and(|d| !d.is_empty()), "{x} gave {r}"); }
     } }
+    // the Twitch side has its own; nothing of Twitch's is left on the YouTube side but the icon and the history
+    let s = call(&mut c, "screen", json!({ "name": "twitch", "kept": kept, "app": app() })); let mut all = vec![]; acts(&s, &mut all); assert_eq!(all.len(), 2);
+    for x in &all { let r = call(&mut c, "act", json!({ "name": "twitch", "act": x["act"], "of": x["of"], "value": true, "kept": kept, "app": app() })); assert_eq!(r["deeds"].as_array().map(Vec::len), Some(1), "{x} gave {r}"); }
     let mut locked = app(); locked["locked"] = json!(true); let s = at(&mut c, "data", &kept, &locked); assert_eq!(s["asking"]["ask"]["field"]["secret"], true);
     assert!(n > 60);
     // Stats, over the made-up history the extension's own tests use, reading what changes the screen as well as what leaves it
@@ -46,7 +49,7 @@ fn every_action_on_every_tab_is_answered() {
     let s = call(&mut c, "screen", json!({ "name": "channel", "id": some["key"], "now": now, "kept": {} })); assert_eq!(parts(&s)[0]["title"], some["name"]);
     let last = v["watches"].as_array().unwrap().iter().filter_map(|w| w["ts"].as_f64()).fold(0.0, f64::max);
     let s = call(&mut c, "screen", json!({ "name": "you", "now": last, "kept": {}, "app": app() })); kinds.extend(parts(&s).iter().map(|p| p["part"].as_str().unwrap().to_string())); assert_eq!(parts(&s)[1]["part"], "numbers", "today has figures");
-    let mut all = vec![]; acts(&s, &mut all); assert!(all.len() > 12); for x in &all { let r = call(&mut c, "act", json!({ "name": "you", "act": x["act"], "of": x["of"] })); assert_eq!(r["deeds"].as_array().map(Vec::len), Some(1), "{x} gave {r}"); }
+    let mut all = vec![]; acts(&s, &mut all); assert!(all.len() > 8); assert!(!s.to_string().contains("Who is live")); for x in &all { let r = call(&mut c, "act", json!({ "name": "you", "act": x["act"], "of": x["of"] })); assert_eq!(r["deeds"].as_array().map(Vec::len), Some(1), "{x} gave {r}"); }
     use_it(&mut c, &act_json("filter", json!("kind")), json!("live")); use_it(&mut c, &act_json("filter", json!("text")), json!("no such thing")); kinds.extend(parts(&stats(&mut c)).iter().map(|p| p["part"].as_str().unwrap().to_string()));
     assert_eq!(kinds, Part::VARIANTS.iter().map(|x| x.to_string()).collect(), "a part nobody uses, or one that was not tried");
 }

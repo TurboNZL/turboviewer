@@ -11,7 +11,7 @@ import { pickQuality } from '../core/look.ts';
 import { commentAct, type CommentAct, type CommentDone } from './yt-comments.ts';
 import { playerVideo } from './active-video.ts';
 import { playerCall, playerInfo, spaNavigate, ytCfg } from './player-api.ts';
-import { findCommentsToken, parseComments, safePicture } from '../core/comments.ts';
+import { replyKey, findCommentsToken, parseComments, safePicture } from '../core/comments.ts';
 
 type Api = HTMLElement & { getAvailableQualityLevels?: () => string[]; getPlaybackQuality?: () => string; setPlaybackQualityRange?: (a: string, b?: string) => void; setPlaybackQuality?: (q: string) => void; toggleSubtitles?: () => void; isSubtitlesOn?: () => boolean };
 type W = Window & { TVBridge?: { watch?: (j: string) => void; watchInfo?: (j: string) => void; watchComments?: (j: string) => void; event?: (j: string) => void }; __tvWatchCmd?: (j: string) => void; ytcfg?: { get?: (k: string) => unknown; data_?: Record<string, unknown> } };
@@ -127,7 +127,7 @@ export function runWatchCommand(doc: Document, c: { a?: string; t?: number; d?: 
     return;
   }
   if (c.a === 'upmore') { doc.dispatchEvent(new CustomEvent('tv-watch-more')); return; } // feed-collect.ts, in YouTube's own page world
-  if (c.a === 'comments') { void comments?.(typeof c.token === 'string' ? c.token : '', typeof c.rk === 'string' && /^r\d{1,5}$/.test(c.rk) ? c.rk : ''); return; }
+  if (c.a === 'comments') { void comments?.(typeof c.token === 'string' ? c.token : '', replyKey(c.rk)); return; }
   if (c.a === 'channel') { const m = meta(doc, idOf(doc)); if (m.channelId && /^UC[\w-]{20,24}$/.test(m.channelId)) { const to = '/channel/' + m.channelId; // (16 Dec) YouTube's own in-page move first: a full load flashed
     let ok = false; try { ok = spaNavigate(doc, to); } catch { /* fall back */ } if (!ok) w.location.assign(to); } return; }
   if (c.a === 'open') { const p = c.path; if (typeof p === 'string' && /^\/(watch\?v=[\w-]{6,20}|shorts\/[\w-]{6,20})$/.test(p)) { const g = (w as unknown as { __tvGo?: (p: string) => void }).__tvGo; g ? g(p) : w.location.assign(p); } return; }

@@ -61,11 +61,11 @@ class Described(private val m: Model) {
             Deed.unlock -> if (d.isNull("pass")) h.locked = null else h.unlock(d.text("pass"))
             Deed.lookUp -> h.check(d.optBoolean("shorts"))
             Deed.stopLookUp -> h.stopCheck()
-            Deed.visit -> when (val p = d.text("place")) { "twitch" -> m.open(Page.Twitch()); "twitchSite" -> m.open(Page.Twitch().apply { site = "https://m.twitch.tv/" }); "twitchSignIn" -> m.open(Page.Twitch().apply { site = "https://m.twitch.tv/login" }); "signIn" -> m.signIn(Tube.Who.SIGN_IN); "switchAccount" -> m.signIn(Tube.Who.ACCOUNT); "switchChannel" -> m.signIn(Tube.Who.CHANNEL); else -> m.say("This app has no place $p") }
+            Deed.visit -> when (val p = d.text("place")) { "twitch" -> m.openTwitch(); "twitchSite" -> m.openTwitch(""); "twitchSignIn" -> m.openTwitch("login"); "signIn" -> m.signIn(Tube.Who.SIGN_IN); "switchAccount" -> m.signIn(Tube.Who.ACCOUNT); "switchChannel" -> m.signIn(Tube.Who.CHANNEL); else -> m.say("This app has no place $p") }
             Deed.play -> m.openPath(d.text("path"))
             Deed.list -> m.openPath(d.text("path"), d.text("title"))
             Deed.channel -> m.openChannel(d.text("path"), d.text("name"), d.text("pic"))
-            Deed.twitch -> m.open(Page.Twitch(d.text("login")))
+            Deed.twitch -> m.openTwitch(d.text("login"))
             Deed.screen -> m.open(Page.Told(d.text("name"), d.text("id"), d.text("title")))
             Deed.scan -> m.act.scanCode()
             Deed.showCode -> l.show()
