@@ -1,0 +1,86 @@
+// Comments under a video or a Short.
+package app.turboviewer.ui
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import app.turboviewer.Comment
+import app.turboviewer.Model
+import app.turboviewer.R
+import turbonzl.kit.*
+
+@Composable
+fun ColumnScope.Comments(m: Model, short: Boolean) {
+    val t = if (short) m.shortThread else m.thread
+    val list = rememberLazyListState()
+    /** The comment being answered; an empty one is a new comment. */
+    var writing by remember { mutableStateOf<Comment?>(null) }
+    var fresh by remember { mutableStateOf(false) }
+    LaunchedEffect(t.id) { if (t.state.isEmpty() && !t.busy) m.loadComments(short) }
+    LaunchedEffect(list, t.next) { snapshotFlow { (list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= list.layoutInfo.totalItemsCount - 4 }.collect { if (it && t.next.isNotEmpty() && !t.busy) m.loadComments(short, t.next) } }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("Comments" + if (t.count.isEmpty()) "" else "  ${t.count}", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+        if (!short && t.state == "ok") KButton("Write one") { fresh = true; writing = null }
+    }
+    if (fresh || writing != null) Write(m, writing) { fresh = false; writing = null }
+    LazyColumn(Modifier.weight(1f).fillMaxWidth(), list, PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        for (c in t.items) {
+            item("c" + c.cid.ifEmpty { c.author + c.text }) { One(m, c, short) { writing = c; fresh = false } }
+            val r = t.replies[c.rt]
+            if (r != null && c.rt.isNotEmpty()) {
+                items(r.items, { "r" + c.cid + it.cid.ifEmpty { it.author + it.text } }) { Box(Modifier.padding(start = 46.dp)) { One(m, it, short) { writing = it; fresh = false } } }
+                if (r.next.isNotEmpty()) item("m" + c.rt) { Box(Modifier.padding(start = 46.dp)) { KButton("More replies") { m.loadComments(short, r.next, c.rt) } } }
+            } else if (c.rt.isNotEmpty() && c.replies.isNotEmpty()) item("s" + c.rt) { Box(Modifier.padding(start = 46.dp)) { KButton("Show ${c.replies}" + if (c.replies.all { it.isDigit() }) (if (c.replies == "1") " reply" else " replies") else "") { m.loadComments(short, c.rt, c.rt) } } }
+        }
+        item("end") {
+            when {
+                t.busy || t.state.isEmpty() -> Busy()
+                t.state == "off" -> Sorry("Comments are turned off.", null)
+                t.state == "failed" -> Sorry("YouTube did not send the comments.") { m.loadComments(short) }
+                t.items.isEmpty() -> Sorry("No comments yet.", null)
+            }
+        }
+    }
+}
+
+@Composable
+private fun One(m: Model, c: Comment, short: Boolean, reply: () -> Unit) {
+    val p = LocalPalette.current
+    var liked by remember(c.cid, c.liked) { mutableStateOf(c.liked) }
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Face(if (m.flag("channelPics", true)) c.avatar else "", c.author.removePrefix("@"), 36.dp)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            if (c.pinned) Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) { Glyph(R.drawable.ic_l_pin, null, Modifier.size(12.dp), p.muted); Small("Pinned") }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Text(c.author, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = if (c.creator) p.accent else p.fg); Small(c.`when`) }
+            Text(c.text, style = MaterialTheme.typography.bodyMedium)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                // the Shorts page has no buttons we can press for the person yet
+                if (!short && c.cid.isNotEmpty()) IconKey(R.drawable.ic_l_thumbs_up, if (liked) "Take the like back" else "Like", size = 36.dp, bare = true, ink = if (liked) p.accent else p.muted) { liked = !liked; m.commentAct("like", c.cid) { if (!it) liked = !liked } }
+                if (c.likes.isNotEmpty()) Small(if (short) "${c.likes} likes" else c.likes)
+                if (!short && c.cid.isNotEmpty()) IconKey(R.drawable.ic_l_reply, "Reply", size = 36.dp, bare = true, ink = p.muted, onClick = reply)
+                if (c.hearted) Glyph(R.drawable.ic_l_heart, "Liked by the creator", Modifier.padding(start = 6.dp).size(14.dp), p.bad)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Write(m: Model, to: Comment?, done: () -> Unit) {
+    var text by remember(to) { mutableStateOf("") }
+    var sending by remember { mutableStateOf(false) }
+    Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        KField(text, { text = it }, if (to == null) "Your comment" else "Reply to ${to.author}", Modifier.fillMaxWidth(), single = false)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            KButton("Cancel", onClick = done)
+            KButton(if (sending) "Sending…" else "Send", strong = true, enabled = text.isNotBlank() && !sending) { sending = true; m.commentAct(if (to == null) "new" else "reply", to?.cid.orEmpty(), text.trim()) { ok -> sending = false; if (ok) { m.say("Sent"); done() } } }
+        }
+    }
+}

@@ -69,6 +69,8 @@ android {
     sourceSets {
         // The web half (stats page, recorder, ad-blocking script) is built by `node scripts/build.mjs` into dist/android-assets/web.
         main.assets.srcDir rootProject.file('../dist/android-assets')
+        // everything without a screen, shared with the native app (native/android)
+        main.java.srcDir rootProject.file('shared/java')
     }
 }
 

@@ -1,0 +1,276 @@
+package app.turboviewer
+
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+import turbonzl.kit.Look
+import turbonzl.kit.Palette
+import turbonzl.kit.hex
+import turbonzl.kit.readPalettes
+
+enum class Tab(val label: String, val icon: Int) {
+    HOME("Home", R.drawable.ic_l_house), SHORTS("Shorts", R.drawable.ic_l_square_play), YOU("You", R.drawable.ic_l_circle_user_round), STATS("Stats", R.drawable.ic_l_chart_column), SETTINGS("Settings", R.drawable.ic_l_settings)
+}
+
+/** A screen opened on top of a tab. */
+sealed class Page(val title: String) {
+    /** One of YouTube's lists, in our cards. `feed`: the name its cards come back under. */
+    class Listing(title: String, val path: String, val feed: String, val channelId: String = "", pic: String = "") : Page(title) {
+        var cards by mutableStateOf<List<Card>?>(null)
+        var more by mutableStateOf(false)
+        var busy by mutableStateOf(true)
+        var late by mutableStateOf(false)
+        val pic = pic
+    }
+    class Bell : Page("Notifications")
+    /** `channel`: a login to open at once (a go-live alert). */
+    class Twitch(val channel: String = "") : Page("Twitch") { var site by mutableStateOf(channel.ifEmpty { null }?.let { "https://m.twitch.tv/$it" }) }
+    class Channel(val top: Top) : Page(top.label)
+}
+
+class Notice(val message: String, val undo: (() -> Unit)? = null)
+
+/** Everything the screens show and do. Lives as long as the window. */
+class Model(val act: MainActivity, val data: Data, val scope: CoroutineScope) : TubeEvents {
+    lateinit var tube: Tube
+    val history = History(this)
+    val links = Links(this)
+    val twitch = TwitchLive(this)
+
+    // ---- where we are ----
+    var tab by mutableStateOf(Tab.HOME); private set
+    val stack = mutableStateListOf<Page>()
+    val page: Page? get() = stack.lastOrNull()
+    var place by mutableStateOf(Place.NONE); private set
+    var mini by mutableStateOf(false); private set
+    var full by mutableStateOf(false); private set
+    var pip by mutableStateOf(false)
+    var notice by mutableStateOf<Notice?>(null); private set
+    /** Rises when a tab is pressed while it is open: its list goes back to the top. */
+    var toTop by mutableStateOf(0)
+    private var noticeAt = 0
+
+    fun say(text: String, undo: (() -> Unit)? = null) { notice = Notice(text, undo); val n = ++noticeAt; scope.launch { delay(if (undo == null) 3500 else 6000); if (n == noticeAt) notice = null } }
+    fun hush() { notice = null }
+    private fun sync() { place = tube.place; mini = tube.mini; full = tube.full; act.barsChanged() }
+
+    fun visit(t: Tab) {
+        if (t == Tab.SHORTS) { openShorts("/shorts"); return }
+        val again = t == tab && page == null && place == Place.NONE
+        leaveVideo()
+        stack.clear(); tab = t
+        if (again) { toTop++; if (t == Tab.HOME) refreshHome() }
+    }
+    fun open(p: Page) { leaveVideo(); stack.add(p); if (p is Page.Listing) load(p) }
+    /** A playing video goes to the corner, the Shorts stop. */
+    private fun leaveVideo(keep: Boolean = true) { if (place != Place.NONE) { tube.leave(keep && watching.id.isNotEmpty()); sync() } }
+
+    /** Back: true when there was something to go back from. */
+    fun back(): Boolean {
+        when {
+            place == Place.WATCH && full -> fullScreen(false)
+            place == Place.WATCH -> leaveVideo()
+            place != Place.NONE -> leaveVideo(false)
+            page != null -> stack.removeAt(stack.lastIndex)
+            tab != Tab.HOME -> tab = Tab.HOME
+            else -> return false
+        }
+        return true
+    }
+    val canBack get() = place != Place.NONE || page != null || tab != Tab.HOME
+
+    /** Any youtube.com path or address: our own screen for it, else the phone's browser. */
+    fun openPath(link: String, title: String = "") {
+        val path = Policy.appPath(if (link.startsWith("/")) Tube.BASE + link else link)
+        if (path == null) { external(link); return }
+        val p = path.substringBefore('?').trimEnd('/')
+        when {
+            p == "/watch" || p.startsWith("/live/") -> openVideo(path)
+            p.startsWith("/shorts") -> openShorts(path)
+            p == "/playlist" -> open(Page.Listing(title.ifEmpty { "Playlist" }, path, "playlist"))
+            p == "/results" -> search(Uri.parse(Tube.BASE + path).getQueryParameter("search_query").orEmpty())
+            p == "/feed/subscriptions" -> open(Page.Listing("Subscriptions", path, "subscriptions"))
+            p == "/feed/history" -> open(Page.Listing("YouTube’s history", path, "history"))
+            p == "/feed/playlists" -> open(Page.Listing("Playlists", path, "playlists"))
+            p.isEmpty() -> visit(Tab.HOME)
+            p.startsWith("/@") || p.startsWith("/channel/") || p.startsWith("/c/") || p.startsWith("/user/") -> openChannel(p, title)
+            else -> external(Tube.BASE + path)
+        }
+    }
+    fun openChannel(path: String, name: String, pic: String = "") {
+        val base = Regex("^/(@[^/]+|channel/[^/]+|c/[^/]+|user/[^/]+)").find(path)?.value ?: return
+        open(Page.Listing(name.ifEmpty { base.removePrefix("/").removePrefix("channel/") }, "$base/videos", "channel", base.substringAfter("/channel/", ""), pic))
+    }
+    fun search(q: String) { if (q.isNotBlank()) open(Page.Listing(q.trim(), "/results?search_query=" + Uri.encode(q.trim()), "search")) }
+    override fun external(url: String) { runCatching { act.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure { say("No app here can open that link.") } }
+    fun share(link: String) { act.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, link), null)) }
+    fun open(card: Card) = when (card.kind) { "short" -> { shown = card; openShorts(card.path) }; "playlist" -> open(Page.Listing(card.title, card.path, "playlist")); else -> { shown = card; openVideo(card.path) } }
+
+    // ---- the video ----
+    /** What was tapped, so its picture and title are there before the video is. */
+    var shown by mutableStateOf<Card?>(null)
+    var watching by mutableStateOf(Playing()); private set
+    var about by mutableStateOf<About?>(null); private set
+    var related by mutableStateOf<List<Card>>(emptyList()); private set
+    var thread by mutableStateOf(Thread()); private set
+    /** The video being opened; the player says little about it for a second or two. */
+    var opening by mutableStateOf(""); private set
+    val queue = mutableStateListOf<Card>()
+
+    fun openVideo(path: String) {
+        val id = Uri.parse(path).getQueryParameter("v") ?: path.substringAfterLast('/')
+        if (shown?.id != id) shown = related.firstOrNull { it.id == id }
+        if (watching.id != id) { opening = id; watching = Playing(); about = null; related = emptyList(); thread = Thread(id) }
+        tube.openVideo(path); sync()
+    }
+    fun expand() { tube.expand(); sync() }
+    fun closeMini() { tube.closeMini(); watching = Playing(); opening = ""; sync() }
+    fun toCorner() { leaveVideo(); }
+    fun fullScreen(on: Boolean) { if (place == Place.WATCH) { tube.fullScreen(on); sync() } }
+    fun cmd(a: String, vararg p: Pair<String, Any?>) = tube.watchCmd(json("a" to a, *p))
+    fun toggle() { watching = watching.copy(paused = !watching.paused); cmd("toggle") }
+    fun seek(t: Double) { watching = watching.copy(t = t); cmd("seek", "t" to t) }
+    fun moreRelated() { cmd("upmore") }
+    fun next() { val c = if (queue.isNotEmpty()) queue.removeAt(0) else related.firstOrNull { !it.short && it.kind != "playlist" }; if (c != null) open(c) }
+
+    override fun watch(json: String) {
+        val o = JSONObject(json); if (!o.optBoolean("on")) return
+        val p = Playing.of(o); val ended = p.ended && !watching.ended && watching.id == p.id
+        if (p.id != watching.id && p.id.isNotEmpty()) { if (about?.id != p.id) about = null; if (thread.id != p.id) thread = Thread(p.id) }
+        watching = p
+        if (p.id == opening && (p.t > 0 || p.d > 0 || p.err.isNotEmpty())) opening = ""
+        if (ended && queue.isNotEmpty()) next()
+        act.keepAwake(!p.paused && !p.ended)
+    }
+    override fun watchInfo(json: String) { val a = About.of(JSONObject(json)); if (a.id == watching.id || a.id == opening || watching.id.isEmpty()) about = a }
+    override fun videoLeft() { tube.closeMini(); if (place == Place.WATCH) tube.leave(false); watching = Playing(); sync() }
+    override fun own(path: String) { openPath(path) }
+    override fun miniTapped(what: String) { when (what) { "down" -> toCorner(); "expand" -> expand(); "close" -> closeMini() } }
+
+    // ---- Shorts ----
+    var short by mutableStateOf<Short?>(null); private set
+    var shortThread by mutableStateOf(Thread()); private set
+    fun openShorts(path: String) {
+        if (path != "/shorts") short = null
+        stack.clear(); tube.openShorts(path); sync()
+    }
+    fun shortsCmd(a: String, vararg p: Pair<String, Any?>) = tube.shortsCmd(json("a" to a, *p))
+    override fun short(json: String) { val o = JSONObject(json); if (o.optBoolean("on") && o.text("id").isNotEmpty()) { val s = Short.of(o); if (s.about.id != short?.about?.id) shortThread = Thread(s.about.id); short = s; act.keepAwake(!s.paused) } }
+    override fun shortsLeft() { leaveVideo(false) }
+
+    // ---- comments ----
+    override fun comments(json: String, short: Boolean) {
+        val o = JSONObject(json); val done = o.optJSONObject("done")
+        if (done != null) { acts.remove(done.optInt("n"))?.invoke(done); return }
+        if (short) shortThread = shortThread.with(o) else thread = thread.with(o)
+    }
+    fun loadComments(short: Boolean, token: String = "", rk: String = "") {
+        if (rk.isEmpty()) { if (short) shortThread = shortThread.copy(busy = true) else thread = thread.copy(busy = true) }
+        val p = arrayOf("token" to token.ifEmpty { null }, "rk" to rk.ifEmpty { null })
+        if (short) shortsCmd("comments", *p) else cmd("comments", *p)
+    }
+    /** Like, dislike, reply to or write a comment, by YouTube's own button in its hidden page. */
+    fun commentAct(what: String, cid: String, text: String = "", done: (Boolean) -> Unit) {
+        val n = ++asked; acts[n] = { r -> if (!r.optBoolean("ok")) say(why(r.text("why"))); done(r.optBoolean("ok")) }
+        cmd("cact", "act" to what, "cid" to cid, "text" to text, "n" to n)
+        scope.launch { delay(30_000); acts.remove(n)?.invoke(json("ok" to false, "why" to "late")) }
+    }
+
+    // ---- lists ----
+    var home by mutableStateOf<List<Card>>(emptyList()); private set
+    var homeBusy by mutableStateOf(true); private set
+    var homeLate by mutableStateOf(false); private set
+    private var homeFresh = false
+    fun refreshHome() { homeFresh = true; homeBusy = true; homeLate = false; tube.homeAgain(); homeWait() }
+    fun moreHome() { if (!homeBusy && home.isNotEmpty()) { homeBusy = true; tube.homeMore(); homeWait() } }
+    private fun homeWait() { scope.launch { delay(20_000); if (homeBusy) { homeBusy = false; homeLate = home.isEmpty() } } }
+    fun forget(c: Card) { home = home - c }
+
+    fun load(p: Page.Listing) { p.busy = true; p.late = false; loaded = p; tube.list(p.path); scope.launch { delay(20_000); if (p.busy) { p.busy = false; p.late = p.cards == null } } }
+    private var loaded: Page.Listing? = null
+    fun more(p: Page.Listing) { if (p.busy || !p.more) return; if (loaded === p) { p.busy = true; tube.listMore(); scope.launch { delay(15_000); p.busy = false } } else load(p) }
+
+    override fun feed(page: String, json: String) {
+        val o = JSONObject(json); val cards = Card.all(o.optJSONArray("cards")).filter { it.id !in hidden }; val more = o.optBoolean("more")
+        when (page) {
+            "home" -> {
+                val old = if (homeFresh) emptyList() else home
+                if (cards.isEmpty() && old.isNotEmpty()) { homeBusy = false; return }
+                home = (old + cards).distinctBy { it.id }; homeFresh = false; homeBusy = false; homeLate = false
+                if (home.isEmpty()) homeLate = true
+            }
+            "watch" -> related = cards.filter { it.id != watching.id && it.id != opening }
+            else -> stack.filterIsInstance<Page.Listing>().lastOrNull { it.feed == page && it === loaded }?.let { p -> p.cards = (p.cards.orEmpty() + cards).distinctBy { it.id }; p.more = more; p.busy = false; p.late = false }
+        }
+    }
+
+    // ---- what YouTube does for us (yt-acts.ts) ----
+    private var asked = 0
+    private val acts = HashMap<Int, (JSONObject) -> Unit>()
+    override fun actDone(json: String) { val o = JSONObject(json); acts.remove(o.optInt("n"))?.invoke(o) }
+    fun yt(a: String, vararg p: Pair<String, Any?>, done: (JSONObject) -> Unit) {
+        val n = ++asked; acts[n] = done
+        tube.ytAct(json("a" to a, "n" to n, *p))
+        scope.launch { delay(20_000); acts.remove(n)?.invoke(json("ok" to false, "why" to "late")) }
+    }
+    private fun why(w: String) = when { "signed" in w -> "Sign in to YouTube first: You > Accounts."; w == "late" -> "YouTube did not answer."; w.isEmpty() -> "That did not work."; else -> "YouTube refused: $w" }
+    private val hidden = HashSet<String>()
+
+    fun watchLater(c: Card) = yt("wl", "id" to c.id) { say(if (it.optBoolean("ok")) "Saved to Watch later" else why(it.text("why"))) }
+    /** YouTube's own feedback for a card that has it; without one, a video gets a dislike, as before. */
+    fun notInterested(c: Card) {
+        val take = { hidden.add(c.id); forget(c); stack.filterIsInstance<Page.Listing>().forEach { l -> l.cards = l.cards?.filter { it.id != c.id } } }
+        val done = { r: JSONObject -> if (r.optBoolean("ok")) { take(); say("YouTube will show fewer like this") } else say(why(r.text("why"))) }
+        if (c.hide.isNotEmpty()) yt("fb", "token" to c.hide, done = done) else yt("dislike", "id" to c.id, done = done)
+    }
+    fun hideChannel(c: Card) = yt("fb", "token" to c.hideChannel) { r -> if (r.optBoolean("ok")) { home = home.filter { it.channelId != c.channelId || c.channelId.isEmpty() }; say("YouTube will not recommend ${c.channel}") } else say(why(r.text("why"))) }
+
+    var notes by mutableStateOf<List<Note>?>(null); private set
+    var notesWhy by mutableStateOf(""); private set
+    fun loadNotes() = yt("notes") { r -> if (r.optBoolean("ok")) { notes = r.optJSONArray("notes").objects().map(Note::of); notesWhy = "" } else { notesWhy = why(r.text("why")); if (notes == null) notes = emptyList() } }
+    fun readNote(n: Note) { if (n.read) return; notes = notes?.map { if (it === n) it.copy(read = true) else it }; if (n.seen.isNotEmpty()) yt("noteRead", "token" to n.seen) { r -> if (!r.optBoolean("ok")) { say(why(r.text("why"))); notes = notes?.map { if (it.seen == n.seen) it.copy(read = false) else it } } } }
+    fun removeNote(n: Note) { if (n.hide.isEmpty()) return; notes = notes?.filter { it !== n }; yt("fb", "token" to n.hide) { r -> if (!r.optBoolean("ok")) { say(why(r.text("why"))); loadNotes() } } }
+
+    var signedIn by mutableStateOf(false)
+    override fun signedIn() { sync(); signedIn = tube.signedIn; if (signedIn) say("Signed in to YouTube"); home = emptyList(); homeBusy = true; homeWait() }
+    fun signIn(switch: Boolean) { tube.signIn(switch); sync() }
+
+    // ---- recording ----
+    private var toldAt = 0L
+    override fun record(json: String) {
+        if (data.flag("recordOff", false)) return
+        scope.launch { if (data.record(json)) { val now = System.currentTimeMillis(); if (now - toldAt > 10_000) { toldAt = now; data.changed() } } }
+    }
+
+    // ---- settings ----
+    val palettes: List<Palette> by lazy { readPalettes(act.assets.open("palettes.json").reader().readText()) }
+    var style by mutableStateOf("liquid"); private set
+    var palette by mutableStateOf(""); private set
+    val settings = mutableStateMapOf<String, Boolean>()
+    fun flag(key: String, otherwise: Boolean) = settings[key] ?: data.flag(key, otherwise)
+    fun setFlag(key: String, on: Boolean) { settings[key] = on; data.keep(key, on) }
+    fun wearStyle(id: String) { style = id; keepLook() }
+    fun wearPalette(id: String) { palette = id; keepLook() }
+    private fun keepLook() = data.keep("nativeLook", json("style" to style, "palette" to palette))
+    fun readLook() { (data.meta("nativeLook") as? JSONObject)?.let { style = it.text("style").ifEmpty { "liquid" }; palette = it.text("palette") } }
+
+    /** The look of captions and the wanted quality, in the web app's words (core/look.ts). */
+    var look by mutableStateOf(JSONObject()); private set
+    fun look(change: JSONObject.() -> Unit) { look = JSONObject(look.toString()).apply(change); data.keep("look", look); tube.scripts() }
+    fun readVideoLook() { look = data.meta("look") as? JSONObject ?: JSONObject() }
+    override fun quality(level: String) = look { put("quality", level) }
+    /** The colours, for the little of YouTube's own page that is ever seen (signing in, its messages). */
+    fun wear(p: Palette, l: Look) {
+        val t = json("bg" to p.bg.hex(), "surface" to p.surface.hex(), "raised" to p.raised.hex(), "fg" to p.fg.hex(), "muted" to p.muted.hex(), "accent" to p.accent.hex(), "accentFg" to p.accentInk.hex(), "line" to p.line.hex(), "dark" to p.dark)
+        if (look.optJSONObject("theme")?.toString() != t.toString()) look { put("theme", t) }
+        act.bareColour(p)
+    }
+}

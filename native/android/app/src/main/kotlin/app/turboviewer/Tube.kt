@@ -1,0 +1,451 @@
+package app.turboviewer
+
+import android.annotation.SuppressLint
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.Outline
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewOutlineProvider
+import android.view.animation.PathInterpolator
+import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import androidx.activity.ComponentActivity
+import androidx.webkit.ScriptHandler
+import androidx.webkit.UserAgentMetadata
+import androidx.webkit.WebSettingsCompat
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import java.io.ByteArrayInputStream
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Where YouTube's own page is needed on screen. NONE: every screen is ours and covers it. */
+enum class Place { NONE, WATCH, SHORTS, SIGNIN }
+
+/** What YouTube's pages tell the app. Always on the screen's thread. */
+interface TubeEvents {
+    fun feed(page: String, json: String)
+    fun watch(json: String)
+    fun watchInfo(json: String)
+    fun comments(json: String, short: Boolean)
+    fun short(json: String)
+    fun actDone(json: String)
+    fun record(json: String)
+    fun quality(level: String)
+    /** The page's own player stopped being the thing on screen (YouTube went elsewhere by itself). */
+    fun videoLeft()
+    fun shortsLeft()
+    /** YouTube moved to a page we have our own screen for. */
+    fun own(path: String)
+    fun signedIn()
+    fun miniTapped(what: String)
+    fun external(url: String)
+}
+
+/**
+ * YouTube's desktop site, hidden: it signs in, plays and sends the lists; every screen is TurboViewer's own (owner, 24 Dec). Three pages so that nothing
+ * disturbs anything: [main] holds Home and the video, [shorts] the Shorts, [feed] whatever list a screen asks for while a video plays.
+ *
+ * Only a video is ever seen of them, through the gap our screen leaves, in the corner player or in picture in picture. What is shown and where follows from
+ * [place], [mini], [full] and [pip] alone: change them and [arrange] does the rest.
+ */
+@SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
+class Tube(private val act: ComponentActivity, private val data: Data, private val root: FrameLayout, private val on: TubeEvents) {
+    private val ui = Handler(Looper.getMainLooper())
+    val main = WebView(act)
+    val shorts = WebView(act)
+    val feed = WebView(act)
+    private val host = FrameLayout(act)
+    private val paths = HashMap<WebView, String>()
+    private val urls = HashMap<WebView, String>()
+    private val density get() = act.resources.displayMetrics.density
+
+    var place = Place.NONE; private set
+    var mini = false; private set
+    var full = false; private set
+    var pip = false; private set
+    var playing = false; private set
+    var videoW = 0; private set
+    var videoH = 0; private set
+    /** Room the screen keeps: the clock at the top, and at the bottom the bar the corner player sits above. In pixels. */
+    var top = 0; set(v) { if (field != v) { field = v; arrange() } }
+    var bottom = 0; set(v) { if (field != v) { field = v; arrange() } }
+    private var homeSeen = false
+    private var signingIn = false
+    private var preloading = false
+    private var alone: Boolean? = null
+    private var stepping = 0
+    private var phoneAgent = ""
+    private var phoneMeta: UserAgentMetadata? = null
+    private val handlers = ArrayList<ScriptHandler>()
+
+    init {
+        root.addView(feed, FrameLayout.LayoutParams(-1, -1))
+        shorts.visibility = View.GONE
+        root.addView(shorts, FrameLayout.LayoutParams(-1, -1))
+        host.addView(main, FrameLayout.LayoutParams(-1, -1))
+        root.addView(host, FrameLayout.LayoutParams(-1, -1))
+        host.outlineAmbientShadowColor = Color.TRANSPARENT; host.outlineSpotShadowColor = Color.TRANSPARENT
+        feed.translationZ = -2f; shorts.translationZ = -1f
+        for (v in listOf(main, shorts, feed)) setUp(v)
+        feed.settings.mediaPlaybackRequiresUserGesture = true
+        scripts()
+        root.addOnLayoutChangeListener { _, l, t, r, b, l0, t0, r0, b0 -> if (r - l != r0 - l0 || b - t != b0 - t0) ui.post(::arrange) }
+        AdBlock.ready = Runnable { ui.post { if (AdBlock.enabled(act)) AdBlock.hidingScript(main.url ?: "")?.let(main::js) } }
+        main.loadUrl(HOME)
+        // the Shorts wait ready behind everything, paused, so the first one is there at once
+        ui.postDelayed({ if (place != Place.SHORTS && urls[shorts].isNullOrEmpty() && !act.isDestroyed) { preloading = true; shorts.visibility = View.VISIBLE; shorts.loadUrl("$BASE/shorts") } }, 4000)
+    }
+
+    // ---- asking for things ----
+
+    private fun path(v: WebView): String = paths[v]?.ifEmpty { null } ?: Uri.parse(urls[v] ?: "").path ?: ""
+    private fun go(v: WebView, path: String) {
+        v.js("window.__tvHold=false")
+        if (urls[v].isNullOrEmpty() || urls[v]!!.startsWith("about:")) v.loadUrl(BASE + path)
+        else v.js("window.__tvGo?__tvGo(${path.q()}):location.assign(${path.q()})")
+    }
+
+    fun openVideo(path: String) {
+        leaveShorts(); endSignIn()
+        place = Place.WATCH; mini = false; full = false
+        go(main, path); arrange()
+    }
+
+    /** "/shorts" carries on with the Short that was there. */
+    fun openShorts(path: String) {
+        if (main.isShown) pause(main)
+        if (preloading) { preloading = false; shorts.js("window.__tvPreload=false") }
+        place = Place.SHORTS; mini = false; full = false
+        stepping = 0; shorts.animate().cancel(); shorts.translationY = 0f; shorts.alpha = 1f
+        arrange()
+        if (path == "/shorts" && path(shorts).startsWith("/shorts")) shorts.js("window.__tvHold=false;window.__tvShortsCmd&&__tvShortsCmd('{\"a\":\"play\"}')")
+        else go(shorts, path)
+        shorts.js("window.dispatchEvent(new Event('resize'))")
+        ui.removeCallbacks(shortsSeen); ui.postDelayed(shortsSeen, 4000)
+    }
+
+    /** Back to our own screens. A playing video goes to the corner when `keep`, else it stops. */
+    fun leave(keep: Boolean) {
+        if (place == Place.SHORTS) leaveShorts()
+        else if (place == Place.WATCH) { if (keep) { mini = true } else { pause(main); mini = false } }
+        endSignIn(); place = Place.NONE; full = false
+        arrange(animate = mini)
+    }
+    fun expand() { if (mini) { mini = false; place = Place.WATCH; arrange() } }
+    fun closeMini() { if (!mini) return; mini = false; pause(main); main.js("window.__tvGo?__tvGo('/'):location.assign('/')"); arrange() }
+    fun fullScreen(wide: Boolean) { if (full != wide) { full = wide; settle(); main.js("window.__tvFull&&__tvFull($wide)"); arrange() } }
+
+    private fun leaveShorts() { if (place == Place.SHORTS) { pause(shorts); place = Place.NONE } }
+    fun pause(v: WebView) = v.js("(function(){var any=false;window.__tvPlayPauseAt=Date.now();document.querySelectorAll('video').forEach(function(v){if(!v.paused){v.pause();any=true;}});if(any)window.__tvHold=true;})()")
+    fun pauseAll() { pause(main); pause(shorts) }
+
+    fun watchCmd(o: JSONObject) = main.js("window.__tvWatchCmd&&__tvWatchCmd(${o.toString().q()})")
+    fun shortsCmd(o: JSONObject) {
+        when (o.optString("a")) { "next" -> step(1); "prev" -> step(-1) }
+        shorts.js("window.__tvShortsCmd&&__tvShortsCmd(${o.toString().q()})")
+    }
+    /** The buttons of picture in picture. */
+    fun pipCmd(what: String) {
+        val v = if (place == Place.SHORTS) shorts else main
+        when (what) { "prev" -> v.js("window.__tvShortsStep&&__tvShortsStep(-1)"); "next" -> v.js("window.__tvShortsStep&&__tvShortsStep(1)"); else -> v.js("window.__tvPlayPause&&__tvPlayPause()") }
+    }
+    /** Something signed that YouTube's page does for us (yt-acts.ts, which checks it). */
+    fun ytAct(o: JSONObject) {
+        val v = if (urls[main].orEmpty().startsWith(BASE)) main else feed
+        if (v === feed && !urls[feed].orEmpty().startsWith(BASE)) load(HOME)
+        v.js("document.dispatchEvent(new CustomEvent('tv-act',{detail:${o.toString().q()}}))")
+    }
+
+    // ---- lists ----
+
+    private val feedIdle = Runnable { urls[feed] = ""; feed.loadUrl("about:blank") } // a desktop page holds about 100 MB
+    private fun load(url: String) { ui.removeCallbacks(feedIdle); ui.postDelayed(feedIdle, 10 * 60_000L); feed.loadUrl(url) }
+    /** One of YouTube's lists; its cards come back as [TubeEvents.feed]. */
+    fun list(path: String) = load(BASE + path)
+    fun listMore() = feed.js("window.__tvFeedMore&&window.__tvFeedMore()")
+    private val homeIsMain get() = place == Place.NONE && !mini && path(main).let { it == "/" || it.isEmpty() }
+    fun homeMore() { if (homeIsMain) main.js("window.__tvFeedMore&&window.__tvFeedMore()") else if (urls[feed].orEmpty() == HOME) listMore() else load(HOME) }
+    fun homeAgain() { if (place == Place.NONE && !mini) main.loadUrl(HOME) else load(HOME) }
+
+    // ---- signing in ----
+
+    fun signIn(switch: Boolean) {
+        leaveShorts(); mini = false; full = false; place = Place.SIGNIN; signingIn = true
+        agent(main, false) // Google's sign-in is known to work as the phone's browser
+        main.loadUrl("https://accounts.google.com/${if (switch) "AccountChooser" else "ServiceLogin"}?service=youtube&continue=" + Uri.encode("https://m.youtube.com/"))
+        arrange()
+    }
+    private fun endSignIn() { if (signingIn) { signingIn = false; agent(main, true); main.loadUrl(HOME) } }
+    val signedIn: Boolean get() = CookieManager.getInstance().getCookie(BASE).orEmpty().let { "SAPISID=" in it || "__Secure-3PAPISID=" in it }
+
+    fun ads(blocked: Boolean) { AdBlock.setEnabled(act, blocked); if (blocked) AdBlock.ensure(act.applicationContext); main.reload(); shorts.reload() }
+
+    // ---- where everything is ----
+
+    fun enterPip(now: Boolean) {
+        pip = now
+        val v = if (place == Place.SHORTS) shorts else main
+        v.js("window.__tvPip&&__tvPip($now)")
+        settle(); arrange()
+    }
+
+    private fun View.at(x: Int, y: Int, w: Int, h: Int) {
+        val p = layoutParams as FrameLayout.LayoutParams
+        if (p.width == w && p.height == h && p.leftMargin == x && p.topMargin == y) return
+        layoutParams = FrameLayout.LayoutParams(w, h).apply { leftMargin = x; topMargin = y }
+    }
+    private fun View.zoom(k: Float) { pivotX = 0f; pivotY = 0f; scaleX = k; scaleY = k }
+    private fun settle() { host.animate().cancel(); host.translationY = 0f; host.scaleX = 1f; host.scaleY = 1f }
+
+    /** The corner player: {left, top, width, height} and how much the page is scaled. */
+    private fun corner(w: Int, h: Int): IntArray { val b = Policy.miniBox(w, h, (12 * density).roundToInt()); return intArrayOf(w - b[2] - b[4], h - bottom - b[3] - b[4], b[2], b[3], b[0], b[1]) }
+
+    private var moving: android.animation.ValueAnimator? = null
+    fun arrange(animate: Boolean = false) {
+        val w = root.width; val h = root.height
+        if (w <= 0 || h <= 0) return
+        val small = pip && place != Place.SHORTS
+        // the main page
+        main.visibility = if (place == Place.WATCH || place == Place.SIGNIN || mini || !homeSeen) View.VISIBLE else View.INVISIBLE // YouTube holds back Home for a page that was never visible
+        val inCorner = mini && !pip
+        if (!inCorner) { moving?.cancel(); moving = null; main.setOnTouchListener(null); host.clipToOutline = false; host.outlineProvider = null; host.removeView(cornerKeys) }
+        when {
+            small -> { host.at(0, 0, w, h); fit(main, w, h) }
+            full -> { host.at(0, 0, w, h); main.zoom(1f); main.at(0, 0, w, h) }
+            inCorner -> toCorner(w, h, animate)
+            place == Place.SIGNIN -> { val bar = top + (56 * density).roundToInt(); host.at(0, bar, w, h - bar); main.zoom(1f); main.at(0, 0, w, h - bar) }
+            // always as tall as an upright phone: YouTube takes a wide page for "full screen, please"
+            else -> { host.at(0, top, w, max(1, h - top)); main.zoom(1f); main.at(0, 0, w, max(h - top, (w * 1.1f).roundToInt())) }
+        }
+        host.translationZ = if (inCorner || place == Place.SIGNIN) OVER else 0f
+        // the Shorts page
+        shorts.visibility = if (place == Place.SHORTS || preloading) View.VISIBLE else View.GONE
+        shorts.translationZ = if (place == Place.SHORTS) 1f else -1f
+        if (pip && place == Place.SHORTS) fit(shorts, w, h) else { shorts.zoom(1f); shorts.at(0, if (place == Place.SHORTS) top else 0, w, max(1, h - top)) }
+        host.alpha = if (place == Place.SHORTS) 0f else 1f
+        only()
+    }
+
+    /** Only the player of YouTube's page, at its top, while our screen (or the corner) shows the video. */
+    private fun only() { val a = !pip && !full && (mini || place == Place.WATCH); if (a != alone) { alone = a; main.js("window.__tvMini&&__tvMini($a)") } }
+
+    /** Picture in picture: the page keeps the phone's width and an upright shape and is drawn small, or YouTube stops the video. */
+    private fun fit(v: WebView, w: Int, h: Int) {
+        val wide = max(w, act.windowManager.maximumWindowMetricsCompat(act)); val ar = h / w.toFloat()
+        v.js("window.__tvPipAr&&__tvPipAr($ar)")
+        v.at(0, 0, wide, max((wide * ar).roundToInt(), (wide * 1.1f).roundToInt())); v.zoom(w / wide.toFloat())
+    }
+
+    private fun toCorner(w: Int, h: Int, animate: Boolean) {
+        val c = corner(w, h)
+        val from = floatArrayOf(host.left + host.width * (1 - host.scaleX) / 2f, host.top + host.translationY + host.pivotY * (1 - host.scaleY), host.width * host.scaleX)
+        settle()
+        main.at(0, 0, c[4], c[5])
+        main.setOnTouchListener { _, _ -> true }
+        val r = 14 * density
+        host.outlineProvider = object : ViewOutlineProvider() { override fun getOutline(v: View, o: Outline) = o.setRoundRect(0, 0, v.width, v.height, r) }
+        host.clipToOutline = true
+        if (cornerKeys.parent == null) host.addView(cornerKeys, FrameLayout.LayoutParams(-1, -1))
+        fun put(x: Float, y: Float, wide: Float) { host.at(x.roundToInt(), y.roundToInt(), wide.roundToInt(), (wide * 9 / 16).roundToInt()); main.zoom(wide / c[4]) }
+        moving?.cancel(); moving = null
+        if (!animate || from[2] <= 0) { put(c[0].toFloat(), c[1].toFloat(), c[2].toFloat()); return }
+        moving = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 280; interpolator = PathInterpolator(.2f, .8f, .2f, 1f)
+            addUpdateListener { val f = it.animatedValue as Float; put(from[0] + (c[0] - from[0]) * f, from[1] + (c[1] - from[1]) * f, from[2] + (c[2] - from[2]) * f) }
+            start()
+        }
+    }
+
+    /** The corner's buttons, a view of its own over the video (ui/Corner.kt). */
+    val cornerKeys: FrameLayout = object : FrameLayout(act) {}
+
+    /** The finger moving the video on the watch screen: y in pixels from where it sits, scale round the middle of the video. */
+    fun moveVideo(y: Float, scale: Float, middle: Float, settleIn: Long = 0) {
+        if (place != Place.WATCH || full || pip) return
+        host.animate().cancel(); host.pivotX = host.width / 2f; host.pivotY = middle
+        if (settleIn > 0) host.animate().translationY(y).scaleX(scale).scaleY(scale).setDuration(settleIn).setInterpolator(PathInterpolator(.2f, .7f, .3f, 1f)).start()
+        else { host.translationY = y; host.scaleX = scale; host.scaleY = scale }
+    }
+
+    /** The finger moving the Short: it goes along with our screen. */
+    fun moveShort(y: Float, back: Long = 0) {
+        if (stepping != 0) return
+        shorts.animate().cancel()
+        if (back > 0) shorts.animate().translationY(y).setDuration(back).start() else shorts.translationY = y
+    }
+    private fun step(dir: Int) { stepping = dir; shorts.animate().cancel(); shorts.animate().translationY(-dir * shorts.height.toFloat()).setDuration(200).start(); ui.postDelayed(::stepped, 1100) }
+    private fun stepped() {
+        val dir = stepping; if (dir == 0) return
+        stepping = 0; shorts.animate().cancel(); shorts.translationY = dir * shorts.height * 0.3f
+        shorts.animate().translationY(0f).setDuration(240).start()
+    }
+
+    private val shortsSeen = Runnable {
+        if (place != Place.SHORTS) return@Runnable
+        shorts.evaluateJavascript("(function(){var v=document.querySelector('#shorts-player video'),q=v&&v.getVideoPlaybackQuality?v.getVideoPlaybackQuality():{},r=v?v.getBoundingClientRect():{};return {cls:document.documentElement.className,rs:v?v.readyState:-1,paused:v?v.paused:true,frames:q.totalVideoFrames,x:Math.round(r.left),y:Math.round(r.top),w:Math.round(r.width),h:Math.round(r.height)}})()") { got -> Log.event("shorts-seen", got ?: "null") }
+    }
+
+    // ---- the pages themselves ----
+
+    private fun agent(v: WebView, desk: Boolean) {
+        val s = v.settings; val meta = WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)
+        if (phoneAgent.isEmpty()) { phoneAgent = Policy.browserUserAgent(s.userAgentString); if (meta) phoneMeta = WebSettingsCompat.getUserAgentMetadata(s) }
+        s.userAgentString = if (desk) Policy.desktopUserAgent(phoneAgent) else phoneAgent
+        phoneMeta?.let { WebSettingsCompat.setUserAgentMetadata(s, if (desk) UserAgentMetadata.Builder(it).setMobile(false).setPlatform("Linux").setPlatformVersion("").setModel("").build() else it) }
+    }
+
+    private fun setUp(v: WebView) {
+        v.settings.apply {
+            javaScriptEnabled = true; domStorageEnabled = true; mediaPlaybackRequiresUserGesture = false
+            setSupportMultipleWindows(true); javaScriptCanOpenWindowsAutomatically = false
+            allowFileAccess = false; allowContentAccess = false; mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+        }
+        agent(v, true)
+        CookieManager.getInstance().apply { setAcceptCookie(true); setAcceptThirdPartyCookies(v, true) }
+        v.setBackgroundColor(Color.BLACK)
+        v.isVerticalScrollBarEnabled = false
+        v.addJavascriptInterface(Bridge(v), "TVBridge")
+        v.webViewClient = Client()
+        v.webChromeClient = object : WebChromeClient() {
+            // a popup (sign-in uses them) is followed in the same page
+            override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, result: android.os.Message): Boolean {
+                val t = WebView(act)
+                fun follow(url: String) { if (url != "about:blank") { if (!route(url)) main.loadUrl(url); ui.post { t.destroy() } } }
+                t.webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(w: WebView, r: WebResourceRequest): Boolean { follow(r.url.toString()); return true }
+                    override fun onPageStarted(w: WebView, url: String, icon: Bitmap?) { w.stopLoading(); follow(url) }
+                }
+                (result.obj as WebView.WebViewTransport).webView = t; result.sendToTarget()
+                return true
+            }
+            // the whole screen is ours to give (fullScreen)
+            override fun onShowCustomView(view: View, callback: CustomViewCallback) = callback.onCustomViewHidden()
+        }
+    }
+
+    /** What a link in YouTube's page does; true when the page must not follow it itself. */
+    private fun route(link: String): Boolean {
+        val u = Uri.parse(Policy.fromIntentUrl(link) ?: link)
+        if (u.scheme != "http" && u.scheme != "https") return true // other apps' links are dropped
+        if (Policy.allowedHost(u.host)) { if (link.startsWith("intent:")) ui.post { main.loadUrl(u.toString()) }; return link.startsWith("intent:") }
+        ui.post { on.external(u.toString()) }; return true
+    }
+
+    private val nothing get() = WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+    @Volatile private var showingRaw = false
+
+    private inner class Client : WebViewClient() {
+        private var failures = 0
+        override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest) = route(r.url.toString())
+        override fun shouldInterceptRequest(v: WebView, r: WebResourceRequest): WebResourceResponse? {
+            val url = r.url.toString(); val accept = r.requestHeaders?.get("Accept")
+            if (AdBlock.enabled(act) && AdBlock.shouldBlock(url, HOME, r.isForMainFrame, accept)) return nothing
+            // its pictures and fonts are never seen, except on Google's sign-in
+            return if (!r.isForMainFrame && !(showingRaw && v === main) && Policy.unusedOnCoveredPage(url, accept)) nothing else null
+        }
+        override fun onPageStarted(v: WebView, url: String?, icon: Bitmap?) {
+            urls[v] = url ?: ""; paths[v] = ""
+            if (v === main) {
+                alone = null; showingRaw = Policy.pageKind(url) == "signin"
+                if (signingIn && Policy.pageKind(url).let { it != "signin" && it.isNotEmpty() }) { signingIn = false; agent(main, true); place = Place.NONE; ui.post { main.loadUrl(HOME); arrange(); on.signedIn() } }
+                only()
+            }
+            if (v === shorts && preloading) v.js("window.__tvPreload=true;window.__tvHold=true")
+            if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) v.js(pageScript)
+        }
+        override fun onReceivedError(v: WebView, r: WebResourceRequest, e: WebResourceError) {
+            if (!r.isForMainFrame || e.errorCode == ERROR_UNSUPPORTED_SCHEME) return
+            val url = r.url.toString()
+            v.js("document.documentElement.innerHTML='<body style=\"background:#000\"></body>'") // never the browser's own error page
+            Log.event("page-failed", "${e.errorCode}")
+            ui.postDelayed({ if (!act.isDestroyed && url == v.url) v.loadUrl(url) }, min(20_000L, 2000L shl min(4, failures++)))
+        }
+        override fun onPageFinished(v: WebView, url: String?) {
+            if (v.title?.contains("YouTube") == true) failures = 0
+            v.js("window.__tvOwnShorts&&__tvOwnShorts(true)")
+            if (AdBlock.enabled(act)) AdBlock.hidingScript(url ?: "")?.let(v::js)
+            if (v === main) { alone = null; only(); if (full) v.js("window.__tvFull&&__tvFull(true)") }
+        }
+    }
+
+    private var pageScript = ""
+    /** The scripts YouTube's pages get before their own. Again after a change of the look, the device's name or the profile. */
+    fun scripts() {
+        val look = (data.meta("look") as? JSONObject)?.toString() ?: "null"
+        val vars = "window.__TV_DEVICE=${data.words("device", "This phone").q()};window.__TV_ACCOUNT=${data.words("account").q()};window.__TV_LOOK=$look;window.__TV_RECIPE=null;window.__TV_OWN_SHORTS=true;window.__TV_OWN_WATCH=true;window.__TV_APPEARANCE='';"
+        pageScript = vars + "\n" + listOf("adblock", "meta", "native", "content-android").joinToString("\n") { act.assets.open("web/$it.js").reader().readText() }
+        handlers.forEach { it.remove() }; handlers.clear()
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) for (v in listOf(main, shorts, feed)) handlers += WebViewCompat.addDocumentStartJavaScript(v, pageScript, setOf("https://*.youtube.com"))
+        for (v in listOf(main, shorts)) v.js("$vars;window.__tvLook&&__tvLook(window.__TV_LOOK)")
+    }
+
+    fun destroy() { ui.removeCallbacksAndMessages(null); for (v in listOf(main, shorts, feed)) v.destroy() }
+
+    /** What YouTube's page may call. It can add a watch and describe what it shows; it can read nothing. */
+    private inner class Bridge(private val owner: WebView) {
+        private fun ui(json: String?, most: Int, f: (String) -> Unit) { if (json != null && json.length <= most) ui.post { f(json) } }
+        private val showing get() = if (owner === main) place == Place.WATCH || mini else owner === shorts && place == Place.SHORTS
+
+        @JavascriptInterface fun post(json: String?) = ui(json, 20_000, on::record)
+        @JavascriptInterface fun event(json: String?) { if (json != null && json.length < 600) Log.raw(json) }
+        @JavascriptInterface fun probe(json: String?) {}
+        @JavascriptInterface fun setQuality(q: String?) { if (q != null && q.matches(Regex("auto|hd2160|hd1440|hd1080|hd720|large|medium|small|tiny"))) ui.post { on.quality(q) } }
+        @JavascriptInterface fun feed(page: String?, json: String?) = ui(json, 1_000_000) {
+            if (page == null || !page.matches(Regex("home|subscriptions|search|channel|watch|playlist|history|playlists"))) return@ui
+            if (page == "home" && owner === main && !homeSeen) { homeSeen = true; arrange() }
+            if (page != "watch" || owner === main) on.feed(page, it)
+        }
+        @JavascriptInterface fun watch(json: String?) = ui(json, 4000) { if (owner === main && showing) on.watch(it) }
+        @JavascriptInterface fun watchInfo(json: String?) = ui(json, 20_000) { if (owner === main && showing) on.watchInfo(it) }
+        @JavascriptInterface fun watchComments(json: String?) = ui(json, 400_000) { if (owner === main) on.comments(it, false) }
+        @JavascriptInterface fun shortsComments(json: String?) = ui(json, 400_000) { if (owner === shorts) on.comments(it, true) }
+        @JavascriptInterface fun shorts(json: String?) = ui(json, 8000) { if (owner === shorts && showing) on.short(it) }
+        @JavascriptInterface fun actDone(json: String?) = ui(json, 2_000_000, on::actDone)
+        @JavascriptInterface fun mini(what: String?) = ui(what, 12) { if (showing) on.miniTapped(it) }
+        @JavascriptInterface fun playback(now: Boolean, w: Int, h: Int) { ui.post { if (showing) { playing = now; videoW = w; videoH = h; (act as? MainActivity)?.pipChanged() } } }
+        @JavascriptInterface fun nav(path: String?) = ui(path, 200) { p ->
+            val was = paths[owner].orEmpty(); paths[owner] = p
+            when {
+                owner === shorts -> when {
+                    p == "/" || p.isEmpty() -> if (shorts.canGoBack()) shorts.goBack() else { urls[shorts] = ""; if (place == Place.SHORTS) on.shortsLeft() }
+                    p.startsWith("/shorts") && was.startsWith("/shorts") -> stepped()
+                }
+                owner === main && was.startsWith("/watch") && !p.startsWith("/watch") && (mini || place == Place.WATCH) -> {
+                    Log.event("yt-page", Policy.pageKind(BASE + p).q())
+                    if (Policy.pageKind(BASE + p) == "list" && place == Place.WATCH) on.own(p) else on.videoLeft()
+                }
+            }
+        }
+    }
+
+    companion object { const val BASE = "https://www.youtube.com"; const val HOME = "$BASE/"; private const val OVER = 40f; /** where our own screens are */ const val SCREENS = 20f }
+}
+
+fun WebView.js(code: String) = evaluateJavascript(code, null)
+fun String.q(): String = JSONObject.quote(this)
+private fun android.view.WindowManager.maximumWindowMetricsCompat(act: ComponentActivity): Int = if (android.os.Build.VERSION.SDK_INT >= 30) maximumWindowMetrics.bounds.let { min(it.width(), it.height()) } else act.resources.displayMetrics.widthPixels
+
+/** The last things that happened, for a report the person sends: names, numbers and states, never what was watched. */
+object Log {
+    private val events = ArrayDeque<String>(); private val began = SystemClock.elapsedRealtime()
+    @Synchronized fun raw(json: String) { if (events.size >= 80) events.removeFirst(); events.addLast(json); android.util.Log.i("TurboViewer", json) }
+    fun event(name: String, value: String) = raw("{\"e\":\"$name\",\"at\":${SystemClock.elapsedRealtime() - began},\"v\":$value}")
+    @Synchronized fun all(): JSONArray = JSONArray(events.mapNotNull { runCatching { JSONObject(it) }.getOrNull() })
+}
