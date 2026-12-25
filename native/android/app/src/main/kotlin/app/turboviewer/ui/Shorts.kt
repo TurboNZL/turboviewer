@@ -38,6 +38,7 @@ fun ShortsScreen(m: Model, menus: Menus) {
     var fast by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val high = LocalConfiguration.current.screenHeightDp
+    val behind = rememberPageBehind()
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(Color.Black))
         Box(Modifier.weight(1f).fillMaxWidth().pointerInput(Unit) {
@@ -90,10 +91,10 @@ fun ShortsScreen(m: Model, menus: Menus) {
             Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp)) { NoticeBar(m, null) }
         }
     }
-    MenuHost(menus, rememberLayerBackdrop())
+    Overlays(behind)
     when (sheet) {
-        "comments" -> Sheet({ sheet = "" }, whole = true) { Column(Modifier.fillMaxWidth().height((high * 0.66f).dp)) { Comments(m, short = true) } }
-        "about" -> Sheet({ sheet = "" }) { Column(Modifier.fillMaxWidth().heightIn(max = (high * 0.66f).dp)) { Description(s?.about) { sheet = ""; m.openPath(it) } } }
+        "comments" -> Sheet({ sheet = "" }, "Comments" + m.shortThread.count.let { if (it.isEmpty()) "" else "  $it" }) { Column(Modifier.fillMaxWidth().height((high * 0.66f).dp)) { Comments(m, short = true) } }
+        "about" -> Sheet({ sheet = "" }, "About this Short") { Column(Modifier.fillMaxWidth().heightIn(max = (high * 0.66f).dp)) { Description(s?.about) { sheet = ""; m.openPath(it) } } }
     }
 }
 

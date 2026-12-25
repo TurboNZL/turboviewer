@@ -82,8 +82,7 @@ fun DescribedPage(m: Model, name: String, room: PaddingValues, id: String = "") 
     }
     desk.waiting?.let { (a, v) -> val q = a.getJSONObject("ask"); Question(q, desk, { desk.waiting = null }) { desk.waiting = null; desk.answer(a, v, q) } }
     s?.optJSONObject("asking")?.let { o -> val q = o.getJSONObject("ask"); Question(q, desk, { desk.answer(o.getJSONObject("no"), null, q) }) { desk.answer(o.getJSONObject("yes"), null, q) } }
-    s?.optJSONObject("sheet")?.let { o -> Sheet({ desk.use(o.getJSONObject("close")) }, whole = true) { Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) { Text(o.text("title"), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge); o.optJSONObject("button")?.let { Key(it, desk) } }
+    s?.optJSONObject("sheet")?.let { o -> Sheet({ desk.use(o.getJSONObject("close")) }, o.text("title"), beside = { o.optJSONObject("button")?.let { Key(it, desk) } }) { Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 6.dp).padding(bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Parts(o.optJSONArray("parts"), desk)
     } } }
 }
@@ -250,11 +249,11 @@ private fun Heat(part: JSONObject) {
     }
 }
 
-private fun spec(at: Offset, title: String, menu: JSONArray, desk: Desk) = MenuSpec(at, menu.objects().map { i -> MenuItem(i.text("label"), i.optBoolean("bad"), i.optBoolean("on"), i.optBoolean("group"), picture(i.text("icon"))) { desk.use(i.getJSONObject("act")) } }, title)
+private fun spec(at: Rect, title: String, menu: JSONArray, desk: Desk) = MenuSpec(at, menu.objects().map { i -> MenuItem(i.text("label"), i.optBoolean("bad"), i.optBoolean("on"), i.optBoolean("group"), picture(i.text("icon"))) { desk.use(i.getJSONObject("act")) } }, title)
 @Composable
 private fun More(title: String, menu: JSONArray, desk: Desk) {
-    val menus = LocalMenus.current; var at by remember { mutableStateOf(Offset.Zero) }; val finger = remember { Finger() }
-    Box(Modifier.follow(finger).onGloballyPositioned { at = it.positionInRoot() }) { IconKey(R.drawable.ic_l_ellipsis_vertical, "Change $title", bare = true) {
-        menus.open = spec(at + finger.at, title, menu, desk)
+    val menus = LocalMenus.current; val spot = remember { Spot() }
+    Box(Modifier.spot(spot)) { IconKey(R.drawable.ic_l_ellipsis_vertical, "Change $title", bare = true) {
+        menus.open = spec(spot.rect, title, menu, desk)
     } }
 }

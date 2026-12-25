@@ -68,7 +68,7 @@ fun qualityName(q: String) = QUALITIES.firstOrNull { it.first == q }?.second ?: 
 
 @Composable
 fun WatchScreen(m: Model, menus: Menus) {
-    if (m.full) { Box(Modifier.fillMaxSize()) { VideoTouch(m, Modifier.fillMaxSize()); val none = rememberLayerBackdrop(); MenuHost(menus, none) }; return }
+    if (m.full) { val behind = rememberPageBehind(); Box(Modifier.fillMaxSize()) { VideoTouch(m, Modifier.fillMaxSize()); Overlays(behind) }; return }
     val behind = rememberLayerBackdrop()
     val screen = LocalConfiguration.current
     val w = m.watching
@@ -98,12 +98,12 @@ fun WatchScreen(m: Model, menus: Menus) {
             }
         }
         Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp)) { NoticeBar(m, behind) }
-        MenuHost(menus, behind)
+        Overlays(behind)
     }
     val room = (screen.screenHeightDp - high.value).dp
     when (sheet) {
-        "comments" -> Sheet({ sheet = "" }, whole = true) { Column(Modifier.fillMaxWidth().height(room - 40.dp)) { Comments(m, short = false) } }
-        "about" -> Sheet({ sheet = "" }, whole = true) { Column(Modifier.fillMaxWidth().heightIn(max = room - 40.dp)) { Description(m.about) { link -> sheet = ""; m.openPath(link) } } }
+        "comments" -> Sheet({ sheet = "" }, "Comments" + m.thread.count.let { if (it.isEmpty()) "" else "  $it" }) { Column(Modifier.fillMaxWidth().height((room - 130.dp).coerceAtLeast(240.dp))) { Comments(m, short = false) } }
+        "about" -> Sheet({ sheet = "" }, "About this video") { Column(Modifier.fillMaxWidth().heightIn(max = (room - 130.dp).coerceAtLeast(240.dp))) { Description(m.about) { link -> sheet = ""; m.openPath(link) } } }
     }
 }
 
@@ -204,17 +204,17 @@ private fun OnVideo(icon: Int, name: String, size: Int = 44, glyph: Int = 22, ru
 private fun Controls(m: Model, menus: Menus, busy: Boolean, stir: () -> Unit) {
     val w = m.watching
     var seeking by remember { mutableStateOf<Float?>(null) }
-    var at by remember { mutableStateOf(Offset.Zero) }
+    val spot = remember { Spot() }
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f)).then(if (m.full) Modifier.safeDrawingPadding() else Modifier)) {
         Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OnVideo(R.drawable.ic_l_chevron_down, if (m.full) "Leave full screen" else "To the corner") { if (m.full) m.fullScreen(false) else m.toCorner() }
             Spacer(Modifier.weight(1f))
             if (w.cc || w.d > 0) OnVideo(R.drawable.ic_l_captions, if (w.cc) "Captions off" else "Captions on") { stir(); m.cmd("cc") }
             VolumeKey(if (w.muted) 0 else w.vol, 44, 0.42f) { stir(); m.cmd("vol", "v" to it) }
-            Box(Modifier.onGloballyPositioned { at = it.positionInRoot() }) {
+            Box(Modifier.spot(spot)) {
                 OnVideo(R.drawable.ic_l_settings, "Speed and quality") {
                     stir()
-                    menus.open = MenuSpec(at, listOf(0.5, 1.0, 1.25, 1.5, 2.0).map { r -> MenuItem(if (r == 1.0) "Normal speed" else "${"%.2f".format(r).trimEnd('0').trimEnd('.', ',')}× speed", on = w.rate == r) { m.cmd("rate", "r" to r) } } +
+                    menus.open = MenuSpec(spot.rect, listOf(0.5, 1.0, 1.25, 1.5, 2.0).map { r -> MenuItem(if (r == 1.0) "Normal speed" else "${"%.2f".format(r).trimEnd('0').trimEnd('.', ',')}× speed", on = w.rate == r) { m.cmd("rate", "r" to r) } } +
                         (listOf("auto") + w.qs.filter { it != "auto" }).mapIndexed { i, q -> MenuItem(if (q == "auto") "Quality: auto" else qualityName(q), on = w.q == q, group = i == 0) { m.cmd("quality", "q" to q) } } +
                         MenuItem("Picture in picture", icon = R.drawable.ic_l_picture_in_picture_2, group = true) { m.act.enterPip() }, "Player")
                 }

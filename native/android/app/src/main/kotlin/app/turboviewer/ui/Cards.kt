@@ -26,6 +26,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
@@ -89,7 +91,7 @@ fun Facts(channel: String, views: String, age: String) = Row(verticalAlignment =
 
 /** What a card's menu offers. */
 @Composable
-fun rememberCardMenu(m: Model): (Card, Offset) -> Unit {
+fun rememberCardMenu(m: Model): (Card, Rect) -> Unit {
     val menus = LocalMenus.current
     val clip = LocalClipboardManager.current
     return remember(m, menus) { { c, at ->
@@ -110,18 +112,18 @@ fun rememberCardMenu(m: Model): (Card, Offset) -> Unit {
 /** Tap opens, holding opens its menu where the finger is. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun Modifier.opens(source: MutableInteractionSource, run: () -> Unit, menu: (Offset) -> Unit): Modifier {
+fun Modifier.opens(source: MutableInteractionSource, run: () -> Unit, menu: (Rect) -> Unit): Modifier {
     val finger = remember { Finger() }
     var at by remember { mutableStateOf(Offset.Zero) }
     val feel = LocalHapticFeedback.current
-    return onGloballyPositioned { at = it.positionInRoot() }.follow(finger).squeeze(source, 0.98f).combinedClickable(source, null, role = Role.Button, onLongClick = { feel.performHapticFeedback(HapticFeedbackType.LongPress); menu(at + finger.at) }, onClick = run)
+    return onGloballyPositioned { at = it.positionInRoot() }.follow(finger).squeeze(source, 0.98f).combinedClickable(source, null, role = Role.Button, onLongClick = { feel.performHapticFeedback(HapticFeedbackType.LongPress); menu(Rect(at + finger.at, Size.Zero)) }, onClick = run)
 }
 
 @Composable
-fun VideoCard(m: Model, c: Card, menu: (Card, Offset) -> Unit, modifier: Modifier = Modifier) {
+fun VideoCard(m: Model, c: Card, menu: (Card, Rect) -> Unit, modifier: Modifier = Modifier) {
     val p = LocalPalette.current
     val source = remember { MutableInteractionSource() }
-    var key by remember { mutableStateOf(Offset.Zero) }
+    val key = remember { Spot() }
     Column(modifier.fillMaxWidth().opens(source, { m.open(c) }) { menu(c, it) }.card().padding(6.dp)) {
         Box(Modifier.fillMaxWidth().aspectRatio(16 / 9f).clip(RoundedCornerShape((LocalLook.current.card - 6.dp).coerceAtLeast(0.dp)))) {
             if (m.flag("thumbs", true)) Picture(c.thumb, Modifier.fillMaxSize()) else Box(Modifier.fillMaxSize().background(p.fg.copy(alpha = 0.06f)))
@@ -134,7 +136,7 @@ fun VideoCard(m: Model, c: Card, menu: (Card, Offset) -> Unit, modifier: Modifie
                 Text(c.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Facts(c.channel, c.views, c.age)
             }
-            IconKey(R.drawable.ic_l_ellipsis_vertical, "More about ${c.title}", Modifier.onGloballyPositioned { key = it.positionInRoot() }, size = 40.dp, bare = true) { menu(c, key) }
+            IconKey(R.drawable.ic_l_ellipsis_vertical, "More about ${c.title}", Modifier.spot(key), size = 40.dp, bare = true) { menu(c, key.rect) }
         }
     }
 }
@@ -144,10 +146,10 @@ fun Modifier.combinedClickableOnce(run: () -> Unit) = combinedClickable(onClick 
 
 /** A line of a list: small picture, title, a word under it. */
 @Composable
-fun VideoRow(m: Model, c: Card, menu: (Card, Offset) -> Unit) = Line(if (m.flag("thumbs", true)) c.thumb else "", c.title, c.channel, if (c.kind == "live") "LIVE" else c.length, { menu(c, it) }, { Facts("", c.views, c.age) }) { m.open(c) }
+fun VideoRow(m: Model, c: Card, menu: (Card, Rect) -> Unit) = Line(if (m.flag("thumbs", true)) c.thumb else "", c.title, c.channel, if (c.kind == "live") "LIVE" else c.length, { menu(c, it) }, { Facts("", c.views, c.age) }) { m.open(c) }
 
 @Composable
-fun Line(pic: String, title: String, under: String, tag: String = "", menu: (Offset) -> Unit = {}, more: @Composable () -> Unit = {}, run: () -> Unit) {
+fun Line(pic: String, title: String, under: String, tag: String = "", menu: (Rect) -> Unit = {}, more: @Composable () -> Unit = {}, run: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     Row(Modifier.fillMaxWidth().opens(source, run, menu).card().padding(6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.width(132.dp).aspectRatio(16 / 9f).clip(RoundedCornerShape((LocalLook.current.card - 6.dp).coerceIn(0.dp, 18.dp)))) { Picture(pic, Modifier.fillMaxSize()); Tag(tag, tag == "LIVE", Modifier.align(Alignment.BottomEnd)) }
@@ -156,7 +158,7 @@ fun Line(pic: String, title: String, under: String, tag: String = "", menu: (Off
 }
 
 @Composable
-fun ShortCard(m: Model, c: Card, menu: (Card, Offset) -> Unit, modifier: Modifier = Modifier) {
+fun ShortCard(m: Model, c: Card, menu: (Card, Rect) -> Unit, modifier: Modifier = Modifier) {
     val source = remember { MutableInteractionSource() }
     Box(modifier.aspectRatio(9 / 16f).opens(source, { m.open(c) }) { menu(c, it) }.card().clip(RoundedCornerShape(LocalLook.current.card))) {
         if (m.flag("thumbs", true)) Picture(c.thumb.ifEmpty { "https://i.ytimg.com/vi/${c.id}/oardefault.jpg" }, Modifier.fillMaxSize())
@@ -170,7 +172,7 @@ fun ShortCard(m: Model, c: Card, menu: (Card, Offset) -> Unit, modifier: Modifie
 fun LazyGridScope.whole(key: Any, content: @Composable () -> Unit) = item(key, { GridItemSpan(maxLineSpan) }) { content() }
 
 /** Videos in a grid with their Shorts in one row that scrolls sideways, after the first few. */
-fun LazyGridScope.cards(m: Model, all: List<Card>, menu: (Card, Offset) -> Unit) {
+fun LazyGridScope.cards(m: Model, all: List<Card>, menu: (Card, Rect) -> Unit) {
     val shorts = all.filter { it.short }; val videos = all.filter { !it.short }
     val first = videos.take(4)
     items(first, { it.id }) { VideoCard(m, it, menu, Modifier.animateItem()) }

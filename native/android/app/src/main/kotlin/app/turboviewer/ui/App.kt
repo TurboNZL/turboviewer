@@ -68,6 +68,7 @@ import turbonzl.kit.liquid.LiquidBottomTabs
 @Composable
 fun App(m: Model) = KeepTheme(m.style, m.palette, m.follow, m.palettes, m::wear) {
     val menus = remember { Menus() }
+    val layers = remember { Layers() }
     val keep = rememberSaveableStateHolder()
     val top = WindowInsets.statusBars.getTop(LocalDensity.current)
     LaunchedEffect(top) { if (top > 0) m.tube.top = top }
@@ -75,7 +76,7 @@ fun App(m: Model) = KeepTheme(m.style, m.palette, m.follow, m.palettes, m::wear)
     // over a video the clock is white whatever the colours are (after KeepTheme's own choice)
     val view = LocalView.current; val night = LocalPalette.current.dark; val dark = night || m.place == Place.WATCH || m.place == Place.SHORTS
     SideEffect { WindowCompat.getInsetsController(m.act.window, view).apply { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !night && m.place != Place.SHORTS } }
-    CompositionLocalProvider(LocalMenus provides menus) {
+    CompositionLocalProvider(LocalMenus provides menus, LocalLayers provides layers) {
         when (m.place) {
             Place.NONE -> keep.SaveableStateProvider("shell") { Shell(m, menus) }
             Place.WATCH -> WatchScreen(m, menus)
@@ -85,22 +86,16 @@ fun App(m: Model) = KeepTheme(m.style, m.palette, m.follow, m.palettes, m::wear)
     }
 }
 
-/** The page itself. Liquid Glass: four soft lights, so that glass has something to bend; the other styles are one colour. (TurboKeep's, until the kit has it.) */
+/** Sheets, questions and menus, over everything else on a screen. */
 @Composable
-fun Modifier.wash(): Modifier {
-    val p = LocalPalette.current
-    if (!LocalLook.current.glass) return background(p.bg)
-    val d = p.dark
-    return background(p.bg).drawBehind {
-        fun light(x: Float, y: Float, wide: Float, high: Float, c: Color, a: Float) {
-            val r = wide.dp.toPx()
-            withTransform({ translate(size.width * x, size.height * y); scale(1f, high / wide, Offset.Zero) }) { drawCircle(Brush.radialGradient(listOf(c.copy(alpha = a), c.copy(alpha = 0f)), Offset.Zero, r), r, Offset.Zero) }
-        }
-        light(0.06f, -0.08f, 595f, 397f, p.accent, if (d) 0.40f else 0.46f)
-        light(0.98f, 0.06f, 499f, 365f, p.top, if (d) 0.30f else 0.38f)
-        light(0.62f, 1.12f, 555f, 397f, p.bad, if (d) 0.18f else 0.22f)
-        light(0.30f, 0.60f, 384f, 288f, p.good, if (d) 0.10f else 0.16f)
-    }
+fun Overlays(behind: LayerBackdrop) { LocalLayers.current?.let { LayerHost(it, behind) }; MenuHost(LocalMenus.current, behind) }
+
+/** What glass looks through where a video is playing: a web view cannot be looked through, so it is the app's own page, drawn where nobody sees it. */
+@Composable
+fun rememberPageBehind(): LayerBackdrop {
+    val behind = rememberLayerBackdrop()
+    if (LocalLook.current.glass) Box(Modifier.fillMaxSize().graphicsLayer { alpha = 0.004f }.layerBackdrop(behind).wash())
+    return behind
 }
 
 /** Google's own sign-in page shows below this bar; it is the one page that is not ours. */
@@ -151,7 +146,7 @@ private fun Shell(m: Model, menus: Menus) {
             Box(if (attached) Modifier.padding(horizontal = 8.dp) else Modifier) { NoticeBar(m, behind) }
             if (!typing) Dock(m, behind)
         }
-        MenuHost(menus, behind)
+        Overlays(behind)
     }
 }
 

@@ -7,10 +7,13 @@ keep=$1; ref=$2; root="$(cd "$(dirname "$0")/.." && pwd)"; out="$root/native/and
 rm -rf "$out"; mkdir -p "$out/kotlin/turbonzl/kit/liquid" "$out/assets" "$out/res/drawable"
 show() { git -C "$keep" show "$ref:$1"; }
 rename() { sed -e 's/app\.turbokeep\.android\.ui/turbonzl.kit/g' -e 's/app\.turbokeep\.android\.R\b/app.turboviewer.R/g'; }
-for f in Look Theme Ex Glass Goo Menu Parts Character; do show "$from/kotlin/app/turbokeep/android/ui/$f.kt" | rename > "$out/kotlin/turbonzl/kit/$f.kt"; done
+for f in Look Theme Touch Ex Glass Goo Menu Layers Parts Character; do show "$from/kotlin/app/turbokeep/android/ui/$f.kt" | rename > "$out/kotlin/turbonzl/kit/$f.kt"; done
 for f in $(git -C "$keep" ls-tree --name-only "$ref" "$from/kotlin/app/turbokeep/android/ui/liquid/"); do show "$f" | rename > "$out/kotlin/turbonzl/kit/liquid/$(basename "$f")"; done
 for f in Geist.ttf Geist-OFL.txt AlbertSans.ttf AlbertSans-OFL.txt palettes.json; do show "$from/assets/$f" > "$out/assets/$f"; done
 for f in $(git -C "$keep" ls-tree --name-only "$ref" "$from/res/drawable/" | grep /ic_l_); do show "$f" > "$out/res/drawable/$(basename "$f")"; done
+# the page's own background stands in TurboKeep's App.kt, and the sheets need it
+{ printf 'package turbonzl.kit\n\n'; show "$from/kotlin/app/turbokeep/android/ui/App.kt" | grep -E '^import androidx\.compose\.(foundation\.background|runtime\.|ui\.(Modifier|draw\.drawBehind|geometry\.|graphics\.|unit\.dp))'; echo
+  show "$from/kotlin/app/turbokeep/android/ui/App.kt" | awk '/^\/\*\* The page itself/{on=1} on{print} on&&/^}/{exit}'; } > "$out/kotlin/turbonzl/kit/Wash.kt"
 # what only a notes app has: custom emoji, Markdown, the order of its list
 python3 - "$out/kotlin/turbonzl/kit" <<'P'
 import re, sys, pathlib

@@ -26,10 +26,7 @@ fun ColumnScope.Comments(m: Model, short: Boolean) {
     var fresh by remember { mutableStateOf(false) }
     LaunchedEffect(t.id) { if (t.state.isEmpty() && !t.busy) m.loadComments(short) }
     LaunchedEffect(list, t.next) { snapshotFlow { (list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= list.layoutInfo.totalItemsCount - 4 }.collect { if (it && t.next.isNotEmpty() && !t.busy) m.loadComments(short, t.next) } }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("Comments" + if (t.count.isEmpty()) "" else "  ${t.count}", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-        if (!short && t.state == "ok") KButton("Write one") { fresh = true; writing = null }
-    }
+    if (!short && t.state == "ok" && !fresh && writing == null) KButton("Write one", Modifier.padding(horizontal = 6.dp)) { fresh = true }
     if (fresh || writing != null) Write(m, writing) { fresh = false; writing = null }
     LazyColumn(Modifier.weight(1f).fillMaxWidth(), list, PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         for (c in t.items) {
