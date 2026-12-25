@@ -9,6 +9,7 @@
  * InnerTube responses and are NOT yet confirmed against the mobile site (the sandbox cannot reach youtube.com): the owner's report confirms.
  * Pure: no DOM, no network. Card text stays on the device (it is never put in a report).
  */
+import { shortCount } from './numbers.ts';
 export type CardKind = 'video' | 'short' | 'live' | 'playlist';
 export interface FeedCard {
   id: string; kind: CardKind; title: string; channel: string; channelId: string;
@@ -259,7 +260,7 @@ export function parseFeed(json: unknown, maxNodes = 200_000): FeedParse {
       const make = CARD[k];
       if (make && isObj(val)) {
         const c = make(val, k);
-        if (c) { const fb = feedbackTokens(val); if (fb.ni) c.ni = fb.ni; if (fb.nc) c.nc = fb.nc; }
+        if (c) { c.views = shortCount(c.views); const fb = feedbackTokens(val); if (fb.ni) c.ni = fb.ni; if (fb.nc) c.nc = fb.nc; }
         if (c) { const key = `${c.kind === 'playlist' ? 'p' : 'v'}:${c.id}`; if (!seen.has(key)) { seen.add(key); cards.push(c); } continue; }
       }
       walk(val, depth + 1);

@@ -32,7 +32,7 @@ fun hex(s: String): Color? = s.removePrefix("#").takeIf { it.length == 6 }?.toLo
 fun Color.mix(other: Color, t: Float) = lerp(this, other, t)
 fun Color.hex() = "#%06x".format(toArgb() and 0xFFFFFF)
 
-/** The engine's palettes (assets/palettes.json, made by scripts/gen-android-palettes.mjs). */
+/** The engine's palettes (assets/palettes.json, made by scripts/gen-kit-palettes.mjs). */
 fun readPalettes(json: String): List<Palette> = JSONArray(json).let { a ->
     List(a.length()) {
         val o = a.getJSONObject(it)
@@ -50,7 +50,7 @@ fun wornPalette(palettes: List<Palette>, id: String, follow: Boolean, dark: Bool
 }
 
 @Composable
-fun KeepTheme(style: String, palette: String, follow: Boolean, palettes: List<Palette>, wear: ((Palette, Look) -> Unit)? = null, content: @Composable () -> Unit) {
+fun KitTheme(style: String, palette: String, follow: Boolean, palettes: List<Palette>, wear: ((Palette, Look) -> Unit)? = null, content: @Composable () -> Unit) {
     val context = LocalContext.current
     val dark = isSystemInDarkTheme()
     val worn = wornPalette(palettes, palette, follow || palette == "system", dark)
@@ -87,7 +87,7 @@ fun KeepTheme(style: String, palette: String, follow: Boolean, palettes: List<Pa
     fun r(max: Int) = RoundedCornerShape(minOf(look.card, max.dp))
     CompositionLocalProvider(LocalPalette provides p, LocalLook provides look) {
         MaterialExpressiveTheme(colorScheme = scheme, typography = type, shapes = Shapes(extraSmall = r(4), small = r(10), medium = r(14), large = r(18), extraLarge = r(28)),
-            motionScheme = if (look.id == "liquid" || look.id == "expressive") MotionScheme.expressive() else MotionScheme.standard()) {
+            motionScheme = if (look.lively) MotionScheme.expressive() else MotionScheme.standard()) {
             // a press is light in the accent, never grey; Material's own controls get the accent too
             val touch = Touch((if (p.dark) p.accent.mix(Color.White, 0.25f) else p.accent).copy(alpha = if (look.glass) 0.34f else 0.28f), flat = look.id == "groove" || look.id == "wired")
             CompositionLocalProvider(LocalContentColor provides p.fg, LocalIndication provides touch, LocalRippleConfiguration provides RippleConfiguration(p.accent), content = content)

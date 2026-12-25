@@ -203,7 +203,8 @@ fun Sorry(text: String, again: (() -> Unit)?) = Column(Modifier.fillMaxWidth().p
 fun HomePage(m: Model, room: PaddingValues) {
     val state = rememberLazyGridState()
     val menu = rememberCardMenu(m)
-    LaunchedEffect(m.toTop) { if (m.toTop > 0) state.animateScrollToItem(0) }
+    val was = remember { intArrayOf(m.toTop) }
+    LaunchedEffect(m.toTop) { if (was[0] != m.toTop) { was[0] = m.toTop; state.animateScrollToItem(0) } }
     Ending(state, m.home.size) { m.moreHome() }
     PullToRefreshBox(m.homeBusy && m.home.isNotEmpty() && !state.canScrollBackward, { m.refreshHome() }, Modifier.fillMaxSize()) {
         Grid(state, room) {

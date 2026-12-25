@@ -23,7 +23,7 @@ describe('comments', () => {
       ] } }],
     };
     const p = parseComments(resp);
-    expect(p.count).toBe('1,234 Comments');
+    expect(p.count).toBe('1.2K Comments');
     expect(p.next).toBe('MORE');
     expect(p.items).toEqual([{ author: '@someone', text: 'Nice video', likes: '12', when: '2 days ago', avatar: 'https://yt3.ggpht.com/a=s88', replies: '', pinned: false, hearted: false, creator: false }]);
   });

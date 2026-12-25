@@ -53,10 +53,16 @@ class Model(val act: MainActivity, val data: Data, val scope: CoroutineScope) : 
     // ---- where we are ----
     var tab by mutableStateOf(Tab.HOME); private set
     val stack = mutableStateListOf<Page>()
-    val page: Page? get() = stack.lastOrNull()
+    val page: Page? get() = if (tab == Tab.SHORTS) null else stack.lastOrNull()
+    /** Where the Shorts were opened from, and so where they are left to. */
+    private var from = Tab.HOME
+    /** Opened from a list or a link, not from the dock: there is something to go back to. */
+    var shortsOver by mutableStateOf(false); private set
     var place by mutableStateOf(Place.NONE); private set
     var mini by mutableStateOf(false); private set
     var full by mutableStateOf(false); private set
+    /** The corner player's corner (Tube.corner). */
+    var corner by mutableIntStateOf(3); private set
     var pip by mutableStateOf(false)
     var notice by mutableStateOf<Notice?>(null); private set
     /** Rises when a tab is pressed while it is open: its list goes back to the top. */
@@ -65,10 +71,11 @@ class Model(val act: MainActivity, val data: Data, val scope: CoroutineScope) : 
 
     fun say(text: String, undo: (() -> Unit)? = null) { notice = Notice(text, undo); val n = ++noticeAt; scope.launch { delay(if (undo == null) 3500 else 6000); if (n == noticeAt) notice = null } }
     fun hush() { notice = null }
-    private fun sync() { place = tube.place; mini = tube.mini; full = tube.full; act.barsChanged() }
+    private fun sync() { place = tube.place; mini = tube.mini; full = tube.full; corner = tube.corner; act.barsChanged() }
+    override fun cornerMoved() = sync()
 
     fun visit(t: Tab) {
-        if (t == Tab.SHORTS) { openShorts("/shorts"); return }
+        if (t == Tab.SHORTS) { if (place != Place.SHORTS) { stack.clear(); openShorts("/shorts", false) }; return }
         val again = t == tab && page == null && place == Place.NONE
         leaveVideo()
         stack.clear(); tab = t
@@ -76,7 +83,8 @@ class Model(val act: MainActivity, val data: Data, val scope: CoroutineScope) : 
     }
     fun open(p: Page) { leaveVideo(); stack.add(p); if (p is Page.Listing) load(p) }
     /** A playing video goes to the corner, the Shorts stop. */
-    private fun leaveVideo(keep: Boolean = true) { if (place != Place.NONE) { tube.leave(keep && watching.id.isNotEmpty()); sync() } }
+    private fun leaveVideo(keep: Boolean = true) { if (place != Place.NONE) { val shorts = place == Place.SHORTS; tube.leave(keep && watching.id.isNotEmpty()); offShorts(); sync(); if (shorts) act.keepAwake(false) } }
+    private fun offShorts() { if (tab == Tab.SHORTS) tab = from }
 
     /** Back: true when there was something to go back from. */
     fun back(): Boolean {
@@ -134,7 +142,7 @@ class Model(val act: MainActivity, val data: Data, val scope: CoroutineScope) : 
         val id = Uri.parse(path).getQueryParameter("v") ?: path.substringAfterLast('/')
         if (shown?.id != id) shown = related.firstOrNull { it.id == id }
         if (watching.id != id) { opening = id; watching = Playing(); about = null; related = emptyList(); thread = Talk(id) }
-        tube.openVideo(path); sync()
+        offShorts(); tube.openVideo(path); sync()
     }
     fun expand() { tube.expand(); sync() }
     fun closeMini() { tube.closeMini(); watching = Playing(); opening = ""; sync() }
@@ -166,12 +174,14 @@ class Model(val act: MainActivity, val data: Data, val scope: CoroutineScope) : 
     // ---- Shorts ----
     var short by mutableStateOf<Short?>(null); private set
     var shortThread by mutableStateOf(Talk()); private set
-    fun openShorts(path: String) {
-        if (path != "/shorts") short = null
-        stack.clear(); tube.openShorts(path); sync()
+    fun openShorts(path: String, over: Boolean = true) {
+        // the one that waited or was left carries on: it is not shown as paused for the moment it takes to start
+        short = if (path != "/shorts") null else short?.copy(paused = false)
+        if (tab != Tab.SHORTS) { from = tab; shortsOver = over }
+        tube.openShorts(path, if (place == Place.NONE) (if (tab < Tab.SHORTS) 1 else if (tab > Tab.SHORTS) -1 else 0) else 0); tab = Tab.SHORTS; sync()
     }
     fun shortsCmd(a: String, vararg p: Pair<String, Any?>) = tube.shortsCmd(json("a" to a, *p))
-    override fun short(json: String) { val o = JSONObject(json); if (o.optBoolean("on") && o.text("id").isNotEmpty()) { val s = Short.of(o); if (s.about.id != short?.about?.id) shortThread = Talk(s.about.id); short = s; act.keepAwake(!s.paused) } }
+    override fun short(json: String) { val o = JSONObject(json); if (o.optBoolean("on") && o.text("id").isNotEmpty()) { val s = Short.of(o); if (s.about.id != short?.about?.id) shortThread = Talk(s.about.id); short = s; if (place == Place.SHORTS) act.keepAwake(!s.paused) } }
     override fun shortsLeft() { leaveVideo(false) }
 
     // ---- comments ----
@@ -250,7 +260,7 @@ class Model(val act: MainActivity, val data: Data, val scope: CoroutineScope) : 
     var signedIn by mutableStateOf(false)
     override fun signedIn() { sync(); watching = Playing(); opening = ""; short = null; shortThread = Talk(); notes = null; if (page is Page.Listing) stack.clear(); signedIn = tube.signedIn; if (signedIn) say("Signed in to YouTube"); homeFresh = true; home = emptyList(); homeBusy = true; homeWait() }
     var signingIn by mutableStateOf(Tube.Who.SIGN_IN); private set
-    fun signIn(who: Tube.Who) { signingIn = who; tube.signIn(who); sync() }
+    fun signIn(who: Tube.Who) { offShorts(); signingIn = who; tube.signIn(who); sync() }
 
     // ---- recording ----
     private var toldAt = 0L

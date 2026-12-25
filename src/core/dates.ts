@@ -5,6 +5,8 @@ const p2 = (n: number) => String(n).padStart(2, '0');
 
 /** "1 Mar 2026" (local time). */
 export const humanDate = (ts: number) => { const d = new Date(ts); return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`; };
+/** YouTube's "2026-12-23" (or a whole ISO time) -> "23 Dec 2026"; anything else as it came. */
+export const dateWords = (s: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s.trim()); return m ? humanDate(new Date(+m[1]!, +m[2]! - 1, +m[3]!).getTime()) : s; };
 /** "Mar 2026". */
 export const humanMonth = (ts: number) => { const d = new Date(ts); return `${MONTHS[d.getMonth()]} ${d.getFullYear()}`; };
 /** "1 Mar 2026, 14:05" (the time in the device's own clock, 12- or 24-hour). */

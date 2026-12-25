@@ -49,7 +49,7 @@ jobs:
           fi
       - name: The APK
         run: |
-          gradle -p native/android :app:assembleRelease -PappVersion=2026.12.${{ github.run_number }}
+          gradle -p native/android :kit:testDebugUnitTest :app:assembleRelease -PappVersion=2026.12.${{ github.run_number }}
           mkdir -p out && cp native/android/app/build/outputs/apk/release/app-release.apk out/app.apk && cp native/android/app/build/outputs/mapping/release/mapping.txt out/ && ls -l out
       - uses: actions/upload-artifact@v4
         with: { name: apk, path: out }

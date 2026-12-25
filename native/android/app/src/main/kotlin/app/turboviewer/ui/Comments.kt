@@ -1,7 +1,9 @@
 // Comments under a video or a Short.
 package app.turboviewer.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -10,6 +12,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.turboviewer.Comment
@@ -34,8 +38,8 @@ fun ColumnScope.Comments(m: Model, short: Boolean) {
             val r = t.replies[c.rt]
             if (r != null && c.rt.isNotEmpty()) {
                 items(r.items, { "r" + c.cid + it.cid.ifEmpty { it.author + it.text } }) { Box(Modifier.padding(start = 46.dp)) { One(m, it, short) { writing = it; fresh = false } } }
-                if (r.next.isNotEmpty()) item("m" + c.rt) { Box(Modifier.padding(start = 46.dp)) { KButton("More replies") { m.loadComments(short, r.next, c.rt) } } }
-            } else if (c.rt.isNotEmpty() && c.replies.isNotEmpty()) item("s" + c.rt) { Box(Modifier.padding(start = 46.dp)) { KButton("Show ${c.replies}" + if (c.replies.all { it.isDigit() }) (if (c.replies == "1") " reply" else " replies") else "") { m.loadComments(short, c.rt, c.rt) } } }
+                if (r.next.isNotEmpty()) item("m" + c.rt) { Box(Modifier.padding(start = 46.dp)) { Replies("More replies") { m.loadComments(short, r.next, c.rt) } } }
+            } else if (c.rt.isNotEmpty() && c.replies.isNotEmpty()) item("s" + c.rt) { Box(Modifier.padding(start = 46.dp)) { Replies(c.replies + if (c.replies.last().isLetter() && ' ' in c.replies) "" else if (c.replies == "1") " reply" else " replies") { m.loadComments(short, c.rt, c.rt) } } }
         }
         // a name of its own while it is alone: the list stays with the line it shows, and would open at its end
         item(if (t.items.isEmpty()) "alone" else "end") {
@@ -47,6 +51,12 @@ fun ColumnScope.Comments(m: Model, short: Boolean) {
             }
         }
     }
+}
+
+/** One quiet line under a comment, not a button to look at. */
+@Composable
+private fun Replies(text: String, open: () -> Unit) = Row(Modifier.offset(y = (-10).dp).clip(CircleShape).clickable(role = Role.Button, onClick = open).padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    val p = LocalPalette.current; Glyph(R.drawable.ic_l_chevron_down, null, Modifier.size(14.dp), p.accent); Text(text, color = p.accent, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
 }
 
 @Composable

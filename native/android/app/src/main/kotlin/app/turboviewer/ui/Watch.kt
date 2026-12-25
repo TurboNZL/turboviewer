@@ -231,7 +231,7 @@ private fun Controls(m: Model, menus: Menus, busy: Boolean, stir: () -> Unit) {
                 Text(if (w.err.isNotEmpty()) "" else if (w.live) "Live" else if (w.ad) "Ad" else "${clock(t)} / ${clock(w.d)}", Modifier.weight(1f), color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                 OnVideo(if (m.full) R.drawable.ic_l_minimize else R.drawable.ic_l_maximize, if (m.full) "Leave full screen" else "Full screen", 40, 20) { m.fullScreen(!m.full) }
             }
-            if (!w.live && w.d > 0) SeekBar(seeking ?: (w.t / w.d).toFloat(), { seeking = it; stir() }) { m.seek(it * w.d.toDouble()); seeking = null; stir() }
+            if (!w.live && w.d > 0) SeekBar(seeking ?: (w.t / w.d).toFloat(), !w.paused && !busy, { seeking = it; stir() }) { m.seek(it * w.d.toDouble()); seeking = null; stir() }
         }
     }
 }
@@ -268,28 +268,5 @@ fun VolumeKey(vol: Int, size: Int, shade: Float, set: (Float) -> Unit) {
                 held = false
             }
         }, contentAlignment = Alignment.Center) { Glyph(if (now <= 0f) R.drawable.ic_l_volume_x else if (now < 0.5f) R.drawable.ic_l_volume_1 else R.drawable.ic_l_volume_2, null, Modifier.size((size / 2).dp), Color.White) }
-    }
-}
-
-/** Press anywhere on it and drag: the bar grows under the finger and the video follows when it lets go. */
-@Composable
-fun SeekBar(value: Float, moving: (Float) -> Unit, done: (Float) -> Unit) {
-    val p = LocalPalette.current
-    val grow = remember { Animatable(0f) }
-    val scope = rememberCoroutineScope()
-    val move by rememberUpdatedState(moving); val end by rememberUpdatedState(done)
-    Canvas(Modifier.fillMaxWidth().height(34.dp).semantics { contentDescription = "Seek"; progressBarRangeInfo = ProgressBarRangeInfo(value.coerceIn(0f, 1f), 0f..1f); setProgress { end(it.coerceIn(0f, 1f)); true } }.pointerInput(Unit) {
-        awaitEachGesture {
-            val d = awaitFirstDown(pass = PointerEventPass.Main); d.consume()
-            scope.launch { grow.animateTo(1f) }
-            var x = (d.position.x / size.width).coerceIn(0f, 1f); move(x)
-            while (true) { val c = awaitPointerEvent().changes.firstOrNull { it.id == d.id } ?: break; c.consume(); if (!c.pressed) break; x = (c.position.x / size.width).coerceIn(0f, 1f); move(x) }
-            end(x); scope.launch { grow.animateTo(0f) }
-        }
-    }) {
-        val high = (4 + 5 * grow.value).dp.toPx(); val y = (size.height - high) / 2; val x = size.width * value.coerceIn(0f, 1f); val knob = (6.5f + 3 * grow.value).dp.toPx(); val gap = knob + 3.dp.toPx(); val r = CornerRadius(high / 2)
-        if (x + gap < size.width) drawRoundRect(Color.White.copy(alpha = 0.35f), Offset(x + gap, y), Size(size.width - x - gap, high), r)
-        if (x - gap > 0) drawRoundRect(p.accent, Offset(0f, y), Size(x - gap, high), r)
-        drawCircle(p.accent, knob, Offset(x.coerceIn(knob, size.width - knob), size.height / 2))
     }
 }

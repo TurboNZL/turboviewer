@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Lucide's icons (ISC) as Android drawables for the native app, the ones the kit does not bring: node scripts/native-icons.mjs <folder of lucide-react>
+// Lucide's icons (ISC) as Android drawables for the native app: node scripts/native-icons.mjs <folder of lucide-react>
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-const lucide = process.argv[2], out = 'native/android/app/src/main/res/drawable', kit = 'native/android/app/src/kit/res/drawable';
+const lucide = process.argv[2], out = 'native/android/app/src/main/res/drawable';
 const names = ['play', 'pause', 'square-play', 'circle-user-round', 'chart-column', 'bell', 'search', 'x', 'heart', 'message-circle', 'share-2', 'volume-2', 'volume-x', 'maximize', 'minimize', 'captions', 'gauge', 'skip-forward', 'history', 'clock', 'list-video', 'users', 'radio', 'tv', 'qr-code', 'plus', 'refresh-cw', 'rss', 'film', 'ellipsis-vertical', 'ban', 'external-link', 'copy', 'database', 'palette', 'puzzle', 'smartphone', 'send', 'log-in', 'chevron-right', 'save', 'upload', 'thumbs-up', 'reply', 'smile', 'shield', 'picture-in-picture-2', 'filter', 'circle-help', 'flame', 'calendar', 'list-plus', 'eye-off', 'user-round'];
 const n = (v) => Number(v ?? 0);
 // "22 3 2 3" or "22,3 2,3": the corners in pairs
@@ -20,7 +20,7 @@ mkdirSync(out, { recursive: true });
 let made = 0;
 for (const name of names) {
   const file = `ic_l_${name.replaceAll('-', '_')}.xml`;
-  if (existsSync(join(kit, file))) continue;
+  if (existsSync(join(out, file))) continue;
   const src = readFileSync(join(lucide, `dist/esm/icons/${name}.js`), 'utf8');
   const nodes = new Function(`return ${/createLucideIcon\("[^"]+", (\[[\s\S]*\])\);/.exec(src)[1]}`)();
   const fill = name === 'play' || name === 'pause' ? ' android:fillColor="#FF000000"' : '';

@@ -62,7 +62,9 @@ class Desk(private val send: (JSONObject, Any?, Map<String, String>) -> Unit) {
 fun DescribedPage(m: Model, name: String, room: PaddingValues, id: String = "") {
     val state = rememberLazyGridState(); val s = m.described[name, id]; val tab = s?.text("tab")
     LaunchedEffect(name, id, if (name != "stats") m.described.facts().toString() else "", m.data.version, m.data.ready, m.settingsAt) { if (m.data.ready || name == "settings") m.described.load(name, id) }
-    LaunchedEffect(m.toTop, tab) { state.scrollToItem(0) }
+    // to the top when its tab is pressed again or it turned to another of its own tabs, not on coming back to it: that made it jump
+    val was = remember { arrayOf<Any?>(m.toTop, tab) }
+    LaunchedEffect(m.toTop, tab) { if (was[0] != m.toTop || (was[1] != null && was[1] != tab)) state.scrollToItem(0); was[0] = m.toTop; was[1] = tab }
     val desk = remember { Desk { a, v, f -> m.described.act(name, id, a, v, f) } }
     val more = s?.optJSONObject("more"); if (more != null) Ending(state, s.optJSONArray("sections").objects().sumOf { it.optJSONArray("parts")?.length() ?: 0 }) { desk.use(more) }
     Grid(state, room) {

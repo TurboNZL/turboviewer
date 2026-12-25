@@ -4,4 +4,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "turboviewer-native"
-include(":app")
+include(":app", ":kit")

@@ -70,7 +70,9 @@ function deskPage(): void {
   // (25 Dec, owner: "I can see youtube.com when the video loads") from its first moment YouTube's page shows nothing but its player: while a video opened, the
   // player was not laid out yet and the page showed through our screen's gap. Not with TurboViewer's player switched off (the page is what is watched then).
   st.textContent += 'html.tv-bare,html.tv-bare body{background:#000!important}html.tv-bare body>*{visibility:hidden!important}'
-    + 'html.tv-bare :is(#movie_player,#shorts-player){visibility:visible!important}html.tv-bare::-webkit-scrollbar{display:none!important}';
+    + 'html.tv-bare :is(#movie_player,#shorts-player){visibility:visible!important}html.tv-bare::-webkit-scrollbar{display:none!important}'
+    // (25 Dec, owner's screenshot) parts nobody sees made the page wider than the phone, and the web view then drew all of it smaller: the video ended short of the edge
+    + 'html.tv-bare,html.tv-bare body,html.tv-bare body>*{overflow-x:clip!important;max-width:100vw!important;min-width:0!important}';
   const bare = () => {
     const w = window as unknown as { __tvLookData?: { ownPlayer?: boolean }; __tvOwnShortsOn?: boolean };
     document.documentElement?.classList.toggle('tv-bare', !/^\/(channel_switcher|signin|logout|select_site|account|verify)/.test(location.pathname) && (location.pathname.startsWith('/shorts') ? w.__tvOwnShortsOn !== false : w.__tvLookData?.ownPlayer !== false));

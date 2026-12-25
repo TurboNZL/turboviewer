@@ -41,11 +41,15 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.util.lerp
-import app.turboviewer.R
+
 import com.kyant.backdrop.backdrops.LayerBackdrop
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+
+/** The few words the kit says by itself; an app in another language gives its own. */
+class Words(val back: String = "Back", val cancel: String = "Cancel")
+val LocalWords = staticCompositionLocalOf { Words() }
 
 class Layer(val draw: @Composable (leaving: Boolean, done: () -> Unit) -> Unit) { var leaving by mutableStateOf(false) }
 class Layers { val all = mutableStateListOf<Layer>() }
@@ -146,7 +150,7 @@ private fun SheetPane(leaving: Boolean, done: () -> Unit, onDismiss: () -> Unit,
                 Column(Modifier.draggable(rememberDraggableState { hand.by(it) }, Orientation.Vertical, onDragStopped = { hand.let(it) })) {
                     Box(Modifier.fillMaxWidth().height(lerp(24.dp, 6.dp, fill)), contentAlignment = Alignment.Center) { Box(Modifier.size(38.dp, 4.dp).graphicsLayer { alpha = 1f - fill }.clip(RoundedCornerShape(minOf(l.control, 2.dp))).background(p.fg.copy(alpha = 0.3f))) }
                     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        if (fill > 0.5f) IconKey(R.drawable.ic_l_arrow_left, "Back", size = 44.dp, onClick = onDismiss)
+                        if (fill > 0.5f) IconKey(R.drawable.kit_arrow_left, LocalWords.current.back, size = 44.dp, onClick = onDismiss)
                         Text(title, Modifier.weight(1f).padding(start = 6.dp).semantics { heading() }, style = if (fill > 0.5f) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge)
                         beside()
                     }
@@ -159,7 +163,7 @@ private fun SheetPane(leaving: Boolean, done: () -> Unit, onDismiss: () -> Unit,
 
 /** A question or a small form in the middle, in the style's own shape and glass. */
 @Composable
-fun Ask(onDismiss: () -> Unit, title: String? = null, @DrawableRes icon: Int? = null, bad: Boolean = false, confirm: @Composable () -> Unit, dismiss: String = "Cancel", content: @Composable () -> Unit) {
+fun Ask(onDismiss: () -> Unit, title: String? = null, @DrawableRes icon: Int? = null, bad: Boolean = false, confirm: @Composable () -> Unit, dismiss: String = LocalWords.current.cancel, content: @Composable () -> Unit) {
     val layers = LocalLayers.current
     val p = LocalPalette.current
     val l = LocalLook.current

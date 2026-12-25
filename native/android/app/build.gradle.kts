@@ -48,23 +48,17 @@ android {
     sourceSets.getByName("main") {
         // no screens in there: storage, filters, the local network
         java.srcDirs(rootProject.file("../../android/shared/java"))
-        kotlin.srcDirs(rootProject.file("../../android/shared/java"), "src/kit/kotlin")
-        res.srcDirs("src/kit/res", rootProject.file("../../android/app/src/main/res"))
-        assets.srcDirs("src/kit/assets", rootProject.file("../../android/app/src/main/assets"), rootProject.file("../../dist/native-assets")) // the scripts for YouTube's page (scripts/native-assets.mjs)
+        kotlin.srcDirs(rootProject.file("../../android/shared/java"))
+        res.srcDirs(rootProject.file("../../android/app/src/main/res"))
+        assets.srcDirs(rootProject.file("../../android/app/src/main/assets"), rootProject.file("../../dist/native-assets")) // the scripts for YouTube's page (scripts/native-assets.mjs)
         jniLibs.srcDirs(rootProject.file("../target/jniLibs"))
     }
 }
 
 dependencies {
+    implementation(project(":kit")) // the TurboSuite's look, with Compose and Backdrop: turboengine's module compose-kit, never edited here
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.webkit:webkit:1.12.1")
-    implementation("org.jetbrains.compose.foundation:foundation:1.13.0")
-    implementation("org.jetbrains.compose.ui:ui:1.13.0")
-    implementation("org.jetbrains.compose.animation:animation:1.13.0")
-    implementation("org.jetbrains.compose.material3:material3:1.13.0")
-    implementation("androidx.compose.material:material-icons-core:1.7.8")
-    implementation("androidx.graphics:graphics-shapes:1.1.0")
-    implementation("io.github.kyant0:backdrop:2.0.2")
     implementation("io.github.kyant0:shapes:1.2.1")
     implementation("androidx.activity:activity-compose:1.11.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")

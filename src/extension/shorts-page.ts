@@ -8,6 +8,8 @@
  *   - loads comments from YouTube's own data endpoint (the same one YouTube's page calls) and hands them to the app (`TVBridge.shortsComments`).
  * Nothing here is reported anywhere but to the app on this phone; the events it reports for diagnostics carry names and numbers only.
  */
+import { shortCount } from '../core/numbers.ts';
+import { dateWords } from '../core/dates.ts';
 import { activeVideo } from './active-video.ts';
 import { playerCall, spaNavigate, ytCfg } from './player-api.ts';
 import { findCommentsToken, parseComments, safePicture } from '../core/comments.ts';
@@ -93,12 +95,14 @@ export function startShortsPage(w: W, report: (e: Ev) => void): void {
     return doc;
   };
   const q = <T extends Element>(s: string) => reelRoot().querySelector<T>(s);
-  const likeButton = () => q<HTMLElement>('like-button-view-model button, like-button-view-model [aria-pressed]');
-  const dislikeButton = () => q<HTMLElement>('dislike-button-view-model button, dislike-button-view-model [aria-pressed]');
+  // YouTube has more than one build of its Shorts page: where the bar stands outside the Short's own box, the page's only bar is the one
+  const bar = (): ParentNode | null => { const own = q('reel-action-bar-view-model'); if (own) return own; const all = doc.querySelectorAll('reel-action-bar-view-model'); return all.length === 1 ? all[0]! : null; };
+  const likeButton = () => (bar() ?? reelRoot()).querySelector<HTMLElement>('like-button-view-model button, like-button-view-model [aria-pressed]');
+  const dislikeButton = () => (bar() ?? reelRoot()).querySelector<HTMLElement>('dislike-button-view-model button, dislike-button-view-model [aria-pressed]');
   const commentButton = (): HTMLElement | null => {
-    const bar = q('reel-action-bar-view-model');
-    if (!bar) return null;
-    const bs = Array.from(bar.querySelectorAll<HTMLElement>('button'));
+    const b = bar();
+    if (!b) return null;
+    const bs = Array.from(b.querySelectorAll<HTMLElement>('button'));
     return bs.find((b) => /comment/i.test(b.getAttribute('aria-label') || '')) ?? null;
   };
   const countText = (el: Element | null | undefined): string => {
@@ -130,9 +134,9 @@ export function startShortsPage(w: W, report: (e: Ev) => void): void {
     const st = {
       on: true, own, id,
       title: m.title || domTitle(), channel: handleOr(domChannel(), m.channel), channelId: m.channelId || '', avatar: avatar(m.channelId || ''),
-      views: m.views || '', likes: countText(lb) || m.likes || '', liked: lb?.getAttribute('aria-pressed') === 'true',
-      disliked: db?.getAttribute('aria-pressed') === 'true', comments: countText(commentButton()),
-      canLike: !!lb, canComment: true, desc: (m.desc || '').slice(0, 5000), date: m.date || '', // (16 Dec) for the description sheet
+      views: shortCount(m.views || ''), likes: shortCount(countText(lb) || m.likes || ''), liked: lb?.getAttribute('aria-pressed') === 'true',
+      disliked: db?.getAttribute('aria-pressed') === 'true', comments: shortCount(countText(commentButton())),
+      canLike: !!lb, canComment: true, desc: (m.desc || '').slice(0, 5000), date: dateWords(m.date || ''), // (16 Dec) for the description sheet
       t: v ? Math.round(v.currentTime * 10) / 10 : 0, d: v && isFinite(v.duration) ? Math.round(v.duration * 10) / 10 : (m.length || 0),
       paused: v ? v.paused : true, muted: v ? v.muted : false, vol: v ? Math.round(v.volume * 100) : 100, waiting: v ? v.readyState < 3 && !v.paused : false,
     };

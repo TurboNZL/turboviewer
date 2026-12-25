@@ -55,13 +55,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.Morph
 import androidx.graphics.shapes.RoundedPolygon
-import app.turboviewer.R
+
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlin.math.PI
 import kotlin.math.sin
-
-val Look.expressive get() = id == "expressive"
 
 /** One of the web client's icons. */
 @Composable
@@ -237,6 +235,50 @@ fun <T> Choices(all: List<T>, chosen: T, label: (T) -> String, choose: (T) -> Un
     }
 }
 
+/**
+ * The order of a list as one small control: what it is sorted by (`label`; pressing it opens the menu of `items`), joined to the button that turns it round (`up`: small to large).
+ * `change` and `turnRound` are what a screen reader calls the two.
+ */
+@Composable
+fun OrderPill(label: String, up: Boolean, items: List<MenuItem>, change: String, turnRound: String, turn: () -> Unit) {
+    val p = LocalPalette.current
+    val l = LocalLook.current
+    val menus = LocalMenus.current
+    val spot = remember { Spot() }
+    val left = remember { MutableInteractionSource() }
+    val right = remember { MutableInteractionSource() }
+    val open = menus.open?.key == "order"
+    val tight by left.collectIsPressedAsState()
+    val tight2 by right.collectIsPressedAsState()
+    val mid by animateDpAsState(if (open || tight || tight2) 4.dp else 8.dp, spring(dampingRatio = 0.6f, stiffness = 800f), label = "mid")
+    val m = mid.coerceAtLeast(0.dp)
+    val way by animateFloatAsState(if (up) 0f else 180f, spring(dampingRatio = 0.6f, stiffness = 420f), label = "way")
+    val flip by animateFloatAsState(if (open) 180f else 0f, spring(dampingRatio = 0.7f, stiffness = 500f), label = "open")
+    fun side(first: Boolean): Modifier {
+        val shape = if (first) RoundedCornerShape(20.dp, m, m, 20.dp) else RoundedCornerShape(m, 20.dp, 20.dp, m)
+        return if (l.expressive) Modifier.clip(shape).background(if (first) p.ex.sc else p.ex.s2) else Modifier
+    }
+    val line = l.tonalLine(p)
+    val r = RoundedCornerShape(minOf(l.control, 20.dp))
+    val whole = when { l.expressive -> Modifier; l.glass -> Modifier.lent("order").glassy(r, left); else -> Modifier.clip(r).background(l.tonal(p)).then(if (line != null) Modifier.border(1.dp, line, r) else Modifier) }
+    val ink = if (l.expressive) p.ex.onSc else p.fg
+    val name: @Composable (Modifier) -> Unit = { m2 ->
+        Row(m2.padding(start = 14.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(label, style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 1)
+            Glyph(R.drawable.kit_chevron_down, null, Modifier.size(16.dp).graphicsLayer { rotationZ = flip }, if (l.expressive) ink else p.muted)
+        }
+    }
+    val arrow: @Composable () -> Unit = {
+        if (!l.expressive) Box(Modifier.width(1.dp).height(20.dp).background(p.fg.copy(alpha = 0.18f)))
+        Box(Modifier.width(42.dp).fillMaxHeight(), contentAlignment = Alignment.Center) { Glyph(R.drawable.kit_arrow_up, null, Modifier.size(17.dp).graphicsLayer { rotationZ = way }, ink) }
+    }
+    Row(Modifier.spot(spot).height(38.dp).then(whole), horizontalArrangement = Arrangement.spacedBy(if (l.expressive) 2.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
+        name(Modifier.fillMaxHeight().then(side(true)).clickable(left, null, role = Role.DropdownList) {
+            menus.open = MenuSpec(spot.rect, items, key = "order", glassy = true, face = { Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) { name(Modifier); arrow() } })
+        }.semantics { contentDescription = change })
+        Row(Modifier.fillMaxHeight().then(side(false)).clickable(right, null, role = Role.Button, onClick = turn).semantics { contentDescription = turnRound }, verticalAlignment = Alignment.CenterVertically) { arrow() }
+    }
+}
 
 /** One choice of a few on a line of its own: what it is about, and a button that opens the menu of the style. */
 @Composable
@@ -254,7 +296,7 @@ fun <T> Pick(label: String, all: List<T>, chosen: T, name: (T) -> String, icon: 
         Row(Modifier.fillMaxHeight().padding(start = 14.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             icon(chosen)?.let { Glyph(it, null, Modifier.size(16.dp), ink) }
             Text(name(chosen), style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 1)
-            Glyph(R.drawable.ic_l_chevron_down, null, Modifier.size(16.dp), if (l.expressive) ink else p.muted)
+            Glyph(R.drawable.kit_chevron_down, null, Modifier.size(16.dp), if (l.expressive) ink else p.muted)
         }
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {

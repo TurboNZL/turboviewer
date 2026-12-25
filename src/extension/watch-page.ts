@@ -4,6 +4,8 @@
  * speed, quality, captions, where the video sits) whenever it changes, and runs what the screen asks (`__tvWatchCmd`): play/pause, seek, skip, sound, speed,
  * quality, captions, full screen. Watch pages only; Shorts have their own pair (shorts-page.ts).
  */
+import { shortCount } from '../core/numbers.ts';
+import { dateWords } from '../core/dates.ts';
 import type { Look } from '../core/look.ts';
 import { pickQuality } from '../core/look.ts';
 import { commentAct, type CommentAct, type CommentDone } from './yt-comments.ts';
@@ -76,8 +78,8 @@ export function watchInfo(doc: Document): Record<string, unknown> {
   let pics: Record<string, string> = {};
   try { pics = JSON.parse(doc.documentElement.getAttribute('data-tv-avatars') || '{}') as Record<string, string>; } catch { /* none */ }
   return {
-    id, title: m.title || '', channel: m.channel || '', channelId: m.channelId || '', avatar: safePicture(pics[m.channelId || ''] || '') || ownerPicture(doc), views: m.views || '', likes: countText(lb) || m.likes || '',
-    date: m.date || '', desc: m.desc || '', liked: lb?.getAttribute('aria-pressed') === 'true', disliked: db?.getAttribute('aria-pressed') === 'true', canLike: !!lb,
+    id, title: m.title || '', channel: m.channel || '', channelId: m.channelId || '', avatar: safePicture(pics[m.channelId || ''] || '') || ownerPicture(doc), views: shortCount(m.views || ''), likes: shortCount(countText(lb) || m.likes || ''),
+    date: dateWords(m.date || ''), desc: m.desc || '', liked: lb?.getAttribute('aria-pressed') === 'true', disliked: db?.getAttribute('aria-pressed') === 'true', canLike: !!lb,
   };
 }
 

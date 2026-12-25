@@ -32,6 +32,8 @@ class Described(private val m: Model) {
         if (keys.isEmpty()) keys = data.ask("screenKeys").optJSONArray("keys").words()
         return data.ask(name, more.put("app", facts()).put("kept", JSONObject().apply { for (k in keys) data.meta(k)?.let { put(k, it) } }))
     }
+    /** The tabs' screens are described before anybody opens them, so that they slide in whole. */
+    suspend fun ready() { for (n in listOf("you", "stats", "settings")) if (get(n) == null) load(n) }
     suspend fun load(name: String, id: String = "") = turn.withLock { draw(name, id) }
     private suspend fun draw(name: String, id: String) { try { drawn["$name $id"] = ask("screen", json("name" to name, "id" to id)) } catch (e: CoreError) { m.say(e.message.orEmpty()) } }
 
