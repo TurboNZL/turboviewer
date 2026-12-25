@@ -126,7 +126,7 @@ function Write-Atomic([string]$path, [byte[]]$data) {
   $tmp = Join-Path $dir ('.tv-' + [guid]::NewGuid().ToString('N'))
   try {
     [IO.File]::WriteAllBytes($tmp, $data)
-    if (Test-Path -LiteralPath $path) { [IO.File]::Replace($tmp, $path, $null) } else { [IO.File]::Move($tmp, $path) }
+    if (Test-Path -LiteralPath $path) { [IO.File]::Replace($tmp, $path, [NullString]::Value) } else { [IO.File]::Move($tmp, $path) }
   } finally { if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force } }
 }
 function Get-FolderVersion([string]$folder) {
