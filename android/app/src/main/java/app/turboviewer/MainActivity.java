@@ -919,10 +919,12 @@ public class MainActivity extends Activity {
         refreshCoverFlags();
         pageScripts = "window.__TV_DEVICE=" + JSONObject.quote(device) + ";window.__TV_ACCOUNT=" + JSONObject.quote(account) + ";window.__TV_LOOK=" + lookJson() + ";window.__TV_RECIPE=" + recipeJson() + ";window.__TV_OWN_SHORTS=" + (ownShortsOn()) + ";window.__TV_OWN_WATCH=" + (ownPlayerOn()) + ";window.__TV_APPEARANCE=" + JSONObject.quote(store.getMeta("appearance")) + ";\n" + asset("web/adblock.js") + "\n" + asset("web/meta.js") + "\n" + asset("web/native.js") + "\n" + asset("web/content-android.js");
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            scriptHandler = WebViewCompat.addDocumentStartJavaScript(ytMain, pageScripts, Collections.singleton("https://*.youtube.com"));
-            scriptHandlerShorts = WebViewCompat.addDocumentStartJavaScript(ytShorts, pageScripts, Collections.singleton("https://*.youtube.com"));
+            // YouTube's own hidden frames (RotateCookiesPage, blank ones) get none of this: their address was taken for the page's, which sent a playing video back to Home
+            String topOnly = "if(window===window.top){" + pageScripts + "\n}";
+            scriptHandler = WebViewCompat.addDocumentStartJavaScript(ytMain, topOnly, Collections.singleton("https://*.youtube.com"));
+            scriptHandlerShorts = WebViewCompat.addDocumentStartJavaScript(ytShorts, topOnly, Collections.singleton("https://*.youtube.com"));
             // (24 Dec) the background view never got them, so nothing read the Home it loaded: Load more during a video could not work
-            scriptHandlerFeed = WebViewCompat.addDocumentStartJavaScript(ytFeed, pageScripts, Collections.singleton("https://*.youtube.com"));
+            scriptHandlerFeed = WebViewCompat.addDocumentStartJavaScript(ytFeed, topOnly, Collections.singleton("https://*.youtube.com"));
         }
     }
 
@@ -1682,7 +1684,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void nav(String path) {
-            if (path == null || path.length() > 200) return;
+            if (path == null || path.length() > 200 || !path.startsWith("/")) return; // "blank" is no page of YouTube's
             if (owner == ytFeed) return; // the background Home only feeds our Home's list
             if (owner == ytMain) pathMain = path;
             else pathShorts = path;
