@@ -6,6 +6,10 @@ const check = (name, ok, more = '') => console.log(ok ? 'CHECK ok   ' : 'CHECK W
 const page = async (part) => (await list()).find((v) => v.url.includes('youtube.com' + part));
 const short = async () => /shorts\/([\w-]+)/.exec((await page('/shorts'))?.url || '')?.[1] || '';
 const playing = async (part) => { const v = await page(part); return v ? await ask(v, `[...document.querySelectorAll('video')].filter(x=>!x.paused).length`) : 'no view'; };
+/** A finger that stays down: every point is a step, `stop` is where it waits for a picture. */
+const finger = async (points, stop, name) => { const [x0, y0] = points[0]; sh(`input motionevent DOWN ${x0} ${y0}`); for (const [i, [x, y]] of points.slice(1).entries()) { sh(`input motionevent MOVE ${x} ${y}`); if (i + 1 === stop) { await sleep(400); shot(name); } } const [x, y] = points.at(-1); sh(`input motionevent UP ${x} ${y}`); };
+const wide = () => { const b = adb('exec-out', 'screencap', '-p'); return b.readUInt32BE(16) > b.readUInt32BE(20); };
+const tilt = async (side) => { adb('emu', 'sensor', 'set', 'acceleration', side ? '9.81:0:0' : '0:9.81:0'); await sleep(4000); };
 await ready();
 let brought = 0;
 if (process.env.OLD) {
@@ -25,7 +29,7 @@ for (const s of ['Expressive', 'Groove', 'Jam', 'Play', 'Wired', 'Liquid Glass']
 sh('input swipe 540 1800 540 500 400'); await sleep(1500); shot('settings-more'); sh('input swipe 540 500 540 2100 200'); await sleep(1200);
 await tap('Light', 0.5, 0.78); await sleep(2000); shot('light'); await tap('Dark', 0.44, 0.78); await sleep(1500);
 sh('input tap 400 337'); await sleep(1500); shot('settings-youtube'); // a hidden page of YouTube's has that name too
-for (const s of ['Twitch', 'Data', 'Devices']) { await tap(s, 0.6, 0.15); await sleep(1500); shot('settings-' + s.toLowerCase()); }
+for (const s of ['Data', 'Devices']) { await tap(s, 0.6, 0.15); await sleep(1500); shot('settings-' + s.toLowerCase()); }
 // a made-up history (test/fixtures/synth.mjs) through Android's own file picker
 const { writeFileSync } = await import('node:fs'); const { synth } = await import('../../../test/fixtures/synth.mjs'); const { makeBackup } = await import('../../../src/core/backup.ts');
 writeFileSync('/tmp/made-up-history.json', JSON.stringify(makeBackup(synth({ now: Date.now() }).exact, Date.now(), []))); adb('push', '/tmp/made-up-history.json', '/sdcard/Download/made-up-history.json'); sh('am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/made-up-history.json');
@@ -36,11 +40,20 @@ sh('input swipe 540 500 540 1900 200'); await sleep(1200);
 for (const s of ['Top', 'When', 'Insights', 'History']) { await tap(s, 0.5, 0.15); await sleep(2500); shot('stats-' + s.toLowerCase()); }
 await tap('Filter', 0.92, 0.08); await sleep(2000); shot('stats-filter'); await tap('Videos', 0.4, 0.3); await sleep(1500); shot('stats-filter-videos'); sh('input keyevent KEYCODE_BACK'); await sleep(1500);
 await tap('Top', 0.4, 0.15); await sleep(2000); sh('input tap 540 900'); await sleep(2500); shot('channel-own'); sh('input keyevent KEYCODE_BACK'); await sleep(1200);
-await tap('You', 0.5, 0.94); await sleep(2500); shot('you-filled'); await tap('Who is live now', 0.7, 0.42); await sleep(6000); shot('twitch'); await tap('Back', 0.08, 0.08); await sleep(1000);
+await tap('You', 0.5, 0.94); await sleep(2500); shot('you-filled'); 
+{ const was = texts().map((x) => x.t); check('no Twitch on You', !was.includes('Twitch') && !was.includes('Who is live now'));
+  const icon = (n) => sh(`am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n ${APP}/app.turboviewer.${n}`); icon('TwitchEntry'); await sleep(6000); shot('twitch'); said('twitch'); check('Twitch has its own dock', ['Live', 'Twitch', 'Settings'].every((x) => texts().some((t) => t.t === x)) && !texts().some((t) => t.t === 'Shorts'));
+  await tap('Settings', 0.83, 0.94); await sleep(2000); shot('twitch-settings'); await tap('Twitch', 0.5, 0.94); await sleep(9000); shot('twitch-site');
+  icon('YouTubeEntry'); await sleep(2500); shot('back-on-youtube'); check('and YouTube is as it was', texts().some((t) => t.t === 'Shorts')); }
 await tap('Search YouTube', 0.4, 0.08); await sleep(1500); sh('input text kosmos'); sh('input keyevent KEYCODE_ENTER'); await sleep(12000); shot('search'); said('search');
 await tap('Shorts', 0.3, 0.94); await sleep(80); shot('shorts-coming'); await sleep(1400); await state('shorts-1s'); { const t = texts().map((x) => x.t); check('the dock stays with the Shorts', ['Home', 'Stats', 'Settings'].every((x) => t.includes(x))); } await sleep(4000); await clip('/shorts', '#shorts-player', 360, 640); await sleep(1000); await state('shorts-clip'); said('shorts');
-await tap('Comments', 0.92, 0.75); await sleep(4000); shot('shorts-comments'); sh('input keyevent KEYCODE_BACK'); await sleep(1000);
-sh('input swipe 500 1500 500 500 120'); await sleep(2500); await state('shorts-next');
+{ await tap('Speed and quality', 0.92, 0.07); await sleep(1200); shot('shorts-menu'); await tap('Speed: Normal', 0.7, 0.2); await sleep(1200); shot('shorts-menu-speed'); sh('input keyevent KEYCODE_BACK'); await sleep(1000); }
+const replies = async (name) => { const n = texts().length, hit = texts().find((x) => /repl(y|ies)$/i.test(x.t) && x.t !== 'Reply'); if (!hit) return console.log(name, 'no replies to open:', texts().map((x) => x.t).slice(-12).join(' | ')); await tap(hit.t, 0.3, 0.6); await sleep(5000); shot(name + '-replies'); const now = texts(); check(name + ': replies open', now.some((x, i) => x.t === hit.t && now.length !== n) || now.length > n, `${n} -> ${now.length}`); };
+await tap('Comments', 0.92, 0.75); await sleep(5000); shot('shorts-comments'); await replies('shorts'); sh('input keyevent KEYCODE_BACK'); await sleep(1000);
+{ const was = await short(); await finger([[540, 1500], [540, 1450], [540, 1300], [540, 1100], [540, 950], [540, 1100], [540, 1300], [540, 1480]], 4, 'shorts-mid'); await sleep(1500); shot('shorts-let-back'); check('a Short let go half way stays', await short() === was);
+  sh('input tap 540 900 & sleep 0.08; input tap 540 900'); await sleep(60); shot('shorts-heart'); await sleep(1500); }
+sh('input swipe 500 1500 500 500 120'); shot('shorts-landing'); await sleep(2500); await state('shorts-next');
+{ const was = await short(); sh('input swipe 500 500 500 1500 120'); await sleep(3500); shot('shorts-prev'); const now = await short(); check('the Short before comes back', now !== was, `${was} ${now}`); sh('input swipe 500 1500 500 500 120; input swipe 500 1500 500 500 120'); await sleep(6000); const two = await short(); check('two quick swipes go two on', two !== now && two !== was, two); shot('shorts-two-on'); }
 { const was = await short(); { const v = await page('/shorts'); if (v) await ask(v, 'clearInterval(window.__clip)'); } // the made-up clip restarts itself
   sh('input keyevent KEYCODE_BACK'); await sleep(2000); await tap('Settings', 0.9, 0.94); await sleep(2500); shot('shorts-left'); check('Shorts silent behind Settings', await playing('/shorts') === 0, await playing('/shorts'));
   await tap('Appearance', 0.15, 0.14); await sleep(2000); for (const s of ['Groove', 'Liquid Glass']) { await tap(s, 0.5, 0.4); await sleep(2500); shot('shorts-left-' + s.slice(0, 6).toLowerCase()); } check('a new look starts no Short', await playing('/shorts') === 0, await playing('/shorts'));
@@ -53,17 +66,24 @@ await sleep(6000); await clip('/watch', '#movie_player', 640, 360); await sleep(
 { const v = await page('/watch'); if (v) await ask(v, `(()=>{for(const u of ['/RotateCookiesPage','/robots.txt','about:blank']){const f=document.createElement('iframe');f.src=u;f.style.display='none';document.body.append(f)}return 1})()`);
   await sleep(4000); shot('watch-after-frames'); const on = sh('dumpsys activity activities').split('\n').find((l) => /topResumedActivity/.test(l)) || ''; check('YouTube frames leave the video open', !!(await page('/watch')) && on.includes(APP) && texts().some((x) => x.t === 'Comments'), on.trim()); }
 sh('input tap 540 420'); await sleep(700); shot('watch-controls'); console.log('PRELOAD', sh('logcat -d -s TurboViewer').split('\n').filter((l) => /shorts-(preload|ready)/.test(l)).map((l) => l.slice(-60)).join(' | '));
-await tap('Comments', 0.4, 0.5); await sleep(5000); shot('watch-comments'); sh('input keyevent KEYCODE_BACK'); await sleep(1000);
+check('the dock stays with a video', ['Home', 'Stats', 'Settings'].every((x) => texts().some((t) => t.t === x)));
+await sleep(3500); sh('input tap 540 420'); await sleep(300); await tap('Speed and quality', 0.94, 0.08); await sleep(1000); shot('watch-menu'); sh('input keyevent KEYCODE_BACK'); await sleep(800); sh('input tap 950 420 & sleep 0.08; input tap 950 420'); await sleep(60); shot('watch-hop');
+await tap('Comments', 0.4, 0.5); await sleep(5000); shot('watch-comments'); await replies('watch'); sh('input keyevent KEYCODE_BACK'); await sleep(1500);
+await finger([[540, 400], [540, 440], [540, 600], [540, 800], [540, 1000], [540, 1150], [540, 1000], [540, 700], [540, 440]], 5, 'fold-mid'); await sleep(1200); shot('fold-let-back'); check('a video let go half way back stays', texts().some((x) => x.t === 'Comments' && x.b[2] > x.b[0]));
+await finger([[540, 400], [540, 440], [540, 700], [540, 1000], [540, 1400], [540, 1700]], 5, 'fold-far'); await sleep(1200); shot('fold-done'); check('and one let go further goes to its corner', texts().some((x) => x.t === 'Open the video')); await tap('Open the video', 0.75, 0.8); await sleep(40); shot('unfolding'); await sleep(1500); shot('unfolded');
 sh('input swipe 540 250 540 1300 250'); await sleep(1500); await state('corner'); await tap('Stats', 0.7, 0.94); await sleep(1500); shot('corner-stats');
 { const where = () => texts().find((x) => x.t === 'Open the video')?.b || [];
   const was = where(), move = (x, y) => { const b = where(); sh(`input swipe ${(b[0] + b[2]) >> 1} ${(b[1] + b[3]) >> 1} ${x} ${y} 350`); };
-  move(200, 500); await sleep(1200); shot('corner-moved'); const now = where(); check('the little player goes to another corner', now[0] < was[0] && now[1] < was[1], `${was} -> ${now}`);
+  move(200, 500); await sleep(1200); shot('corner-moved'); await tap('You', 0.5, 0.94); await sleep(1500); shot('corner-top-you'); await tap('Stats', 0.7, 0.94); await sleep(1200); const now = where(); check('the little player goes to another corner', now[0] < was[0] && now[1] < was[1], `${was} -> ${now}`);
   await tap('Shorts', 0.3, 0.94); await sleep(2500); shot('corner-under-shorts'); check('no little player over a Short', !where().length); await tap('Stats', 0.7, 0.94); await sleep(2000); shot('corner-after-shorts');
   check('the video is back in its corner after a Short', where()[0] === now[0] && where()[1] === now[1] && await playing('/watch') === 0, `${where()}`);
   await tap('Play', 0.1, 0.2); await sleep(1500); check('and plays again', await playing('/watch') === 1); move(900, 2000); await sleep(1200); }
 await tap('Open the video', 0.75, 0.8); await sleep(1500); await state('expanded');
-sh('settings put system accelerometer_rotation 0; settings put system user_rotation 1'); await sleep(4000); await state('landscape-full');
-sh('settings put system user_rotation 0'); await sleep(3000); shot('upright-again');
+sh('settings put system accelerometer_rotation 1');
+await tilt(true); check('a video turned on its side is full', wide()); await state('landscape-full'); sh('input tap 1200 540'); await sleep(500); shot('landscape-controls');
+await tilt(false); check('and upright again', !wide()); shot('upright-again');
+await finger([[540, 400], [540, 350], [540, 280], [540, 200], [540, 150]], 4, 'pull-up'); await sleep(3000); check('pulled up it is full', wide()); shot('pulled-up'); await tilt(true); await tilt(false); check('held upright it ends', !wide()); await sleep(1000);
+sh('input swipe 540 250 540 1300 250'); await sleep(1500); await tilt(true); check('any other page stays upright', !wide()); shot('sideways-stats'); await tilt(false); await tap('Open the video', 0.75, 0.8); await sleep(1500);
 // each look's own seek bar, at rest and under a finger
 { const { spawn } = await import('node:child_process');
   for (const s of ['Expressive', 'Groove', 'Jam', 'Play', 'Wired', 'Liquid Glass']) {
