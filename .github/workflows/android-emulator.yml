@@ -1,5 +1,5 @@
 # The Android app on an emulator with the real youtube.com, nobody signed in: opening, Shorts, picture in picture, a video. Publishes nothing (build.yml does).
-# Runs on branches that touch the app; on demand it can check a released version.
+# (A commit that says [released] checks the newest release.) Runs on branches that touch the app; on demand it can check a released version.
 name: Android on an emulator
 on:
   push:
