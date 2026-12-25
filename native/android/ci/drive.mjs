@@ -1,6 +1,11 @@
 // Uses the native app on a running emulator the way a person would, nobody signed in: APP=turbonzl.turboviewer.next node native/android/ci/drive.mjs <apk> <folder>
-import { APP, adb, apk, clip, finish, ready, sh, shot, sleep, state, tap, texts } from '../../../android/ci/phone.mjs';
+import { APP, adb, apk, ask, clip, finish, list, ready, sh, shot, sleep, state, tap, texts } from '../../../android/ci/phone.mjs';
 const said = (name) => console.log(`  [${name}] says:`, texts().map((x) => x.t).filter(Boolean).join(' | ').slice(0, 900));
+// what the first try-out got wrong; each prints CHECK ok or CHECK WRONG
+const check = (name, ok, more = '') => console.log(ok ? 'CHECK ok   ' : 'CHECK WRONG', name, more);
+const page = async (part) => (await list()).find((v) => v.url.includes('youtube.com' + part));
+const short = async () => /shorts\/([\w-]+)/.exec((await page('/shorts'))?.url || '')?.[1] || '';
+const playing = async (part) => { const v = await page(part); return v ? await ask(v, `[...document.querySelectorAll('video')].filter(x=>!x.paused).length`) : 'no view'; };
 await ready();
 adb('install', '-r', apk); sh(`pm grant ${APP} android.permission.POST_NOTIFICATIONS`); adb('logcat', '-c'); sh('cmd uimode night yes');
 const open = (link = '') => sh(`am start -n ${APP}/app.turboviewer.MainActivity ${link && `-a android.intent.action.VIEW -d "${link}"`}`);
@@ -24,10 +29,15 @@ await tap('Search YouTube', 0.4, 0.08); await sleep(1500); sh('input text kosmos
 await tap('Shorts', 0.3, 0.94); await sleep(1500); await state('shorts-1s'); await sleep(4000); await clip('/shorts', '#shorts-player', 360, 640); await sleep(1000); await state('shorts-clip'); said('shorts');
 await tap('Comments', 0.92, 0.75); await sleep(4000); shot('shorts-comments'); sh('input keyevent KEYCODE_BACK'); await sleep(1000);
 sh('input swipe 500 1500 500 500 120'); await sleep(2500); await state('shorts-next');
+{ const was = await short(); await tap('Settings', 0.9, 0.94); await sleep(2500); shot('shorts-left'); check('Shorts silent behind Settings', await playing('/shorts') === 0, await playing('/shorts'));
+  for (const s of ['Groove', 'Liquid Glass']) { await tap(s, 0.5, 0.4); await sleep(2500); } check('a new look starts no Short', await playing('/shorts') === 0, await playing('/shorts'));
+  await tap('Shorts', 0.3, 0.94); await sleep(3000); shot('shorts-returned'); const now = await short(); check('the same Short after coming back', !!was && was === now, `${was} ${now}`); }
 sh('input keyevent KEYCODE_HOME'); await sleep(3000); shot('shorts-pip'); await sleep(4000); shot('shorts-pip-later'); open(); await sleep(2500); shot('shorts-back');
 sh('input keyevent KEYCODE_BACK'); await sleep(2000); shot('home-again');
 open('https://www.youtube.com/watch?v=aqz-KE-bpKQ'); for (let i = 0; i < 5; i++) { await sleep(300); shot(`watch-opening-${i}`); }
 await sleep(6000); await clip('/watch', '#movie_player', 640, 360); await sleep(1000); await state('watch'); said('watch');
+{ const v = await page('/watch'); if (v) await ask(v, `(()=>{for(const u of ['/RotateCookiesPage','/robots.txt','about:blank']){const f=document.createElement('iframe');f.src=u;f.style.display='none';document.body.append(f)}return 1})()`);
+  await sleep(4000); shot('watch-after-frames'); const on = sh('dumpsys activity activities').split('\n').find((l) => /topResumedActivity/.test(l)) || ''; check('YouTube frames leave the video open', !!(await page('/watch')) && on.includes(APP) && texts().some((x) => x.t === 'Comments'), on.trim()); }
 sh('input tap 540 420'); await sleep(700); shot('watch-controls');
 await tap('Comments', 0.4, 0.5); await sleep(5000); shot('watch-comments'); sh('input keyevent KEYCODE_BACK'); await sleep(1000);
 sh('input swipe 540 250 540 1300 250'); await sleep(1500); await state('corner'); await tap('Stats', 0.7, 0.94); await sleep(1500); shot('corner-stats');

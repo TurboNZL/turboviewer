@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.app.PictureInPictureParams
 import android.app.RemoteAction
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -78,7 +79,7 @@ class MainActivity : ComponentActivity() {
         data = Data(this)
         val root = FrameLayout(this)
         model = Model(this, data, lifecycleScope)
-        model.readVideoLook(); model.readLook()
+        model.night = dark(resources.configuration); model.readVideoLook(); model.readLook()
         tube = Tube(this, data, root, model); model.tube = tube
         screens = ComposeView(this).apply { setContent { App(model) }; translationZ = Tube.SCREENS; outlineProvider = null }
         root.addView(screens, FrameLayout.LayoutParams(-1, -1))
@@ -96,10 +97,22 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); setIntent(i); follow(i) }
     private fun follow(i: Intent) {
+        if (i.action == Intent.ACTION_MAIN && i.data == null && i.getStringExtra(TwitchAlerts.EXTRA) == null) { opened(i.component?.className.orEmpty()); return }
         i.getStringExtra(TwitchAlerts.EXTRA)?.let { model.open(Page.Twitch(it.trim('/').takeIf(Regex("[a-z0-9_]{2,25}")::matches).orEmpty())); return }
         val link = i.dataString ?: return
         if (link.startsWith("turboviewer:")) { if (!model.links.scanned(link)) model.say("That pairing code is not complete.") } else model.openPath(link)
     }
+
+    /** From one of the icons on the home screen: each opens its own part, and what was going on there stays. */
+    private fun opened(icon: String) = when {
+        icon.endsWith(".TwitchEntry") -> if (model.page !is Page.Twitch) model.open(Page.Twitch().apply { site = "https://m.twitch.tv/" }) else Unit
+        icon.endsWith(".YouTubeEntry") || !entryOn("YouTubeEntry") -> if (model.page is Page.Twitch || model.tab == Tab.SETTINGS) model.visit(Tab.HOME) else Unit
+        else -> model.visit(Tab.SETTINGS)
+    }
+    private fun entryName(name: String) = ComponentName(this, "app.turboviewer.$name")
+    fun entryOn(name: String) = packageManager.getComponentEnabledSetting(entryName(name)) != PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+    fun entry(name: String, on: Boolean) = packageManager.setComponentEnabledSetting(entryName(name), if (on) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
+    private fun dark(c: Configuration) = c.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
 
     override fun onResume() { super.onResume(); model.signedIn = tube.signedIn }
     override fun onDestroy() { unregisterReceiver(heard); turning.disable(); model.links.stop(); tube.destroy(); super.onDestroy() }
@@ -123,7 +136,7 @@ class MainActivity : ComponentActivity() {
     fun bareColour(p: Palette) { window.setBackgroundDrawable(ColorDrawable(p.bg.toArgb())) }
 
     override fun onConfigurationChanged(c: Configuration) {
-        super.onConfigurationChanged(c)
+        super.onConfigurationChanged(c); model.night = dark(c)
         if (model.pip || model.place != Place.WATCH) return
         // the phone turned on its side with a video on screen: all of the screen for it; and back
         if (c.orientation == Configuration.ORIENTATION_LANDSCAPE && !model.full) model.fullScreen(true)

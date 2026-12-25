@@ -73,7 +73,7 @@ function deskPage(): void {
     + 'html.tv-bare :is(#movie_player,#shorts-player){visibility:visible!important}html.tv-bare::-webkit-scrollbar{display:none!important}';
   const bare = () => {
     const w = window as unknown as { __tvLookData?: { ownPlayer?: boolean }; __tvOwnShortsOn?: boolean };
-    document.documentElement?.classList.toggle('tv-bare', location.pathname.startsWith('/shorts') ? w.__tvOwnShortsOn !== false : w.__tvLookData?.ownPlayer !== false);
+    document.documentElement?.classList.toggle('tv-bare', !/^\/(channel_switcher|signin|logout|select_site|account|verify)/.test(location.pathname) && (location.pathname.startsWith('/shorts') ? w.__tvOwnShortsOn !== false : w.__tvLookData?.ownPlayer !== false));
   };
   bare(); setInterval(bare, 300);
   const put = () => { const h = document.head || document.documentElement; if (h && !st.isConnected) h.appendChild(st); };

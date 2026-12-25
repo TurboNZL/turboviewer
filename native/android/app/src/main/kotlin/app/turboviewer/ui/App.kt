@@ -50,12 +50,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.core.view.WindowCompat
 import app.turboviewer.Model
 import app.turboviewer.Page
 import app.turboviewer.Place
 import app.turboviewer.R
 import app.turboviewer.Tab
+import app.turboviewer.Tube
 import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
@@ -64,7 +66,7 @@ import turbonzl.kit.liquid.LiquidBottomTab
 import turbonzl.kit.liquid.LiquidBottomTabs
 
 @Composable
-fun App(m: Model) = KeepTheme(m.style, m.palette, m.palettes, m::wear) {
+fun App(m: Model) = KeepTheme(m.style, m.palette, m.follow, m.palettes, m::wear) {
     val menus = remember { Menus() }
     val keep = rememberSaveableStateHolder()
     val top = WindowInsets.statusBars.getTop(LocalDensity.current)
@@ -104,8 +106,8 @@ fun Modifier.wash(): Modifier {
 /** Google's own sign-in page shows below this bar; it is the one page that is not ours. */
 @Composable
 private fun SignIn(m: Model) = Row(Modifier.fillMaxWidth().background(LocalPalette.current.bg).statusBarsPadding().height(56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-    IconKey(R.drawable.ic_l_x, "Stop signing in", bare = true) { m.back() }
-    Text("Sign in with Google", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleMedium)
+    IconKey(R.drawable.ic_l_x, "Close", bare = true) { m.back() }
+    Text(if (m.signingIn == Tube.Who.CHANNEL) "Choose a channel" else "Sign in with Google", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleMedium)
 }
 
 @Composable
@@ -143,8 +145,9 @@ private fun Shell(m: Model, menus: Menus) {
         // what scrolls under the clock fades out
         val bg = LocalPalette.current.bg
         Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars.add(WindowInsets(top = 14.dp))).background(Brush.verticalGradient(0f to bg.copy(alpha = 0.92f), 0.6f to bg.copy(alpha = 0.75f), 1f to bg.copy(alpha = 0f))))
+        if (look.grouped) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(with(density) { bottom.toDp() } + 18.dp).background(Brush.verticalGradient(0f to bg.copy(alpha = 0f), 0.22f to bg, 1f to bg)))
         TopBar(m, behind, nowhere, Modifier.align(Alignment.TopCenter).onSizeChanged { top = it.height })
-        Column(Modifier.align(Alignment.BottomCenter).onSizeChanged { bottom = it.height; if (!typing) m.tube.bottom = it.height }.imePadding().then(if (typing || attached) Modifier else Modifier.navigationBarsPadding()).then(if (attached) Modifier else Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp)), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.align(Alignment.BottomCenter).onSizeChanged { bottom = it.height; if (!typing) m.tube.bottom = it.height }.imePadding().then(if (typing || attached) Modifier else Modifier.navigationBarsPadding()).then(if (attached) Modifier else Modifier.padding(horizontal = if (look.grouped) 8.dp else 12.dp).padding(bottom = 8.dp)), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(if (attached) Modifier.padding(horizontal = 8.dp) else Modifier) { NoticeBar(m, behind) }
             if (!typing) Dock(m, behind)
         }
@@ -178,11 +181,17 @@ private fun Dock(m: Model, behind: LayerBackdrop) {
         }
         return
     }
-    val slab = if (l.grouped) Modifier.clip(RoundedCornerShape(28.dp)).background(l.barFill(p)) else Modifier.background(l.barFill(p)).navigationBarsPadding()
+    val slab = if (l.grouped) Modifier.clip(RoundedCornerShape(8.dp, 8.dp, 28.dp, 28.dp)).background(l.barFill(p)) else Modifier.background(l.barFill(p)).navigationBarsPadding()
     BoxWithConstraints(Modifier.fillMaxWidth().then(slab).height(if (l.grouped) 68.dp else 60.dp)) {
         val each = maxWidth / tabs.size
         val at by animateDpAsState(each * tabs.indexOf(m.tab), spring(dampingRatio = 0.75f, stiffness = 420f), label = "tab")
-        if (l.tab == turbonzl.kit.Tab.PILL) Box(Modifier.offset(x = at).width(each).fillMaxHeight().padding(6.dp).clip(RoundedCornerShape(22.dp)).background(p.ex.sc))
+        if (l.tab == turbonzl.kit.Tab.PILL) {
+            // TurboKeep's: a pill between the others; at an end of the slab it takes the slab's own corners, and it turns from one into the other on the way
+            val where = at / each; val last = tabs.lastIndex
+            val first = (1f - where).coerceIn(0f, 1f); val end = (where - (last - 1)).coerceIn(0f, 1f)
+            val round = 28.dp; val high = 6.dp; val low = 22.dp
+            Box(Modifier.offset(x = at).width(each).fillMaxHeight().padding(6.dp).clip(RoundedCornerShape(lerp(round, high, first), lerp(round, high, end), lerp(round, low, end), lerp(round, low, first))).background(p.ex.sc))
+        }
         if (l.tab == turbonzl.kit.Tab.UNDERLINE) Box(Modifier.align(Alignment.BottomStart).offset(x = at).width(each).height(3.dp).background(p.accent))
         Row(Modifier.fillMaxSize()) {
             for (t in tabs) {

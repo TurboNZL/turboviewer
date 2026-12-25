@@ -140,12 +140,18 @@ private fun ColumnScope.Part(p: JSONObject, desk: Desk, bare: Boolean) {
         PartKind.switch -> { var on by remember(p.toString()) { mutableStateOf(p.optBoolean("on")) }; Toggle(p.text("label"), on) { on = it; use(it) } }
         PartKind.choices -> {
             val chips = @Composable { for (o in p.optJSONArray("options").objects()) Chip(o.text("label"), o.text("id") == p.text("on")) { use(o.text("id")) } }
-            if (p.optBoolean("line")) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) { chips() } else FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { chips() }
+            when (Spread.valueOf(p.text("set"))) {
+                Spread.line -> Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) { chips() }
+                Spread.chips -> FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { chips() }
+                Spread.tiles -> Tiles(p.optJSONArray("options").objects(), p.text("on"), ::use)
+                Spread.pill -> FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { Pill(p.optJSONArray("options").objects(), p.text("on"), ::use); p.optJSONObject("beside")?.let { Beside(it, desk) } }
+            }
         }
-        PartKind.swatches -> FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        PartKind.swatches -> FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             for (o in p.optJSONArray("options").objects()) {
                 val on = o.text("id") == p.text("on"); val c = LocalPalette.current; val inner = hex(o.text("inner"))
-                Box(Modifier.size(if (inner != null) 46.dp else 36.dp).clip(CircleShape).background(hex(o.text("colour")) ?: Color.Gray).border(if (on) 3.dp else 1.dp, if (on) c.accent else c.fg.copy(alpha = 0.28f), CircleShape).clickable(onClickLabel = o.text("label")) { use(o.text("id")) }, contentAlignment = Alignment.Center) { if (inner != null) Box(Modifier.size(22.dp).clip(CircleShape).background(inner)) }
+                if (inner != null) { Halves(o.text("label"), hex(o.text("colour")) ?: Color.Gray, inner, on) { use(o.text("id")) }; continue }
+                Box(Modifier.size(36.dp).clip(CircleShape).background(hex(o.text("colour")) ?: Color.Gray).border(if (on) 3.dp else 1.dp, if (on) c.accent else c.fg.copy(alpha = 0.28f), CircleShape).clickable(onClickLabel = o.text("label")) { use(o.text("id")) })
             }
         }
         PartKind.slider -> { val lo = p.optDouble("min"); val wide = p.optDouble("max") - lo; var v by remember(p.toString()) { mutableFloatStateOf(((p.optDouble("value") - lo) / wide).toFloat()) }; Level(v, { v = it }, { use(lo + it * wide) }) }
@@ -182,6 +188,8 @@ private fun ColumnScope.Part(p: JSONObject, desk: Desk, bare: Boolean) {
             val go = w.optJSONObject("act")
             Column(Modifier.width(190.dp).card().clip(RoundedCornerShape(LocalLook.current.card)).clickable(enabled = go != null) { if (go != null) desk.use(go) }) { Picture(w.optJSONObject("picture")?.text("url").orEmpty(), Modifier.fillMaxWidth().aspectRatio(16 / 9f)); Column(Modifier.padding(10.dp)) { Text(w.text("title"), style = MaterialTheme.typography.labelLarge, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis); Words(w.text("note"), Tone.quiet) } }
         } }
+        PartKind.lookSample -> LookSample(p)
+        PartKind.textSample -> TextSample(p)
         PartKind.blank -> picture(p.text("icon"))?.let { Blank(it, p.text("text")) }
     }
 }

@@ -69,7 +69,7 @@ pub struct Input { pub id: String, pub label: String, pub text: String, #[serde(
 
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Choice { pub id: String, pub label: String }
-/// A round sample of a colour; with `inner`, a dot of a second colour in it.
+/// A round sample of a colour; with `inner`, half of it is a second colour.
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Swatch { pub id: String, pub label: String, pub colour: String, #[serde(skip_serializing_if = "String::is_empty")] pub inner: String }
 #[derive(Clone, Debug, Serialize)]
@@ -81,6 +81,10 @@ macro_rules! names { ($($(#[$m:meta])* $n:ident { $($v:ident),* $(,)? })*) => { 
 names! {
     /// How words or a button look: `Strong` is the one thing to do here, `Figure` the number a card is about, `Bad` an error or something that cannot be undone.
     Tone { Plain, Quiet, Title, Big, Figure, Strong, Bad }
+    /// How a few choices stand: beside each other on as many lines as it takes, in one line that scrolls sideways, two and two with a tick, or joined in one pill.
+    Spread { Chips, Line, Tiles, Pill }
+    Lettering { Default, Smallcaps, Mono }
+    Edge { None, Shadow, Outline }
     /// Lucide's names.
     Icon { ChartColumn, Clock, EyeOff, Filter, Heart, History, Link2, ListVideo, Plus, Rss, Shield, Trash2, Tv, UserRound }
 }
@@ -92,8 +96,8 @@ pub enum Part {
     Text { text: String, tone: Tone },
     Switch { label: String, on: bool, act: Act },
     /// One of a few.
-    /// `line`: in one line that scrolls sideways.
-    Choices { options: Vec<Choice>, on: String, act: Act, #[serde(skip_serializing_if = "is_false")] line: bool },
+    /// `beside`: a key in the same line that belongs with them.
+    Choices { options: Vec<Choice>, on: String, act: Act, set: Spread, #[serde(skip_serializing_if = "Option::is_none")] beside: Option<Button> },
     Swatches { options: Vec<Swatch>, on: String, act: Act },
     /// Sends its number when it is let go.
     Slider { label: String, value: f64, min: f64, max: f64, act: Act },
@@ -122,6 +126,10 @@ pub enum Part {
     Links { links: Vec<Link> },
     /// Things with their pictures in one line that scrolls sideways.
     Shelf { items: Vec<Tile> },
+    /// The look being worn, in small: a search field with a key, a title, a few lines with a word beside them, and a menu.
+    LookSample { search: String, button: String, title: String, lines: Vec<(String, String)>, menu: Vec<String> },
+    /// Words over a picture, as captions are drawn: `size` in per cent of the usual, `strength` of the background from 0 to 100.
+    TextSample { text: String, size: f64, font: Lettering, edge: Edge, colour: String, back: String, strength: f64 },
     /// There is nothing here, and why.
     Blank { icon: Icon, text: String },
 }
@@ -143,7 +151,7 @@ pub fn item(label: impl Into<String>, a: Act) -> MenuItem { MenuItem { label: la
 pub fn quiet(text: impl Into<String>) -> Part { Part::Text { text: text.into(), tone: Tone::Quiet } }
 pub fn text(tone: Tone, text: impl Into<String>) -> Part { Part::Text { text: text.into(), tone } }
 pub fn switch(label: &str, on: bool, a: Act) -> Part { Part::Switch { label: label.into(), on, act: a } }
-pub fn choices(all: &[(&str, &str)], on: &str, a: Act) -> Part { Part::Choices { options: all.iter().map(|(i, l)| Choice { id: (*i).into(), label: (*l).into() }).collect(), on: on.into(), act: a, line: false } }
+pub fn choices(all: &[(&str, &str)], on: &str, a: Act) -> Part { Part::Choices { options: all.iter().map(|(i, l)| Choice { id: (*i).into(), label: (*l).into() }).collect(), on: on.into(), act: a, set: Spread::Chips, beside: None } }
 pub fn section(id: &str, title: &str, parts: Vec<Part>) -> Section { Section { id: id.into(), title: title.into(), parts, ..Section::default() } }
 impl Section { pub fn bare(mut self) -> Section { self.bare = true; self } pub fn wide(mut self) -> Section { self.wide = true; self } }
 /// The place of the highest number.

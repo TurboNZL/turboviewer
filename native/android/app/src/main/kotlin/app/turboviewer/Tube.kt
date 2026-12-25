@@ -111,15 +111,17 @@ class Tube(private val act: ComponentActivity, private val data: Data, private v
         AdBlock.ready = Runnable { ui.post { if (AdBlock.enabled(act)) AdBlock.hidingScript(main.url ?: "")?.let(main::js) } }
         main.loadUrl(HOME)
         // the Shorts wait ready behind everything, paused, so the first one is there at once
-        ui.postDelayed({ if (place != Place.SHORTS && urls[shorts].isNullOrEmpty() && !act.isDestroyed) { preloading = true; shorts.visibility = View.VISIBLE; shorts.loadUrl("$BASE/shorts") } }, 4000)
+        preload(4000)
     }
+    private fun bare(v: WebView) = urls[v].isNullOrEmpty() || urls[v]!!.startsWith("about:")
+    private fun preload(after: Long) = ui.postDelayed({ if (place != Place.SHORTS && bare(shorts) && !act.isDestroyed) { preloading = true; shorts.visibility = View.VISIBLE; shorts.loadUrl("$BASE/shorts") } }, after)
 
     // ---- asking for things ----
 
     private fun path(v: WebView): String = paths[v]?.ifEmpty { null } ?: Uri.parse(urls[v] ?: "").path ?: ""
     private fun go(v: WebView, path: String) {
         v.js("window.__tvHold=false")
-        if (urls[v].isNullOrEmpty() || urls[v]!!.startsWith("about:")) v.loadUrl(BASE + path)
+        if (bare(v)) v.loadUrl(BASE + path)
         else v.js("window.__tvGo?__tvGo(${path.q()}):location.assign(${path.q()})")
     }
 
@@ -132,7 +134,7 @@ class Tube(private val act: ComponentActivity, private val data: Data, private v
     /** "/shorts" carries on with the Short that was there. */
     fun openShorts(path: String) {
         if (main.isShown) pause(main)
-        if (preloading) { preloading = false; shorts.js("window.__tvPreload=false") }
+        preloading = false; shorts.js("window.__tvPreload=false")
         place = Place.SHORTS; mini = false; full = false
         stepping = 0; shorts.animate().cancel(); shorts.translationY = 0f; shorts.alpha = 1f
         arrange()
@@ -153,7 +155,8 @@ class Tube(private val act: ComponentActivity, private val data: Data, private v
     fun closeMini() { if (!mini) return; mini = false; pause(main); main.js("window.__tvGo?__tvGo('/'):location.assign('/')"); arrange() }
     fun fullScreen(wide: Boolean) { if (full != wide) { full = wide; settle(); main.js("window.__tvFull&&__tvFull($wide)"); arrange() } }
 
-    private fun leaveShorts() { if (place == Place.SHORTS) { pause(shorts); place = Place.NONE } }
+    /** Nothing in the hidden Shorts page may play until it is shown again (native.js stops any play while `__tvPreload` is on). */
+    private fun leaveShorts() { if (place == Place.SHORTS) { pause(shorts); shorts.js("window.__tvHold=true;window.__tvPreload=true"); place = Place.NONE } }
     fun pause(v: WebView) = v.js("(function(){var any=false;window.__tvPlayPauseAt=Date.now();document.querySelectorAll('video').forEach(function(v){if(!v.paused){v.pause();any=true;}});if(any)window.__tvHold=true;})()")
     fun pauseAll() { pause(main); pause(shorts) }
 
@@ -168,10 +171,13 @@ class Tube(private val act: ComponentActivity, private val data: Data, private v
         when (what) { "prev" -> v.js("window.__tvShortsStep&&__tvShortsStep(-1)"); "next" -> v.js("window.__tvShortsStep&&__tvShortsStep(1)"); else -> v.js("window.__tvPlayPause&&__tvPlayPause()") }
     }
     /** Something signed that YouTube's page does for us (yt-acts.ts, which checks it). */
-    fun ytAct(o: JSONObject) {
+    fun ytAct(o: JSONObject, tries: Int = 0) {
         val v = if (urls[main].orEmpty().startsWith(BASE)) main else feed
         if (v === feed && !urls[feed].orEmpty().startsWith(BASE)) load(HOME)
-        v.js("document.dispatchEvent(new CustomEvent('tv-act',{detail:${o.toString().q()}}))")
+        // a page that is still loading knows neither us nor its own keys yet: the ask waits for it
+        v.evaluateJavascript("(function(){try{if(!window.__tvStarted||!window.ytcfg||!ytcfg.get('INNERTUBE_CONTEXT'))return 0}catch(e){return 0}document.dispatchEvent(new CustomEvent('tv-act',{detail:${o.toString().q()}}));return 1})()") { got ->
+            if (got != "1") { if (tries < 30 && !act.isDestroyed) ui.postDelayed({ ytAct(o, tries + 1) }, 500) else Log.event("act-page-not-ready", o.optString("a").q()) }
+        }
     }
 
     // ---- lists ----
@@ -187,11 +193,19 @@ class Tube(private val act: ComponentActivity, private val data: Data, private v
 
     // ---- signing in ----
 
-    fun signIn(switch: Boolean) {
-        leaveShorts(); mini = false; full = false; place = Place.SIGNIN; signingIn = true
-        agent(main, false) // Google's sign-in is known to work as the phone's browser
-        main.loadUrl("https://accounts.google.com/${if (switch) "AccountChooser" else "ServiceLogin"}?service=youtube&continue=" + Uri.encode("https://m.youtube.com/"))
+    enum class Who { SIGN_IN, ACCOUNT, /** a brand account, or another channel of the same account: YouTube's own page for it */ CHANNEL }
+    fun signIn(who: Who) {
+        leaveShorts(); pause(main); mini = false; full = false; place = Place.SIGNIN; signingIn = true
+        agent(main, who == Who.CHANNEL) // Google's sign-in is known to work as the phone's browser
+        main.loadUrl(if (who == Who.CHANNEL) "$BASE/channel_switcher" else "https://accounts.google.com/${if (who == Who.ACCOUNT) "AccountChooser" else "ServiceLogin"}?service=youtube&continue=" + Uri.encode("https://m.youtube.com/"))
         arrange()
+    }
+    /** Someone else may be watching now: every page starts anew. */
+    private fun signInDone() {
+        signingIn = false; agent(main, true); place = Place.NONE
+        for (v in listOf(shorts, feed)) { urls[v] = ""; paths[v] = ""; v.loadUrl("about:blank") }
+        ui.post { main.loadUrl(HOME); arrange(); on.signedIn() }
+        preload(5000)
     }
     private fun endSignIn() { if (signingIn) { signingIn = false; agent(main, true); main.loadUrl(HOME) } }
     val signedIn: Boolean get() = CookieManager.getInstance().getCookie(BASE).orEmpty().let { "SAPISID=" in it || "__Secure-3PAPISID=" in it }
@@ -367,7 +381,7 @@ class Tube(private val act: ComponentActivity, private val data: Data, private v
             urls[v] = url ?: ""; paths[v] = ""
             if (v === main) {
                 alone = null; showingRaw = Policy.pageKind(url) == "signin"
-                if (signingIn && Policy.pageKind(url).let { it != "signin" && it.isNotEmpty() }) { signingIn = false; agent(main, true); place = Place.NONE; ui.post { main.loadUrl(HOME); arrange(); on.signedIn() } }
+                if (signingIn && Policy.pageKind(url).let { it != "signin" && it.isNotEmpty() }) signInDone()
                 only()
             }
             if (v === shorts && preloading) v.js("window.__tvPreload=true;window.__tvHold=true")
@@ -389,14 +403,15 @@ class Tube(private val act: ComponentActivity, private val data: Data, private v
     }
 
     private var pageScript = ""
-    /** The scripts YouTube's pages get before their own. Again after a change of the look, the device's name or the profile. */
-    fun scripts() {
+    /** The scripts YouTube's pages get before their own. Again after a change of the look, the device's name or the profile; without `tell`, from the next page on. */
+    fun scripts(tell: Boolean = true) {
         val look = (data.meta("look") as? JSONObject)?.toString() ?: "null"
         val vars = "window.__TV_DEVICE=${data.words("device", "This phone").q()};window.__TV_ACCOUNT=${data.words("account").q()};window.__TV_LOOK=$look;window.__TV_RECIPE=null;window.__TV_OWN_SHORTS=true;window.__TV_OWN_WATCH=true;window.__TV_APPEARANCE='';"
-        pageScript = vars + "\n" + listOf("adblock", "meta", "native", "content-android").joinToString("\n") { act.assets.open("web/$it.js").reader().readText() }
+        // only in the page itself: a signed-in page keeps hidden frames of its own (accounts.youtube.com/RotateCookiesPage), which told the app that YouTube had gone there
+        pageScript = "if(window===window.top){" + vars + "\n" + listOf("adblock", "meta", "native", "content-android").joinToString("\n") { act.assets.open("web/$it.js").reader().readText() } + "\n}"
         handlers.forEach { it.remove() }; handlers.clear()
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) for (v in listOf(main, shorts, feed)) handlers += WebViewCompat.addDocumentStartJavaScript(v, pageScript, setOf("https://*.youtube.com"))
-        for (v in listOf(main, shorts)) v.js("$vars;window.__tvLook&&__tvLook(window.__TV_LOOK)")
+        if (tell) for (v in listOf(main, shorts)) v.js("$vars;window.__tvLook&&__tvLook(window.__TV_LOOK)")
     }
 
     fun destroy() { ui.removeCallbacksAndMessages(null); for (v in listOf(main, shorts, feed)) v.destroy() }
@@ -424,6 +439,8 @@ class Tube(private val act: ComponentActivity, private val data: Data, private v
         @JavascriptInterface fun mini(what: String?) = ui(what, 12) { if (showing) on.miniTapped(it) }
         @JavascriptInterface fun playback(now: Boolean, w: Int, h: Int) { ui.post { if (showing) { playing = now; videoW = w; videoH = h; (act as? MainActivity)?.pipChanged() } } }
         @JavascriptInterface fun nav(path: String?) = ui(path, 200) { p ->
+            if (!p.startsWith("/")) return@ui
+            if (owner === main && signingIn) { if (Policy.pageKind(BASE + p) != "signin" && Policy.pageKind(urls[main]) == "signin") signInDone(); return@ui }
             val was = paths[owner].orEmpty(); paths[owner] = p
             when {
                 owner === shorts -> when {

@@ -34,9 +34,12 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -64,6 +67,25 @@ fun Face(url: String, name: String, size: Dp, modifier: Modifier = Modifier) {
 
 @Composable
 private fun Tag(text: String, live: Boolean, modifier: Modifier) { if (text.isNotEmpty()) Text(text, modifier.padding(6.dp).clip(RoundedCornerShape(6.dp)).background(if (live) Color(0xFFD32020) else Color.Black.copy(alpha = 0.78f)).padding(horizontal = 6.dp, vertical = 2.dp), color = Color.White, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold) }
+
+/** How often it was watched: a play sign and the number. Words that say something else ("12 watching") stay words. */
+@Composable
+fun Views(views: String, ink: Color = LocalPalette.current.muted, style: TextStyle = MaterialTheme.typography.bodySmall) {
+    if (views.isEmpty()) return
+    val n = views.removeSuffix(" views").removeSuffix(" view")
+    if (n == views && !views.first().isDigit() || "watching" in views) { Text(views, color = ink, style = style, maxLines = 1); return }
+    Row(Modifier.clearAndSetSemantics { contentDescription = "$n views" }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) { Glyph(R.drawable.ic_play_full, null, Modifier.size(10.dp), ink); Text(n, color = ink, style = style, maxLines = 1) }
+}
+/** Channel, views and age in one line; a long name gives way. */
+@Composable
+fun Facts(channel: String, views: String, age: String) = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+    val ink = LocalPalette.current.muted; val style = MaterialTheme.typography.bodySmall
+    if (channel.isNotEmpty()) Text(channel, Modifier.weight(1f, false), color = ink, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    if (channel.isNotEmpty() && (views + age).isNotEmpty()) Small("·")
+    Views(views)
+    if (views.isNotEmpty() && age.isNotEmpty()) Small("·")
+    if (age.isNotEmpty()) Text(age, color = ink, style = style, maxLines = 1)
+}
 
 /** What a card's menu offers. */
 @Composable
@@ -110,7 +132,7 @@ fun VideoCard(m: Model, c: Card, menu: (Card, Offset) -> Unit, modifier: Modifie
             if (c.channel.isNotEmpty()) Face(if (m.flag("channelPics", true)) c.avatar else "", c.channel, 36.dp, Modifier.clip(CircleShape).then(if (c.channelId.isEmpty()) Modifier else Modifier.combinedClickableOnce { m.openChannel("/channel/${c.channelId}", c.channel, c.avatar) }))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(c.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Small(listOf(c.channel, c.views, c.age).filter { it.isNotEmpty() }.joinToString(" · "))
+                Facts(c.channel, c.views, c.age)
             }
             IconKey(R.drawable.ic_l_ellipsis_vertical, "More about ${c.title}", Modifier.onGloballyPositioned { key = it.positionInRoot() }, size = 40.dp, bare = true) { menu(c, key) }
         }
@@ -122,14 +144,14 @@ fun Modifier.combinedClickableOnce(run: () -> Unit) = combinedClickable(onClick 
 
 /** A line of a list: small picture, title, a word under it. */
 @Composable
-fun VideoRow(m: Model, c: Card, menu: (Card, Offset) -> Unit) = Line(if (m.flag("thumbs", true)) c.thumb else "", c.title, listOf(c.channel, c.views, c.age).filter { it.isNotEmpty() }.joinToString(" · "), if (c.kind == "live") "LIVE" else c.length, { menu(c, it) }) { m.open(c) }
+fun VideoRow(m: Model, c: Card, menu: (Card, Offset) -> Unit) = Line(if (m.flag("thumbs", true)) c.thumb else "", c.title, c.channel, if (c.kind == "live") "LIVE" else c.length, { menu(c, it) }, { Facts("", c.views, c.age) }) { m.open(c) }
 
 @Composable
-fun Line(pic: String, title: String, under: String, tag: String = "", menu: (Offset) -> Unit = {}, run: () -> Unit) {
+fun Line(pic: String, title: String, under: String, tag: String = "", menu: (Offset) -> Unit = {}, more: @Composable () -> Unit = {}, run: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     Row(Modifier.fillMaxWidth().opens(source, run, menu).card().padding(6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.width(132.dp).aspectRatio(16 / 9f).clip(RoundedCornerShape((LocalLook.current.card - 6.dp).coerceIn(0.dp, 18.dp)))) { Picture(pic, Modifier.fillMaxSize()); Tag(tag, tag == "LIVE", Modifier.align(Alignment.BottomEnd)) }
-        Column(Modifier.weight(1f).padding(end = 6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) { Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis); Small(under) }
+        Column(Modifier.weight(1f).padding(end = 6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) { Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis); if (under.isNotEmpty()) Small(under); more() }
     }
 }
 
@@ -140,7 +162,7 @@ fun ShortCard(m: Model, c: Card, menu: (Card, Offset) -> Unit, modifier: Modifie
         if (m.flag("thumbs", true)) Picture(c.thumb.ifEmpty { "https://i.ytimg.com/vi/${c.id}/oardefault.jpg" }, Modifier.fillMaxSize())
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.8f)))).padding(start = 12.dp, end = 12.dp, top = 28.dp, bottom = 12.dp)) {
             Text(c.title, color = Color.White, style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (c.views.isNotEmpty()) Text(c.views, color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall)
+            Views(c.views, Color.White.copy(alpha = 0.8f), MaterialTheme.typography.labelSmall)
         }
     }
 }

@@ -11,7 +11,7 @@ use strum::VariantNames;
 pub enum Deed {
     /// Write a setting down, and use it from now on.
     Keep { key: String, value: Value },
-    /// A switch the platform keeps for itself: ads, pip, alerts.
+    /// A switch the platform keeps for itself: ads, pip, alerts, entryYouTube, entryTwitch.
     Switch { name: String, on: bool },
     Say { text: String },
     /// Ask the core `name` with `args`, showing `doing` meanwhile and `said` after.
@@ -23,7 +23,7 @@ pub enum Deed {
     Unlock { pass: Option<String> },
     LookUp { shorts: bool },
     StopLookUp {},
-    /// A place outside Settings: twitch, twitchSite, twitchSignIn, signIn, switchAccount.
+    /// A place outside Settings: twitch, twitchSite, twitchSignIn, signIn, switchAccount, switchChannel.
     Visit { place: String },
     /// A video or Short to play; a channel, list or search of YouTube's; a channel on Twitch by its name.
     Play { path: String },

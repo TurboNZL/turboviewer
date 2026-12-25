@@ -38,6 +38,20 @@
             </intent-filter>
         </activity>
 
+        <!-- YouTube and Twitch as icons of their own (Settings switches them; MainActivity.opened). -->
+        <activity-alias android:name=".YouTubeEntry" android:targetActivity=".MainActivity" android:exported="true" android:label="YouTube Native" android:icon="@mipmap/ic_entry_youtube" android:roundIcon="@mipmap/ic_entry_youtube">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".TwitchEntry" android:targetActivity=".MainActivity" android:exported="true" android:label="Twitch Native" android:icon="@mipmap/ic_entry_twitch" android:roundIcon="@mipmap/ic_entry_twitch">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
         <service
             android:name=".TwitchAlerts"
             android:permission="android.permission.BIND_JOB_SERVICE"

@@ -7,6 +7,25 @@ use turbo_screens::*;
 /// The settings this screen reads, as the host stores them.
 pub const KEYS: [&str; 8] = ["look", "nativeLook", "thumbs", "channelPics", "recordOff", "device", "account", "pairedDevices"];
 
+/// What a backup holds besides the history: every setting but this device's name and the devices it is paired with.
+const SAVED: [&str; 6] = ["look", "nativeLook", "thumbs", "channelPics", "recordOff", "account"];
+const SWITCHES: [&str; 3] = ["ads", "pip", "alerts"];
+pub fn saved(kept: &Value, app: &Value) -> Value {
+    let mut o = Map::new(); for k in SAVED { if !kept[k].is_null() { o.insert(k.into(), kept[k].clone()); } } if let Some(l) = o.get_mut("look").and_then(Value::as_object_mut) { l.remove("theme"); }
+    let w: Map<String, Value> = SWITCHES.iter().filter(|k| app[**k].is_boolean()).map(|k| (k.to_string(), app[*k].clone())).collect(); if !w.is_empty() { o.insert("switches".into(), w.into()); } o.into()
+}
+/// The deeds that put a backup's settings in place; what is not of the expected kind is left out.
+pub fn restore(v: &Value, kept: &Value) -> Vec<Deed> {
+    let mut d = vec![];
+    for k in SAVED {
+        let mut x = v[k].clone(); if !(match k { "look" | "nativeLook" => x.is_object(), "account" => x.is_string(), _ => x.is_boolean() }) { continue; }
+        if k == "look" && kept[k]["theme"].is_object() { x["theme"] = kept[k]["theme"].clone(); }
+        d.push(Deed::Keep { key: k.into(), value: x });
+    }
+    for k in SWITCHES { if let Some(on) = v["switches"][k].as_bool() { d.push(Deed::Switch { name: k.into(), on }); } }
+    d
+}
+
 pub const TABS: [(&str, &str); 5] = [("appearance", "Appearance"), ("youtube", "YouTube"), ("twitch", "Twitch"), ("data", "Data"), ("devices", "Devices")];
 pub const QUALITIES: [(&str, &str); 9] = [("auto", "Auto"), ("hd2160", "4K"), ("hd1440", "1440p"), ("hd1080", "1080p"), ("hd720", "720p"), ("large", "480p"), ("medium", "360p"), ("small", "240p"), ("tiny", "144p")];
 
@@ -14,7 +33,9 @@ pub struct World<'a> { pub kept: &'a Value, pub app: &'a Value, pub watches: &'a
 
 pub fn accounts(app: &Value) -> Section {
     let row = |name: &str, on: bool, yes: (&str, &str), no: (&str, &str)| { let (l, p) = if on { yes } else { no }; Part::Row { title: name.into(), note: if on { "Signed in" } else { "Not signed in" }.into(), buttons: vec![button(l, act("visit").of(json!(p))).tone(if on { Tone::Plain } else { Tone::Strong })], menu: vec![] } };
-    section("accounts", "Accounts", vec![row("YouTube", app["signedIn"] == true, ("Switch account", "switchAccount"), ("Sign in", "signIn")), row("Twitch", app["twitchIn"] == true, ("Open Twitch", "twitchSite"), ("Sign in", "twitchSignIn"))])
+    let mut all = vec![row("YouTube", app["signedIn"] == true, ("Switch account", "switchAccount"), ("Sign in", "signIn"))];
+    if app["signedIn"] == true { all.push(Part::Row { title: "Channel".into(), note: "A brand account, or another channel of yours".into(), buttons: vec![button("Switch channel", act("visit").of(json!("switchChannel")))], menu: vec![] }); }
+    all.push(row("Twitch", app["twitchIn"] == true, ("Open Twitch", "twitchSite"), ("Sign in", "twitchSignIn"))); section("accounts", "Accounts", all)
 }
 
 impl World<'_> {
@@ -30,21 +51,38 @@ impl World<'_> {
             ])],
             "data" => vec![self.bring_in(), self.files(), self.backup(), self.look_up(), self.recording()],
             "devices" => vec![self.pair(), self.peers()],
-            _ => vec![self.appearance(), self.about()],
+            _ => vec![self.appearance(), self.entries(), self.about()],
         };
         Screen { title: "Settings".into(), tabs: TABS.iter().map(|(i, l)| Choice { id: (*i).into(), label: (*l).into() }).collect(), tab: or(tab, "appearance").into(), go: Some(act("tab")), sections, asking: self.asking(), ..Screen::default() }
     }
 
-    /// Until the kit brings its own appearance panel.
+    /// The palette on screen: the chosen one or, following the phone, whichever of it and its twin matches the phone. With it: following, and dark.
+    fn worn(&self) -> (Value, bool) {
+        let look = &self.kept["nativeLook"]; let pal = s(look, "palette"); let all = self.app["palettes"].as_array().cloned().unwrap_or_default(); let night = self.app["night"] == true;
+        let follow = look["follow"].as_bool().unwrap_or(pal.is_empty()); let find = |id: &str| all.iter().find(|x| s(x, "id") == id).cloned();
+        let own = find(pal).or_else(|| find(if night { "purple" } else { "purple-light" })).or_else(|| all.first().cloned()).unwrap_or_default();
+        (if follow && (own["dark"] == true) != night { self.twin(&own, night) } else { own }, follow)
+    }
+    /// The same colour for the dark or for the light; itself when it has no such twin.
+    fn twin(&self, own: &Value, dark: bool) -> Value {
+        if (own["dark"] == true) == dark { return own.clone(); }
+        self.app["palettes"].as_array().and_then(|l| l.iter().find(|x| s(x, "id") == s(own, "pair") && (x["dark"] == true) == dark)).cloned().unwrap_or_else(|| own.clone())
+    }
+    /// The engine's appearance panel: how it looks, then the look, then the colours.
     fn appearance(&self) -> Section {
-        let look = &self.kept["nativeLook"]; let pal = s(look, "palette"); let all = self.app["palettes"].as_array().cloned().unwrap_or_default();
-        let mut p = vec![text(Tone::Title, "Style"), Part::Choices { options: self.app["styles"].as_array().map_or(vec![], |l| l.iter().map(|x| Choice { id: s(x, "id").into(), label: s(x, "label").into() }).collect()), on: or(s(look, "style"), "liquid").into(), act: act("style"), line: false },
-            text(Tone::Title, "Colours"), switch("Follow the phone’s light and dark", pal.is_empty(), act("followColours").of(json!(all.first().map_or("", |x| s(x, "id")))))];
-        if !pal.is_empty() {
-            p.push(Part::Swatches { options: all.iter().map(|x| Swatch { id: s(x, "id").into(), label: s(x, "label").into(), colour: s(x, "bg").into(), inner: s(x, "accent").into() }).collect(), on: pal.into(), act: act("palette") });
-            if let Some(x) = all.iter().find(|x| s(x, "id") == pal) { p.push(quiet(s(x, "label"))); }
-        }
-        section("appearance", "Appearance", p)
+        let (worn, follow) = self.worn(); let dark = worn["dark"] == true; let all = self.app["palettes"].as_array().cloned().unwrap_or_default(); let words = |l: &[&str]| l.iter().map(|x| x.to_string()).collect();
+        section("appearance", "Appearance", vec![
+            Part::LookSample { search: "Search YouTube".into(), button: "Subscribe".into(), title: "Up next".into(), lines: [("How bridges are built", "12:40"), ("A walk in the rain", "1:02:11"), ("Bread in five steps", "8:15")].map(|(a, b)| (a.into(), b.into())).into(), menu: words(&["Watch later", "Play next", "Share"]) },
+            text(Tone::Title, "Look"), quiet("The shape, type and motion of everything."),
+            Part::Choices { options: self.app["styles"].as_array().map_or(vec![], |l| l.iter().map(|x| Choice { id: s(x, "id").into(), label: s(x, "label").into() }).collect()), on: or(s(&self.kept["nativeLook"], "style"), "liquid").into(), act: act("style"), set: Spread::Tiles, beside: None },
+            text(Tone::Title, "Colours"), quiet("Any colour works with any look."),
+            Part::Choices { options: vec![Choice { id: "dark".into(), label: "Dark".into() }, Choice { id: "light".into(), label: "Light".into() }], on: if dark { "dark" } else { "light" }.into(), act: act("tone"), set: Spread::Pill, beside: Some(button("Follow my phone’s light or dark", act("follow").of(json!(!follow))).tone(if follow { Tone::Strong } else { Tone::Plain })) },
+            Part::Swatches { options: all.iter().filter(|x| (x["dark"] == true) == dark).map(|x| Swatch { id: s(x, "id").into(), label: s(x, "label").into(), colour: s(x, "bg").into(), inner: s(x, "accent").into() }).collect(), on: s(&worn, "id").into(), act: act("palette") },
+        ])
+    }
+    fn entries(&self) -> Section {
+        let own = |label, name: &str| switch(label, self.app[name] == true, act("switch").of(json!(name)));
+        section("entries", "Icons on the home screen", vec![own("YouTube", "entryYouTube"), own("Twitch", "entryTwitch"), quiet("Each opens its own part. While YouTube has its icon, TurboViewer’s own opens these settings. The launcher can take a moment.")])
     }
     fn about(&self) -> Section {
         let mut t = format!("TurboViewer Native {}, a try-out beside the TurboViewer you have. It holds {}.", s(self.app, "version"), watches(self.watches.len()));
@@ -59,7 +97,11 @@ impl World<'_> {
     /// Each setting has a switch: off leaves it to the video, whose maker may colour captions by speaker.
     fn captions(&self) -> Section {
         let c = &self.kept["look"]["captions"]; let own = |k: &str| c["own"][k] == true;
-        let mut p = vec![quiet("What is off is left to the video.")];
+        let shown = |k: &str, otherwise: Value| if own(k) && !c[k].is_null() { c[k].clone() } else { otherwise }; let word = |v: Value| v.as_str().unwrap_or("").to_string();
+        // an own setting never touched has the default of the web app's list (core/look.ts), an off one YouTube's own look
+        let mut p = vec![Part::TextSample { text: "This is how captions look".into(), size: shown("size", json!(100)).as_f64().unwrap_or(100.0),
+            font: match word(shown("font", json!("default"))).as_str() { "smallcaps" => Lettering::Smallcaps, "mono" => Lettering::Mono, _ => Lettering::Default }, edge: match word(shown("edge", json!(if own("edge") { "shadow" } else { "none" }))).as_str() { "shadow" => Edge::Shadow, "outline" => Edge::Outline, _ => Edge::None },
+            colour: word(shown("color", json!("#ffffff"))), back: word(shown("bg", json!("#000000"))), strength: shown("bgOpacity", json!(if own("bgOpacity") { 0 } else { 75 })).as_f64().unwrap_or(75.0) }, quiet("What is off is left to the video.")];
         let set = |k: &str| act("caption").of(json!(k)); let row = |label: &str, k: &str| switch(label, own(k), act("captionOwn").of(json!(k)));
         p.push(row("Size", "size"));
         if own("size") { let n = c["size"].as_i64().unwrap_or(100); let to = |n: i64| act("caption").of(json!({ "k": "size", "v": n })); p.push(Part::Stepper { text: format!("{n}%"), less: (n > 50).then(|| to(n - 10)), more: (n < 300).then(|| to(n + 10)) }); }
@@ -94,7 +136,7 @@ impl World<'_> {
         section("files", "Your history", p)
     }
     fn backup(&self) -> Section {
-        section("backup", "Backup", vec![quiet("Everything in one file: every profile, every import. With a password only that password opens it, and nobody can recover it."),
+        section("backup", "Backup", vec![quiet("Everything in one file: every profile, every import, and the settings. With a password only that password opens it, and nobody can recover it."),
             Part::Field { field: Input { id: "backupPass".into(), label: "Password (leave empty for none)".into(), secret: true, ..Input::default() }, save: None, live: None }, button("Back up", act("backup")).tone(Tone::Strong).when(self.idle()).part()])
     }
     fn look_up(&self) -> Section {
@@ -148,14 +190,19 @@ impl World<'_> {
         let (of, value) = (&u["of"], &u["value"]); let field = |k: &str| s(&u["fields"], k).to_string();
         let keep = |key: &str, value: Value| vec![Deed::Keep { key: key.into(), value }]; let word = |v: &Value| v.as_str().unwrap_or("").to_string();
         let obj = |v: &Value| v.as_object().cloned().unwrap_or_default(); let on = value == true;
-        let skin = |k: &str, v: Value| { let mut l = obj(&self.kept["nativeLook"]); l.entry("style").or_insert(json!("liquid")); l.entry("palette").or_insert(json!("")); l.insert(k.into(), v); keep("nativeLook", l.into()) };
+        let skin = |all: &[(&str, Value)]| {
+            let (worn, follow) = self.worn(); let mut l = obj(&self.kept["nativeLook"]); l.entry("style").or_insert(json!("liquid")); if s(&self.kept["nativeLook"], "palette").is_empty() { l.insert("palette".into(), worn["id"].clone()); } l.entry("follow").or_insert(json!(follow));
+            for (k, v) in all { l.insert((*k).into(), v.clone()); } keep("nativeLook", l.into())
+        };
         let look = |f: &dyn Fn(&mut Map<String, Value>)| { let mut l = obj(&self.kept["look"]); f(&mut l); keep("look", l.into()) };
         let caption = |k: &str, v: Option<Value>, on: bool| look(&|l| { let mut c = obj(&l.get("captions").cloned().unwrap_or_default()); let mut own = obj(&c.get("own").cloned().unwrap_or_default()); own.insert(k.into(), json!(on)); if let Some(v) = &v { c.insert(k.into(), v.clone()); } c.insert("ownV".into(), json!(2)); c.insert("own".into(), own.into()); l.insert("captions".into(), c.into()); });
         let change = |name: &str, args: Value, doing: &str, said: String| vec![Deed::Change { name: name.into(), args, doing: doing.into(), said }];
         Ok(match s(u, "act") {
-            "style" => skin("style", value.clone()),
-            "palette" => skin("palette", value.clone()),
-            "followColours" => skin("palette", if on { json!("") } else { of.clone() }),
+            "style" => skin(&[("style", value.clone())]),
+            "palette" => skin(&[("palette", value.clone())]),
+            // the twin of the colour you wear comes along; choosing for yourself stops following the phone
+            "tone" => skin(&[("palette", self.twin(&self.worn().0, value != "light")["id"].clone()), ("follow", json!(false))]),
+            "follow" => skin(&[("palette", self.worn().0["id"].clone()), ("follow", json!(of == true))]),
             "quality" => look(&|l| { l.insert("quality".into(), value.clone()); }),
             "switch" => vec![Deed::Switch { name: word(of), on }],
             "flag" => keep(of.as_str().filter(|k| KEYS.contains(k)).ok_or("no such setting")?, json!(on)),

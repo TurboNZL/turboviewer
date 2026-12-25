@@ -40,7 +40,8 @@ fun ColumnScope.Comments(m: Model, short: Boolean) {
                 if (r.next.isNotEmpty()) item("m" + c.rt) { Box(Modifier.padding(start = 46.dp)) { KButton("More replies") { m.loadComments(short, r.next, c.rt) } } }
             } else if (c.rt.isNotEmpty() && c.replies.isNotEmpty()) item("s" + c.rt) { Box(Modifier.padding(start = 46.dp)) { KButton("Show ${c.replies}" + if (c.replies.all { it.isDigit() }) (if (c.replies == "1") " reply" else " replies") else "") { m.loadComments(short, c.rt, c.rt) } } }
         }
-        item("end") {
+        // a name of its own while it is alone: the list stays with the line it shows, and would open at its end
+        item(if (t.items.isEmpty()) "alone" else "end") {
             when {
                 t.busy || t.state.isEmpty() -> Busy()
                 t.state == "off" -> Sorry("Comments are turned off.", null)

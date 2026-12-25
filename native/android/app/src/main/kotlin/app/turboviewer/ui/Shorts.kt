@@ -69,20 +69,19 @@ fun ShortsScreen(m: Model, menus: Menus) {
                 else if (s.paused) Glyph(R.drawable.ic_l_play, "Paused", Modifier.align(Alignment.Center).size(72.dp), Color.White.copy(alpha = 0.85f))
             }
             if (fast) Text("2× speed", Modifier.align(Alignment.TopCenter).padding(16.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 14.dp, vertical = 6.dp), color = Color.White, style = MaterialTheme.typography.labelLarge)
-            Row(Modifier.fillMaxWidth().padding(10.dp)) { Disc(R.drawable.ic_l_arrow_left, "Back") { m.back() }; Spacer(Modifier.weight(1f)); Disc(if (s?.muted == true) R.drawable.ic_l_volume_x else R.drawable.ic_l_volume_2, if (s?.muted == true) "Sound on" else "Sound off") { m.shortsCmd("mute") } }
+            Row(Modifier.fillMaxWidth().padding(10.dp)) { Disc(R.drawable.ic_l_arrow_left, "Back") { m.back() }; Spacer(Modifier.weight(1f)); VolumeKey(if (s?.muted == true) 0 else s?.vol ?: 100, 48, 0.4f) { m.shortsCmd("vol", "v" to it) } }
             Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.7f)))).navigationBarsPadding().padding(start = 16.dp, end = 10.dp, top = 60.dp, bottom = 4.dp)) {
                 Column {
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        val a = s?.about
-                        Column(Modifier.weight(1f).padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (a != null && a.channel.isNotEmpty()) Row(Modifier.clickable(remember { MutableInteractionSource() }, null) { if (a.channelId.isNotEmpty()) m.openChannel("/channel/${a.channelId}", a.channel, a.avatar) }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) { Face(if (m.flag("channelPics", true)) a.avatar else "", a.channel.removePrefix("@"), 36.dp); Text(a.channel, color = Color.White, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                            Text(a?.title ?: m.shown?.takeIf { it.short }?.title.orEmpty(), Modifier.clickable(remember { MutableInteractionSource() }, null) { sheet = "about" }, color = Color.White, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        }
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                            Disc(R.drawable.ic_l_heart, if (a?.liked == true) "Take the like back" else "Like", a?.likes.orEmpty(), if (a?.liked == true) LocalPalette.current.accent else Color.White) { if (a?.canLike == false) m.say("Sign in to YouTube to like Shorts") else m.shortsCmd("like") }
-                            Disc(R.drawable.ic_l_message_circle, "Comments", s?.comments.orEmpty()) { sheet = "comments" }
-                            Disc(R.drawable.ic_l_share_2, "Share") { a?.let { m.share("https://www.youtube.com/shorts/${it.id}") } }
-                        }
+                    val a = s?.about
+                    // the keys stand above the title, where a thumb reaches the lowest of them (owner, 25 Dec: Share was too low)
+                    Column(Modifier.align(Alignment.End).padding(bottom = 14.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Disc(if (a?.liked == true) R.drawable.ic_heart_full else R.drawable.ic_l_heart, if (a?.liked == true) "Take the like back" else "Like", a?.likes.orEmpty(), if (a?.liked == true) LocalPalette.current.accent else Color.White) { if (a?.canLike == false) m.say("Sign in to YouTube to like Shorts") else m.shortsCmd("like") }
+                        Disc(R.drawable.ic_l_message_circle, "Comments", s?.comments.orEmpty()) { sheet = "comments" }
+                        Disc(R.drawable.ic_l_share_2, "Share") { a?.let { m.share("https://www.youtube.com/shorts/${it.id}") } }
+                    }
+                    Column(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (a != null && a.channel.isNotEmpty()) Row(Modifier.clickable(remember { MutableInteractionSource() }, null) { if (a.channelId.isNotEmpty()) m.openChannel("/channel/${a.channelId}", a.channel, a.avatar) }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) { Face(if (m.flag("channelPics", true)) a.avatar else "", a.channel.removePrefix("@"), 36.dp); Text(a.channel, color = Color.White, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        Text(a?.title ?: m.shown?.takeIf { it.short }?.title.orEmpty(), Modifier.clickable(remember { MutableInteractionSource() }, null) { sheet = "about" }, color = Color.White, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                     var seek by remember { mutableStateOf<Float?>(null) }
                     if (s != null && s.d > 0) SeekBar(seek ?: (s.t / s.d).toFloat(), { seek = it }) { m.shortsCmd("seek", "t" to it * s.d); seek = null } else Spacer(Modifier.height(34.dp))

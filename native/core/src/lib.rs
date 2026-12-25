@@ -99,8 +99,8 @@ impl Core {
             // the channel pictures and names other screens ask for
             "channels" => { let mut m = serde_json::Map::new(); for w in &self.watches { if let Some(c) = w.channel_id.as_ref().filter(|c| !c.is_empty()) { let e = m.entry(c.clone()).or_insert_with(|| json!({ "name": "", "pic": "" })); if !unknown_channel(&w.channel) { e["name"] = json!(w.channel); } if let Some(p) = &w.avatar { e["pic"] = json!(p); } } } json!({ "channels": m }) }
 
-            "backup" => { let v = share::backup(&self.watches.iter().collect::<Vec<_>>(), &self.imports, now); if text(a, "pass").is_empty() { v } else { share::seal(&v, text(a, "pass")) } }
-            "restore" => { let mut v: Value = serde_json::from_str(text(a, "text")).map_err(|_| "This is not a TurboViewer backup.")?; if v["format"] == "turboviewer-sealed" { if text(a, "pass").is_empty() { return Ok(json!({ "needsPass": true })); } v = share::unseal(&v, text(a, "pass"))?; } self.take_in(&v)? }
+            "backup" => { let mut v = share::backup(&self.watches.iter().collect::<Vec<_>>(), &self.imports, now); let set = settings::saved(&a["kept"], &a["app"]); if set.as_object().is_some_and(|o| !o.is_empty()) { v["settings"] = set; } if text(a, "pass").is_empty() { v } else { share::seal(&v, text(a, "pass")) } }
+            "restore" => { let mut v: Value = serde_json::from_str(text(a, "text")).map_err(|_| "This is not a TurboViewer backup.")?; if v["format"] == "turboviewer-sealed" { if text(a, "pass").is_empty() { return Ok(json!({ "needsPass": true })); } v = share::unseal(&v, text(a, "pass"))?; } let mut r = self.take_in(&v)?; r["deeds"] = json!(settings::restore(&v["settings"], &a["kept"])); r }
 
             "code" => json!({ "code": share::code(), "key": format!("{}-{}", share::code(), share::code()) }),
             "deviceId" => json!({ "id": share::device_id() }),

@@ -69,15 +69,16 @@ class History(private val m: Model) {
         throw CoreError("No watch history in JSON was found in this zip. In Takeout choose JSON for the History format.")
     }
     private suspend fun restore(text: String, pass: String) {
-        val r = data.ask("restore", json("text" to text, "pass" to pass))
+        val r = m.described.ask("restore", json("text" to text, "pass" to pass))
         if (r.optBoolean("needsPass")) { locked = text; return }
-        locked = null; m.say("Added ${many(r.optInt("added"), "watch", "watches")} from the backup")
+        val set = r.optJSONArray("deeds").objects(); m.described.run(set)
+        locked = null; m.say("Added ${many(r.optInt("added"), "watch", "watches")}${if (set.isEmpty()) "" else " and the settings"} from the backup")
     }
     fun unlock(pass: String) { val t = locked ?: return; m.scope.launch { doing = "Opening the backup"; error = ""; tried { restore(t, pass); data.changed() }; doing = "" } }
     fun backup(to: Uri, pass: String) {
         m.scope.launch {
             doing = "Writing the backup"; error = ""
-            tried { val o = data.ask("backup", json("pass" to pass)); withContext(Dispatchers.IO) { m.act.contentResolver.openOutputStream(to, "wt")?.use { it.write(o.toString().toByteArray()) } ?: throw CoreError("The file could not be written.") }; m.say("The backup is saved") }
+            tried { val o = m.described.ask("backup", json("pass" to pass)); withContext(Dispatchers.IO) { m.act.contentResolver.openOutputStream(to, "wt")?.use { it.write(o.toString().toByteArray()) } ?: throw CoreError("The file could not be written.") }; m.say("The backup is saved") }
             doing = ""
         }
     }

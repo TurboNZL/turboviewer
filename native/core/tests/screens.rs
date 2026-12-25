@@ -5,7 +5,7 @@ use tv_core::{screens::*, settings::*, stats_screen, Core};
 use turbo_screens::*;
 
 fn call(c: &mut Core, name: &str, a: Value) -> Value { serde_json::from_str(&c.call(name, &a.to_string())).unwrap() }
-fn app() -> Value { json!({ "version": "1", "styles": [{ "id": "liquid", "label": "Liquid Glass" }], "palettes": [{ "id": "ink", "label": "Ink", "bg": "#000000", "accent": "#ff0000" }], "ads": true, "pip": false, "doing": "", "error": "", "checking": "", "link": { "busy": "", "error": "", "code": "", "address": "" } }) }
+fn app() -> Value { json!({ "version": "1", "styles": [{ "id": "liquid", "label": "Liquid Glass" }], "night": true, "entryYouTube": true, "entryTwitch": false, "signedIn": true, "palettes": [{ "id": "ink", "label": "Ink", "dark": true, "pair": "paper", "bg": "#000000", "accent": "#ff0000" }, { "id": "paper", "label": "Paper", "dark": false, "pair": "ink", "bg": "#ffffff", "accent": "#ff0000" }], "ads": true, "pip": false, "doing": "", "error": "", "checking": "", "link": { "busy": "", "error": "", "code": "", "address": "" } }) }
 fn watch(id: &str) -> Value { json!({ "id": id, "ts": 1_772_355_900_000u64, "ms": 60_000, "exact": true, "videoId": "aaaaaaaaaaa", "title": "A", "channel": "B", "source": "extension" }) }
 fn core() -> Core { let mut c = Core::default(); call(&mut c, "load", json!({ "watches": [watch("a"), watch("b"), { "ts": "broken" }], "tz": [[0, 3_600_000]] })); c }
 fn at(c: &mut Core, tab: &str, kept: &Value, app: &Value) -> Value { call(c, "act", json!({ "name": "settings", "act": "tab", "value": tab })); let s = call(c, "screen", json!({ "name": "settings", "kept": kept, "app": app })); assert!(s["error"].is_null(), "{s}"); assert_eq!(s["tab"], tab); s }
@@ -68,9 +68,28 @@ fn words_and_numbers() {
     assert_eq!(day_name(20_812, 20_812), "Today"); assert_eq!(day_name(20_812, 20_900), "Friday 25 Dec 2026"); assert_eq!(thousands(1_234_567), "1,234,567"); assert_eq!(thousands(12), "12"); assert_eq!(thousands(123), "123");
 }
 #[test]
+fn following_the_phone_keeps_the_colour() {
+    let mut c = core(); let mut a = app(); let use_it = |c: &mut Core, kept: &Value, a: &Value, name: &str, of: Value, value: Value| call(c, "act", json!({ "name": "settings", "act": name, "of": of, "value": value, "kept": kept, "app": a }))["deeds"][0]["value"].clone();
+    let on = |c: &mut Core, kept: &Value, a: &Value| parts(&at(c, "appearance", kept, a)).into_iter().find(|p| p["part"] == "swatches").unwrap()["on"].clone();
+    let ink = json!({ "nativeLook": { "style": "jam", "palette": "ink" } }); let l = use_it(&mut c, &ink, &a, "follow", json!(true), Value::Null); assert_eq!(l, json!({ "style": "jam", "palette": "ink", "follow": true }));
+    let kept = json!({ "nativeLook": l }); assert_eq!(on(&mut c, &kept, &a), "ink"); a["night"] = json!(false); assert_eq!(on(&mut c, &kept, &a), "paper");
+    assert_eq!(use_it(&mut c, &kept, &a, "tone", Value::Null, json!("dark")), json!({ "style": "jam", "palette": "ink", "follow": false }));
+    assert_eq!(use_it(&mut c, &kept, &a, "follow", json!(false), Value::Null), json!({ "style": "jam", "palette": "paper", "follow": false }), "what is on screen stays on screen");
+}
+#[test]
+fn a_backup_brings_the_settings_along() {
+    let mut c = core(); let kept = json!({ "look": { "quality": "hd720", "theme": { "bg": "#111111" } }, "nativeLook": { "style": "jam", "palette": "ink", "follow": false }, "thumbs": false, "device": "My phone", "pairedDevices": [{ "name": "PC", "key": "secret" }] });
+    for pass in ["", "a word"] {
+        let v = call(&mut c, "backup", json!({ "pass": pass, "kept": kept, "app": app() })); assert!(!v.to_string().contains("secret") && !v.to_string().contains("My phone"));
+        let r = call(&mut c, "restore", json!({ "text": v.to_string(), "pass": pass, "kept": { "look": { "theme": { "bg": "#222222" } } } }));
+        assert_eq!(r["deeds"], json!([{ "do": "keep", "key": "look", "value": { "quality": "hd720", "theme": { "bg": "#222222" } } }, { "do": "keep", "key": "nativeLook", "value": kept["nativeLook"] }, { "do": "keep", "key": "thumbs", "value": false }, { "do": "switch", "name": "ads", "on": true }, { "do": "switch", "name": "pip", "on": false }]));
+    }
+    let r = call(&mut c, "restore", json!({ "text": json!({ "format": "turboviewer-backup", "version": 2, "watches": [], "settings": { "look": "x", "thumbs": 3 } }).to_string() })); assert_eq!(r["deeds"], json!([]));
+}
+#[test]
 fn the_painters_names_are_up_to_date() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../android/app/src/main/kotlin/app/turboviewer/Kinds.kt");
-    let want = format!("// Written by native/core/tests/screens.rs (WRITE=1 cargo test -p tv-core --test screens). Do not edit.\n@file:Suppress(\"EnumEntryName\")\npackage app.turboviewer\n\n{}{}{}{}", kotlin("PartKind", Part::VARIANTS), kotlin("Tone", Tone::VARIANTS), kotlin("Icon", Icon::VARIANTS), kotlin("Deed", Deed::VARIANTS));
+    let want = format!("// Written by native/core/tests/screens.rs (WRITE=1 cargo test -p tv-core --test screens). Do not edit.\n@file:Suppress(\"EnumEntryName\")\npackage app.turboviewer\n\n{}{}{}{}{}{}{}", kotlin("PartKind", Part::VARIANTS), kotlin("Tone", Tone::VARIANTS), kotlin("Spread", Spread::VARIANTS), kotlin("Lettering", Lettering::VARIANTS), kotlin("Edge", Edge::VARIANTS), kotlin("Icon", Icon::VARIANTS), kotlin("Deed", Deed::VARIANTS));
     if std::env::var("WRITE").is_ok() { std::fs::write(path, &want).unwrap(); }
     assert_eq!(std::fs::read_to_string(path).unwrap_or_default(), want, "run: WRITE=1 cargo test -p tv-core --test screens");
 }

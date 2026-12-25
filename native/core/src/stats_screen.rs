@@ -57,7 +57,7 @@ impl World<'_> {
         let mut out = Screen {
             title: "Stats".into(), tabs: TABS.iter().map(|(i, l)| Choice { id: (*i).into(), label: (*l).into() }).collect(), tab: tab.into(), go: Some(act("tab")),
             tools: vec![MenuItem { icon: Some(Icon::Filter), on: f.active() > 0 || f.min_ms.0 != 30_000.0, ..item("Filter", act("filters").of(json!(true))) }],
-            top: vec![Part::Choices { options: RANGES.iter().map(|(i, l)| Choice { id: (*i).into(), label: (*l).into() }).collect(), on: f.range.clone(), act: act("filter").of(json!("range")), line: true }],
+            top: vec![Part::Choices { options: RANGES.iter().map(|(i, l)| Choice { id: (*i).into(), label: (*l).into() }).collect(), on: f.range.clone(), act: act("filter").of(json!("range")), set: Spread::Line, beside: None }],
             sheet: st.sheet.then(|| self.filters(f)), ..Screen::default()
         };
         if tab == "history" { self.history(st, &rows, &mut out); return out; }

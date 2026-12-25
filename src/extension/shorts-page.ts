@@ -9,7 +9,7 @@
  * Nothing here is reported anywhere but to the app on this phone; the events it reports for diagnostics carry names and numbers only.
  */
 import { activeVideo } from './active-video.ts';
-import { spaNavigate, ytCfg } from './player-api.ts';
+import { playerCall, spaNavigate, ytCfg } from './player-api.ts';
 import { findCommentsToken, parseComments, safePicture } from '../core/comments.ts';
 
 type Ev = Record<string, string | number | boolean>;
@@ -134,7 +134,7 @@ export function startShortsPage(w: W, report: (e: Ev) => void): void {
       disliked: db?.getAttribute('aria-pressed') === 'true', comments: countText(commentButton()),
       canLike: !!lb, canComment: true, desc: (m.desc || '').slice(0, 5000), date: m.date || '', // (16 Dec) for the description sheet
       t: v ? Math.round(v.currentTime * 10) / 10 : 0, d: v && isFinite(v.duration) ? Math.round(v.duration * 10) / 10 : (m.length || 0),
-      paused: v ? v.paused : true, muted: v ? v.muted : false, waiting: v ? v.readyState < 3 && !v.paused : false,
+      paused: v ? v.paused : true, muted: v ? v.muted : false, vol: v ? Math.round(v.volume * 100) : 100, waiting: v ? v.readyState < 3 && !v.paused : false,
     };
     const key = JSON.stringify({ ...st, t: 0 });
     const now = Date.now();
@@ -247,7 +247,7 @@ export function startShortsPage(w: W, report: (e: Ev) => void): void {
 
   // ---- what the app's screen asks ----
   w.__tvShortsCmd = (json) => {
-    let c: { a?: string; t?: number; token?: string; r?: number };
+    let c: { a?: string; t?: number; token?: string; r?: number; v?: number };
     try { c = JSON.parse(json) as typeof c; } catch { return; }
     const v = activeVideo(doc) as HTMLVideoElement | null;
     switch (c.a) {
@@ -258,6 +258,8 @@ export function startShortsPage(w: W, report: (e: Ev) => void): void {
       case 'rate': if (v && (c.r === 1 || c.r === 2)) v.playbackRate = c.r; break;
       case 'seek': if (v && typeof c.t === 'number' && isFinite(c.t)) v.currentTime = Math.max(0, Math.min(c.t, (v.duration || c.t) - 0.2)); break;
       case 'mute': w.__tvPlayPauseAt = Date.now(); if (v) v.muted = !v.muted; break;
+      // the sound key slid sideways: the element and YouTube's own player, so YouTube does not set it back
+      case 'vol': { const x = Number(c.v); if (v && x >= 0 && x <= 1) { w.__tvPlayPauseAt = Date.now(); v.volume = x; v.muted = x === 0; try { playerCall(doc, 'setVolume', Math.round(x * 100)); if (x > 0) playerCall(doc, 'unMute'); } catch { /* the element only */ } } break; }
       case 'like': likeButton()?.click(); w.setTimeout(publish, 300); w.setTimeout(publish, 1200); break;
       case 'dislike': dislikeButton()?.click(); w.setTimeout(publish, 300); w.setTimeout(publish, 1200); break;
       case 'next': go(1); break;

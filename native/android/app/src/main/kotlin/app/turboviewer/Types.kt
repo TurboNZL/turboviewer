@@ -40,8 +40,8 @@ data class About(val id: String, val title: String, val channel: String, val cha
     }
 }
 
-data class Short(val about: About, val t: Double, val d: Double, val paused: Boolean, val muted: Boolean, val waiting: Boolean, val comments: String, val canComment: Boolean) {
-    companion object { fun of(o: JSONObject) = Short(About.of(o), o.optDouble("t", 0.0), o.optDouble("d", 0.0), o.optBoolean("paused"), o.optBoolean("muted"), o.optBoolean("waiting"), o.text("comments"), o.optBoolean("canComment")) }
+data class Short(val about: About, val t: Double, val d: Double, val paused: Boolean, val muted: Boolean, val vol: Int, val waiting: Boolean, val comments: String, val canComment: Boolean) {
+    companion object { fun of(o: JSONObject) = Short(About.of(o), o.optDouble("t", 0.0), o.optDouble("d", 0.0), o.optBoolean("paused"), o.optBoolean("muted"), o.optInt("vol", 100), o.optBoolean("waiting"), o.text("comments"), o.optBoolean("canComment")) }
 }
 
 data class Comment(val author: String, val text: String, val likes: String, val `when`: String, val avatar: String, val replies: String, val pinned: Boolean, val hearted: Boolean, val creator: Boolean, val rt: String, val cid: String, val liked: Boolean, val disliked: Boolean) {

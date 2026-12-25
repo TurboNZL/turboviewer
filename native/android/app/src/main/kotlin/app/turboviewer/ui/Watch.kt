@@ -4,6 +4,7 @@ package app.turboviewer.ui
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -34,6 +35,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -41,7 +43,9 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
@@ -113,13 +117,13 @@ private fun AboutVideo(m: Model, sheet: (String) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.fillMaxWidth().clickable(remember { MutableInteractionSource() }, null) { sheet("about") }.padding(horizontal = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(a?.title?.ifEmpty { null } ?: card?.title.orEmpty(), style = MaterialTheme.typography.titleLarge, maxLines = 3, overflow = TextOverflow.Ellipsis)
-            Small(listOf(a?.views ?: card?.views.orEmpty(), a?.date ?: card?.age.orEmpty(), "more").filter { it.isNotEmpty() }.joinToString(" · "))
+            Facts("", a?.views ?: card?.views.orEmpty(), listOf(a?.date ?: card?.age.orEmpty(), "more").filter { it.isNotEmpty() }.joinToString(" · "))
         }
         if (channel.isNotEmpty()) Row(Modifier.fillMaxWidth().clickable(remember { MutableInteractionSource() }, null, enabled = channelId.isNotEmpty()) { m.openChannel("/channel/$channelId", channel, face) }.padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Face(if (m.flag("channelPics", true)) face else "", channel, 40.dp); Text(channel, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Chip(a?.likes?.ifEmpty { null } ?: "Like", a?.liked == true, leading = { Glyph(R.drawable.ic_l_heart, null, Modifier.size(18.dp)) }) { if (a?.canLike == false) m.say("Sign in to YouTube to like videos") else m.cmd("like") }
+            Chip(a?.likes?.ifEmpty { null } ?: "Like", a?.liked == true, leading = { if (a?.liked == true) Glyph(R.drawable.ic_heart_full, null, Modifier.size(18.dp), LocalLook.current.strongInk(LocalPalette.current)) else Glyph(R.drawable.ic_l_heart, null, Modifier.size(18.dp)) }) { if (a?.canLike == false) m.say("Sign in to YouTube to like videos") else m.cmd("like") }
             Chip("Comments" + m.thread.count.ifEmpty { null }?.let { " $it" }.orEmpty(), false, leading = { Glyph(R.drawable.ic_l_message_circle, null, Modifier.size(18.dp)) }) { sheet("comments") }
             Chip("Share", false, leading = { Glyph(R.drawable.ic_l_share_2, null, Modifier.size(18.dp)) }) { m.share("https://youtu.be/" + m.watching.id.ifEmpty { m.opening }) }
         }
@@ -206,7 +210,7 @@ private fun Controls(m: Model, menus: Menus, busy: Boolean, stir: () -> Unit) {
             OnVideo(R.drawable.ic_l_chevron_down, if (m.full) "Leave full screen" else "To the corner") { if (m.full) m.fullScreen(false) else m.toCorner() }
             Spacer(Modifier.weight(1f))
             if (w.cc || w.d > 0) OnVideo(R.drawable.ic_l_captions, if (w.cc) "Captions off" else "Captions on") { stir(); m.cmd("cc") }
-            OnVideo(if (w.muted) R.drawable.ic_l_volume_x else R.drawable.ic_l_volume_2, if (w.muted) "Sound on" else "Sound off") { stir(); m.cmd("mute") }
+            VolumeKey(if (w.muted) 0 else w.vol, 44, 0.42f) { stir(); m.cmd("vol", "v" to it) }
             Box(Modifier.onGloballyPositioned { at = it.positionInRoot() }) {
                 OnVideo(R.drawable.ic_l_settings, "Speed and quality") {
                     stir()
@@ -229,6 +233,41 @@ private fun Controls(m: Model, menus: Menus, busy: Boolean, stir: () -> Unit) {
             }
             if (!w.live && w.d > 0) SeekBar(seeking ?: (w.t / w.d).toFloat(), { seeking = it; stir() }) { m.seek(it * w.d.toDouble()); seeking = null; stir() }
         }
+    }
+}
+
+/** The level to go back to when a muted key is pressed again. */
+private var loud = 0.7f
+/**
+ * TurboMusic's sound key: a tap mutes and unmutes, and sliding sideways from it turns it into a slider for as long as it is held (112 dp from silent to full).
+ * `vol` is 0 to 100, what is set 0 to 1.
+ */
+@Composable
+fun VolumeKey(vol: Int, size: Int, shade: Float, set: (Float) -> Unit) {
+    val p = LocalPalette.current; val feel = LocalHapticFeedback.current
+    var mine by remember { mutableStateOf<Float?>(null) }; var held by remember { mutableStateOf(false) }; var touched by remember { mutableIntStateOf(0) }
+    // what was just chosen shows until the video says so itself
+    LaunchedEffect(touched, held) { if (!held && mine != null) { delay(900); mine = null } }
+    val now = mine ?: (vol / 100f); val at by rememberUpdatedState(now); val put by rememberUpdatedState(set)
+    fun choose(v: Float) { mine = v; touched++; put(v) }
+    val wide by animateDpAsState(if (held) 128.dp else 0.dp, spring(dampingRatio = 0.85f, stiffness = 700f), label = "volume")
+    Row(Modifier.clip(CircleShape).background(Color.Black.copy(alpha = shade)), verticalAlignment = Alignment.CenterVertically) {
+        if (wide > 1.dp) Box(Modifier.width(wide).height(size.dp), contentAlignment = Alignment.CenterStart) { Canvas(Modifier.fillMaxWidth().padding(start = 18.dp).height(6.dp)) {
+            val r = CornerRadius(this.size.height / 2); drawRoundRect(Color.White.copy(alpha = 0.3f), cornerRadius = r); drawRoundRect(p.accent, size = Size(this.size.width * now, this.size.height), cornerRadius = r)
+        } }
+        Box(Modifier.size(size.dp).semantics { contentDescription = "Sound"; progressBarRangeInfo = ProgressBarRangeInfo(now, 0f..1f); setProgress { choose(it.coerceIn(0f, 1f)); true }; onClick(if (now > 0) "Sound off" else "Sound on") { if (at > 0) { loud = at; choose(0f) } else choose(loud); true } }.pointerInput(Unit) {
+            awaitEachGesture {
+                val d = awaitFirstDown(); d.consume(); val from = at; var moved = false; var up = false; var sent = -1f
+                while (!up) {
+                    val c = awaitPointerEvent().changes.firstOrNull { it.id == d.id } ?: break; c.consume(); if (!c.pressed) { up = true; break }
+                    val dx = c.position.x - d.position.x; if (!moved && abs(dx) < 8.dp.toPx()) continue
+                    if (!moved) { moved = true; held = true; feel.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+                    val v = (from + dx / 112.dp.toPx()).coerceIn(0f, 1f); if (abs(v - sent) >= 0.01f) { sent = v; choose(v) }
+                }
+                if (up && !moved) { if (at > 0) { loud = at; choose(0f) } else choose(loud) } else if (sent > 0) loud = sent
+                held = false
+            }
+        }, contentAlignment = Alignment.Center) { Glyph(if (now <= 0f) R.drawable.ic_l_volume_x else if (now < 0.5f) R.drawable.ic_l_volume_1 else R.drawable.ic_l_volume_2, null, Modifier.size((size / 2).dp), Color.White) }
     }
 }
 

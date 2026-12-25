@@ -157,8 +157,11 @@ class Model(val act: MainActivity, val data: Data, val scope: CoroutineScope) : 
     }
     override fun watchInfo(json: String) { val a = About.of(JSONObject(json)); if (a.id == watching.id || a.id == opening || watching.id.isEmpty()) about = a }
     override fun videoLeft() { tube.closeMini(); if (place == Place.WATCH) tube.leave(false); watching = Playing(); sync() }
-    override fun own(path: String) { openPath(path) }
+    /** YouTube went to one of its own pages under a video; one we have no screen for is not worth the phone's browser. */
+    override fun own(path: String) { if (OURS.containsMatchIn(path)) openPath(path) else { Log.event("yt-page-unknown", "true"); videoLeft() } }
     override fun miniTapped(what: String) { when (what) { "down" -> toCorner(); "expand" -> expand(); "close" -> closeMini() } }
+
+    private val OURS = Regex("^/(playlist|results|feed/(subscriptions|history|playlists)|@|channel/|c/|user/|shorts|watch|live/)")
 
     // ---- Shorts ----
     var short by mutableStateOf<Short?>(null); private set
@@ -224,7 +227,7 @@ class Model(val act: MainActivity, val data: Data, val scope: CoroutineScope) : 
     fun yt(a: String, vararg p: Pair<String, Any?>, done: (JSONObject) -> Unit) {
         val n = ++asked; acts[n] = done
         tube.ytAct(json("a" to a, "n" to n, *p))
-        scope.launch { delay(20_000); acts.remove(n)?.invoke(json("ok" to false, "why" to "late")) }
+        scope.launch { delay(25_000); acts.remove(n)?.invoke(json("ok" to false, "why" to "late")) }
     }
     private fun why(w: String) = when { "signed" in w -> "Sign in to YouTube first: You > Accounts."; w == "late" -> "YouTube did not answer."; w.isEmpty() -> "That did not work."; else -> "YouTube refused: $w" }
     private val hidden = HashSet<String>()
@@ -240,13 +243,14 @@ class Model(val act: MainActivity, val data: Data, val scope: CoroutineScope) : 
 
     var notes by mutableStateOf<List<Note>?>(null); private set
     var notesWhy by mutableStateOf(""); private set
-    fun loadNotes() = yt("notes") { r -> if (r.optBoolean("ok")) { notes = r.optJSONArray("notes").objects().map(Note::of); notesWhy = "" } else { notesWhy = why(r.text("why")); if (notes == null) notes = emptyList() } }
+    fun loadNotes() = yt("notes") { r -> Log.event("notes", "{\"ok\":${r.optBoolean("ok")},\"n\":${r.optJSONArray("notes")?.length() ?: -1}}"); if (r.optBoolean("ok")) { notes = r.optJSONArray("notes").objects().map(Note::of); notesWhy = "" } else { notesWhy = why(r.text("why")); if (notes == null) notes = emptyList() } }
     fun readNote(n: Note) { if (n.read) return; notes = notes?.map { if (it === n) it.copy(read = true) else it }; if (n.seen.isNotEmpty()) yt("noteRead", "token" to n.seen) { r -> if (!r.optBoolean("ok")) { say(why(r.text("why"))); notes = notes?.map { if (it.seen == n.seen) it.copy(read = false) else it } } } }
     fun removeNote(n: Note) { if (n.hide.isEmpty()) return; notes = notes?.filter { it !== n }; yt("fb", "token" to n.hide) { r -> if (!r.optBoolean("ok")) { say(why(r.text("why"))); loadNotes() } } }
 
     var signedIn by mutableStateOf(false)
-    override fun signedIn() { sync(); signedIn = tube.signedIn; if (signedIn) say("Signed in to YouTube"); home = emptyList(); homeBusy = true; homeWait() }
-    fun signIn(switch: Boolean) { tube.signIn(switch); sync() }
+    override fun signedIn() { sync(); watching = Playing(); opening = ""; short = null; shortThread = Talk(); notes = null; if (page is Page.Listing) stack.clear(); signedIn = tube.signedIn; if (signedIn) say("Signed in to YouTube"); homeFresh = true; home = emptyList(); homeBusy = true; homeWait() }
+    var signingIn by mutableStateOf(Tube.Who.SIGN_IN); private set
+    fun signIn(who: Tube.Who) { signingIn = who; tube.signIn(who); sync() }
 
     // ---- recording ----
     private var toldAt = 0L
@@ -259,6 +263,9 @@ class Model(val act: MainActivity, val data: Data, val scope: CoroutineScope) : 
     val palettes: List<Palette> by lazy { readPalettes(act.assets.open("palettes.json").reader().readText()) }
     var style by mutableStateOf("liquid"); private set
     var palette by mutableStateOf(""); private set
+    var follow by mutableStateOf(true); private set
+    /** The phone itself is dark now. */
+    var night by mutableStateOf(false)
     val settings = mutableStateMapOf<String, Boolean>()
     fun flag(key: String, otherwise: Boolean) = settings[key] ?: data.flag(key, otherwise)
     fun setFlag(key: String, on: Boolean) = keep(key, on)
@@ -267,17 +274,17 @@ class Model(val act: MainActivity, val data: Data, val scope: CoroutineScope) : 
         data.keep(key, value)
         when (key) { "nativeLook" -> readLook(); "look" -> { readVideoLook(); tube.scripts() }; "device", "account" -> tube.scripts(); "pairedDevices" -> links.reread(); else -> if (value is Boolean) settings[key] = value }
     }
-    fun readLook() { (data.meta("nativeLook") as? JSONObject)?.let { style = it.text("style").ifEmpty { "liquid" }; palette = it.text("palette") } }
+    fun readLook() { (data.meta("nativeLook") as? JSONObject)?.let { style = it.text("style").ifEmpty { "liquid" }; palette = it.text("palette"); follow = it.optBoolean("follow", palette.isEmpty()) } }
 
     /** The look of captions and the wanted quality, in the web app's words (core/look.ts). */
     var look by mutableStateOf(JSONObject()); private set
-    fun look(change: JSONObject.() -> Unit) { look = JSONObject(look.toString()).apply(change); data.keep("look", look); tube.scripts(); settingsAt++ }
+    fun look(tell: Boolean = true, change: JSONObject.() -> Unit) { look = JSONObject(look.toString()).apply(change); data.keep("look", look); tube.scripts(tell); settingsAt++ }
     fun readVideoLook() { look = data.meta("look") as? JSONObject ?: JSONObject() }
     override fun quality(level: String) = look { put("quality", level) }
     /** The colours, for the little of YouTube's own page that is ever seen (signing in, its messages). */
     fun wear(p: Palette, l: Look) {
         val t = json("bg" to p.bg.hex(), "surface" to p.surface.hex(), "raised" to p.raised.hex(), "fg" to p.fg.hex(), "muted" to p.muted.hex(), "accent" to p.accent.hex(), "accentFg" to p.accentInk.hex(), "line" to p.line.hex(), "dark" to p.dark)
-        if (look.optJSONObject("theme")?.toString() != t.toString()) look { put("theme", t) }
+        if (look.optJSONObject("theme")?.toString() != t.toString()) look(tell = false) { put("theme", t) } // a page that is playing is left alone
         act.bareColour(p)
     }
 }
