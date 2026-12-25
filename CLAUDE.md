@@ -3,6 +3,12 @@
 Read this first, then `PROJECT_BRIEF.md`. This file is the running state and decision log: update it whenever a decision or the state changes.
 
 ## START HERE (state at 2026-12-12, round 15 note first)
+**25 Dec, phone fixes, checked on an Android 16 emulator in Actions (`android-emulator.yml` runs `android/ci/drive.mjs` on `claude/**` branches; a commit saying `[released]` checks the newest release; YouTube refuses to play for GitHub's computers, so a clip made in the page plays in YouTube's player):**
+- **Whole screen**: `wholeScreen()` draws under the bars and the camera cutout (landscape was 867x364 of 915x412).
+- **YouTube's page never shows round its player**: class `tv-bare` from the first moment (content-android.ts `deskPage`); its refusals are read out ("YouTube says: ...", `refusal()` in watch-page.ts). A page that did not load is asked for again.
+- **Shorts black on the owner's phone (works in picture in picture): NOT reproduced.** Fixed what could cause it: the Short's layout was lost when YouTube replaced its page's head (seen, now put back), a hardware video layer (a guess: `filter:brightness(1.0001)`), left-over state of the view. The diagnostics report has `shorts-seen` with what the view was doing.
+- **Next: the native app** on branch `claude/native` (Rust core, plugin engine, Compose).
+
 **24 Dec, the big pass (first one TESTED ON REAL youtube.com and m.youtube.com: this box reaches them; Chromium is in ~/.cache/ms-playwright, Playwright in /usr/lib/node_modules; signed out, no phone):**
 - **Phone never shows m.youtube.com.** `Policy.pageKind`: only `watch`/`shorts` under our screens and `signin` may be drawn (`neverShown`, `coverYoutube`, also while a page loads); everything else opens as our own list (`stats.ts openPath`), loaded in `ytFeed` (which had NO page scripts until now). `ytFallback` is gone; anything we have no screen for opens in the phone's browser when tapped.
 - **`?tv=off`** (`tv-off.ts`): nothing of ours but the history recorder and the comment-call notes; ad blocking stays. `?tv=on` ends it.
