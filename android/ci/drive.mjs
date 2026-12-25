@@ -53,6 +53,9 @@ async function tap(label, fx, fy) {
   console.log('tap', label, hit ? 'found' : 'by place', Math.round(x), Math.round(y)); sh(`input tap ${Math.round(x)} ${Math.round(y)}`);
 }
 
+sh('cmd overlay enable com.android.internal.display.cutout.emulation.tall');
+for (let i = 0; i < 60 && !/ 0% packet loss/.test(sh('ping -c 1 -W 2 www.youtube.com')) && !/VALIDATED/.test(sh('dumpsys connectivity | grep -m1 "Active default" -A40')); i++) await sleep(2000);
+await sleep(10_000);
 adb('install', '-r', apk); sh(`pm grant ${APP} android.permission.POST_NOTIFICATIONS`);
 console.log('web view', sh('dumpsys webviewupdate').split('\n').filter((l) => /Current WebView/.test(l)).join());
 adb('logcat', '-c');
@@ -68,7 +71,6 @@ const video = (id) => sh(`am start -a android.intent.action.VIEW -d "https://www
 video('aqz-KE-bpKQ');
 for (let i = 0; i < 9; i++) { await sleep(200); shot(`watch-opening-${i}`); }
 await sleep(3000); await state('watch'); await clip('/watch', '#movie_player', 640, 360); await state('watch-clip');
-sh('cmd overlay enable com.android.internal.display.cutout.emulation.tall'); await sleep(2500);
 sh('settings put system accelerometer_rotation 0; settings put system user_rotation 1'); await sleep(4000); await state('landscape-full');
 console.log(sh('dumpsys window displays').split('\n').filter((l) => /cutout|mCurrentAppOrientation|init=/.test(l)).slice(0, 4).join('\n').slice(0, 900));
 sh('settings put system user_rotation 0'); await sleep(3000); await state('upright-again');

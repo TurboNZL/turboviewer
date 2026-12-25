@@ -704,6 +704,7 @@ public class MainActivity extends Activity {
         cm.setAcceptCookie(true);
         cm.setAcceptThirdPartyCookies(yv, true);
         yv.addJavascriptInterface(new RecorderBridge(yv), "TVBridge");
+        yv.setBackgroundColor(0xFF000000); // a page that has not drawn yet is black behind our screens, never white
 
         yv.setWebViewClient(new WebViewClient() {
             @Override
@@ -747,8 +748,22 @@ public class MainActivity extends Activity {
                 if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) v.evaluateJavascript(pageScripts, null);
             }
 
+            /** (25 Dec, seen on an emulator that had no internet yet) opened with no connection, the browser's own "Webpage not available" page showed through our
+             *  screens and stayed for good: it is blanked, and the page asked for again until it comes. */
+            private int failures;
+
+            @Override
+            public void onReceivedError(WebView v, WebResourceRequest r, android.webkit.WebResourceError e) {
+                if (!r.isForMainFrame() || e.getErrorCode() == ERROR_UNSUPPORTED_SCHEME) return;
+                final String url = r.getUrl().toString();
+                v.evaluateJavascript("document.documentElement.innerHTML='<body style=\"background:#000\"></body>'", null);
+                addEvent("{\"e\":\"page-failed\",\"code\":" + e.getErrorCode() + ",\"n\":" + failures + "}");
+                ui.postDelayed(() -> { if (!isDestroyed() && url.equals(v.getUrl())) v.loadUrl(url); }, Math.min(20_000, 2000L << Math.min(4, failures++)));
+            }
+
             @Override
             public void onPageFinished(WebView v, String url) {
+                if (v.getProgress() == 100 && v.getTitle() != null && v.getTitle().contains("YouTube")) failures = 0;
                 mark("firstPageFinished");
                 v.evaluateJavascript("window.__tvOwnShorts&&__tvOwnShorts(" + (ownShortsOn() && shortsUp()) + ")", null);
                 String hide = AdBlock.enabled(MainActivity.this) ? AdBlock.hidingScript(url) : null;
