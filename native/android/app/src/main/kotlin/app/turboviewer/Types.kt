@@ -49,11 +49,11 @@ data class Comment(val author: String, val text: String, val likes: String, val 
 }
 
 /** A video's comments as far as they are loaded; `replies` by the comment they belong to. */
-data class Thread(val id: String = "", val state: String = "", val items: List<Comment> = emptyList(), val next: String = "", val count: String = "", val replies: Map<String, Thread> = emptyMap(), val busy: Boolean = false) {
-    fun with(o: JSONObject): Thread {
+data class Talk(val id: String = "", val state: String = "", val items: List<Comment> = emptyList(), val next: String = "", val count: String = "", val replies: Map<String, Talk> = emptyMap(), val busy: Boolean = false) {
+    fun with(o: JSONObject): Talk {
         val got = o.optJSONArray("items").objects().map(Comment::of); val id = o.text("id"); val rk = o.text("rk")
-        val base = if (id == this.id || id.isEmpty()) this else Thread(id)
-        if (rk.isNotEmpty()) { val r = base.replies[rk] ?: Thread(); return base.copy(replies = base.replies + (rk to Thread(rk, o.text("state"), (r.items + got).distinctBy { it.cid.ifEmpty { it.author + it.text } }, o.text("next")))) }
+        val base = if (id == this.id || id.isEmpty()) this else Talk(id)
+        if (rk.isNotEmpty()) { val r = base.replies[rk] ?: Talk(); return base.copy(replies = base.replies + (rk to Talk(rk, o.text("state"), (r.items + got).distinctBy { it.cid.ifEmpty { it.author + it.text } }, o.text("next")))) }
         val more = o.optBoolean("more")
         return base.copy(id = id, state = o.text("state"), items = if (more) (base.items + got).distinctBy { it.cid.ifEmpty { it.author + it.text } } else got, next = o.text("next"), count = o.text("count").ifEmpty { base.count }, busy = false)
     }

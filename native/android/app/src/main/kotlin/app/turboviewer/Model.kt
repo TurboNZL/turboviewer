@@ -120,7 +120,7 @@ class Model(val act: MainActivity, val data: Data, val scope: CoroutineScope) : 
     var watching by mutableStateOf(Playing()); private set
     var about by mutableStateOf<About?>(null); private set
     var related by mutableStateOf<List<Card>>(emptyList()); private set
-    var thread by mutableStateOf(Thread()); private set
+    var thread by mutableStateOf(Talk()); private set
     /** The video being opened; the player says little about it for a second or two. */
     var opening by mutableStateOf(""); private set
     val queue = mutableStateListOf<Card>()
@@ -128,7 +128,7 @@ class Model(val act: MainActivity, val data: Data, val scope: CoroutineScope) : 
     fun openVideo(path: String) {
         val id = Uri.parse(path).getQueryParameter("v") ?: path.substringAfterLast('/')
         if (shown?.id != id) shown = related.firstOrNull { it.id == id }
-        if (watching.id != id) { opening = id; watching = Playing(); about = null; related = emptyList(); thread = Thread(id) }
+        if (watching.id != id) { opening = id; watching = Playing(); about = null; related = emptyList(); thread = Talk(id) }
         tube.openVideo(path); sync()
     }
     fun expand() { tube.expand(); sync() }
@@ -144,7 +144,7 @@ class Model(val act: MainActivity, val data: Data, val scope: CoroutineScope) : 
     override fun watch(json: String) {
         val o = JSONObject(json); if (!o.optBoolean("on")) return
         val p = Playing.of(o); val ended = p.ended && !watching.ended && watching.id == p.id
-        if (p.id != watching.id && p.id.isNotEmpty()) { if (about?.id != p.id) about = null; if (thread.id != p.id) thread = Thread(p.id) }
+        if (p.id != watching.id && p.id.isNotEmpty()) { if (about?.id != p.id) about = null; if (thread.id != p.id) thread = Talk(p.id) }
         watching = p
         if (p.id == opening && (p.t > 0 || p.d > 0 || p.err.isNotEmpty())) opening = ""
         if (ended && queue.isNotEmpty()) next()
@@ -157,13 +157,13 @@ class Model(val act: MainActivity, val data: Data, val scope: CoroutineScope) : 
 
     // ---- Shorts ----
     var short by mutableStateOf<Short?>(null); private set
-    var shortThread by mutableStateOf(Thread()); private set
+    var shortThread by mutableStateOf(Talk()); private set
     fun openShorts(path: String) {
         if (path != "/shorts") short = null
         stack.clear(); tube.openShorts(path); sync()
     }
     fun shortsCmd(a: String, vararg p: Pair<String, Any?>) = tube.shortsCmd(json("a" to a, *p))
-    override fun short(json: String) { val o = JSONObject(json); if (o.optBoolean("on") && o.text("id").isNotEmpty()) { val s = Short.of(o); if (s.about.id != short?.about?.id) shortThread = Thread(s.about.id); short = s; act.keepAwake(!s.paused) } }
+    override fun short(json: String) { val o = JSONObject(json); if (o.optBoolean("on") && o.text("id").isNotEmpty()) { val s = Short.of(o); if (s.about.id != short?.about?.id) shortThread = Talk(s.about.id); short = s; act.keepAwake(!s.paused) } }
     override fun shortsLeft() { leaveVideo(false) }
 
     // ---- comments ----
