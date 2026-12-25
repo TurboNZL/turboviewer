@@ -102,6 +102,7 @@ class Tube(private val act: ComponentActivity, private val data: Data, private v
         host.addView(main, FrameLayout.LayoutParams(-1, -1))
         root.addView(host, FrameLayout.LayoutParams(-1, -1))
         host.outlineAmbientShadowColor = Color.TRANSPARENT; host.outlineSpotShadowColor = Color.TRANSPARENT
+        for (v in listOf(main, shorts, feed)) v.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         feed.translationZ = -2f; shorts.translationZ = -1f
         for (v in listOf(main, shorts, feed)) setUp(v)
         feed.settings.mediaPlaybackRequiresUserGesture = true
@@ -234,6 +235,8 @@ class Tube(private val act: ComponentActivity, private val data: Data, private v
             // always as tall as an upright phone: YouTube takes a wide page for "full screen, please"
             else -> { host.at(0, top, w, max(1, h - top)); main.zoom(1f); main.at(0, 0, w, max(h - top, (w * 1.1f).roundToInt())) }
         }
+        // YouTube's own words and buttons are never read out, except while signing in
+        main.importantForAccessibility = if (place == Place.SIGNIN) View.IMPORTANT_FOR_ACCESSIBILITY_YES else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         host.translationZ = if (inCorner || place == Place.SIGNIN) OVER else 0f
         // the Shorts page
         shorts.visibility = if (place == Place.SHORTS || preloading) View.VISIBLE else View.GONE

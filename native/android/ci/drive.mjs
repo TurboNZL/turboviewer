@@ -8,10 +8,19 @@ open(); await sleep(6000); shot('start'); await sleep(18_000); await state('home
 for (const [name, x] of [['You', 0.5], ['Stats', 0.7], ['Settings', 0.9]]) { await tap(name, x, 0.94); await sleep(2500); shot(name.toLowerCase()); said(name); }
 for (const s of ['Expressive', 'Groove', 'Jam', 'Play', 'Wired', 'Liquid Glass']) { await tap(s, 0.5, 0.4); await sleep(1500); shot('style-' + s.toLowerCase().replace(' ', '-')); }
 for (const s of ['Data', 'Devices']) { await tap(s, 0.6, 0.15); await sleep(1500); shot('settings-' + s.toLowerCase()); }
+// a made-up history (test/fixtures/synth.mjs) through Android's own file picker
+const { writeFileSync } = await import('node:fs'); const { synth } = await import('../../../test/fixtures/synth.mjs'); const { makeBackup } = await import('../../../src/core/backup.ts');
+writeFileSync('/tmp/made-up-history.json', JSON.stringify(makeBackup(synth({ now: Date.now() }).exact, Date.now(), []))); adb('push', '/tmp/made-up-history.json', '/sdcard/Download/made-up-history.json'); sh('am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/made-up-history.json');
+await tap('Data', 0.6, 0.15); await sleep(1500); await tap('Choose a file', 0.25, 0.32); await sleep(5000); shot('picker'); await tap('made-up-history.json', 0.5, 0.4); await sleep(9000); shot('imported'); said('imported');
+await tap('Stats', 0.7, 0.94); await sleep(4000); shot('stats-overview'); said('stats'); sh('input swipe 540 1700 540 500 300'); await sleep(1500); shot('stats-overview-2');
+sh('input swipe 540 500 540 1900 200'); await sleep(1200);
+for (const s of ['Top', 'When', 'Insights', 'History']) { await tap(s, 0.5, 0.15); await sleep(2500); shot('stats-' + s.toLowerCase()); }
+await tap('You', 0.5, 0.94); await sleep(2500); shot('you-filled'); await tap('Twitch', 0.7, 0.5); await sleep(6000); shot('twitch'); await tap('Back', 0.08, 0.08); await sleep(1000);
+await tap('Search YouTube', 0.4, 0.08); await sleep(1500); sh('input text kosmos'); sh('input keyevent KEYCODE_ENTER'); await sleep(12000); shot('search'); said('search');
 await tap('Shorts', 0.3, 0.94); await sleep(1500); await state('shorts-1s'); await sleep(4000); await clip('/shorts', '#shorts-player', 360, 640); await sleep(1000); await state('shorts-clip'); said('shorts');
 await tap('Comments', 0.92, 0.75); await sleep(4000); shot('shorts-comments'); sh('input keyevent KEYCODE_BACK'); await sleep(1000);
 sh('input swipe 500 1500 500 500 120'); await sleep(2500); await state('shorts-next');
-sh('input keyevent KEYCODE_HOME'); await sleep(3000); shot('shorts-pip'); open(); await sleep(2500); shot('shorts-back');
+sh('input keyevent KEYCODE_HOME'); await sleep(3000); shot('shorts-pip'); await sleep(4000); shot('shorts-pip-later'); open(); await sleep(2500); shot('shorts-back');
 sh('input keyevent KEYCODE_BACK'); await sleep(2000); shot('home-again');
 open('https://www.youtube.com/watch?v=aqz-KE-bpKQ'); for (let i = 0; i < 5; i++) { await sleep(300); shot(`watch-opening-${i}`); }
 await sleep(6000); await clip('/watch', '#movie_player', 640, 360); await sleep(1000); await state('watch'); said('watch');
@@ -21,5 +30,5 @@ sh('input swipe 540 250 540 1300 250'); await sleep(1500); await state('corner')
 await tap('Open the video', 0.75, 0.8); await sleep(1500); await state('expanded');
 sh('settings put system accelerometer_rotation 0; settings put system user_rotation 1'); await sleep(4000); await state('landscape-full');
 sh('settings put system user_rotation 0'); await sleep(3000); shot('upright-again');
-sh('input keyevent KEYCODE_HOME'); await sleep(3000); shot('watch-pip');
+sh('input keyevent KEYCODE_HOME'); await sleep(3000); shot('watch-pip'); await sleep(4000); shot('watch-pip-later');
 finish();

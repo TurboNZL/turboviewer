@@ -55,7 +55,7 @@ data class Talk(val id: String = "", val state: String = "", val items: List<Com
         val base = if (id == this.id || id.isEmpty()) this else Talk(id)
         if (rk.isNotEmpty()) { val r = base.replies[rk] ?: Talk(); return base.copy(replies = base.replies + (rk to Talk(rk, o.text("state"), (r.items + got).distinctBy { it.cid.ifEmpty { it.author + it.text } }, o.text("next")))) }
         val more = o.optBoolean("more")
-        return base.copy(id = id, state = o.text("state"), items = if (more) (base.items + got).distinctBy { it.cid.ifEmpty { it.author + it.text } } else got, next = o.text("next"), count = o.text("count").ifEmpty { base.count }, busy = false)
+        return base.copy(id = id, state = o.text("state"), items = if (more) (base.items + got).distinctBy { it.cid.ifEmpty { it.author + it.text } } else got, next = o.text("next"), count = o.text("count").substringBefore(' ').ifEmpty { base.count }, busy = false)
     }
 }
 

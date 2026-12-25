@@ -28,6 +28,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -79,7 +80,7 @@ fun WatchScreen(m: Model, menus: Menus) {
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(Color.Black))
             VideoTouch(m, Modifier.fillMaxWidth().height(high))
-            Box(Modifier.weight(1f).fillMaxWidth().layerBackdrop(behind).wash()) {
+            Box(Modifier.weight(1f).fillMaxWidth().clipToBounds().layerBackdrop(behind).wash()) {
                 LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     item("about") { AboutVideo(m) { sheet = it } }
                     if (m.queue.isNotEmpty()) { item("queue") { Head("Playing next") }; items(m.queue.toList(), { "q" + it.id }) { VideoRow(m, it) { _, _ -> m.queue.remove(it) } } }
@@ -215,7 +216,7 @@ private fun Controls(m: Model, menus: Menus, busy: Boolean, stir: () -> Unit) {
                 }
             }
         }
-        if (!busy) Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (!busy && w.err.isEmpty()) Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
             Spacer(Modifier.size(48.dp))
             OnVideo(if (w.ended) R.drawable.ic_l_rotate_ccw else if (w.paused) R.drawable.ic_l_play else R.drawable.ic_l_pause, if (w.ended) "Play again" else if (w.paused) "Play" else "Pause", 68, 32) { stir(); m.toggle() }
             OnVideo(R.drawable.ic_l_skip_forward, "Next video", 48) { m.next() }
@@ -223,7 +224,7 @@ private fun Controls(m: Model, menus: Menus, busy: Boolean, stir: () -> Unit) {
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val t = seeking?.let { it * w.d } ?: w.t
-                Text(if (w.live) "Live" else if (w.ad) "Ad" else "${clock(t)} / ${clock(w.d)}", Modifier.weight(1f), color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                Text(if (w.err.isNotEmpty()) "" else if (w.live) "Live" else if (w.ad) "Ad" else "${clock(t)} / ${clock(w.d)}", Modifier.weight(1f), color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                 OnVideo(if (m.full) R.drawable.ic_l_minimize else R.drawable.ic_l_maximize, if (m.full) "Leave full screen" else "Full screen", 40, 20) { m.fullScreen(!m.full) }
             }
             if (!w.live && w.d > 0) SeekBar(seeking ?: (w.t / w.d).toFloat(), { seeking = it; stir() }) { m.seek(it * w.d.toDouble()); seeking = null; stir() }

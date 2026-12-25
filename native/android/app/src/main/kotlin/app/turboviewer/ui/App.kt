@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -49,6 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 import app.turboviewer.Model
 import app.turboviewer.Page
 import app.turboviewer.Place
@@ -68,6 +70,9 @@ fun App(m: Model) = KeepTheme(m.style, m.palette, m.palettes, m::wear) {
     val top = WindowInsets.statusBars.getTop(LocalDensity.current)
     LaunchedEffect(top) { if (top > 0) m.tube.top = top }
     if (LocalLook.current.glass) LaunchedEffect(Unit) { GlassStage.open() }
+    // over a video the clock is white whatever the colours are (after KeepTheme's own choice)
+    val view = LocalView.current; val night = LocalPalette.current.dark; val dark = night || m.place == Place.WATCH || m.place == Place.SHORTS
+    SideEffect { WindowCompat.getInsetsController(m.act.window, view).apply { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !night && m.place != Place.SHORTS } }
     CompositionLocalProvider(LocalMenus provides menus) {
         when (m.place) {
             Place.NONE -> keep.SaveableStateProvider("shell") { Shell(m, menus) }
