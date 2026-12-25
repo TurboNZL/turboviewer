@@ -15,14 +15,14 @@ export const adb = (...a) => { for (let i = 0; ; i++) try { return once(...a); }
 export const sh = (c) => { try { return adb('shell', c).toString(); } catch (e) { return String(e.stdout || ''); } };
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let n = 0;
-export const shot = (name) => { const f = `${String(++n).padStart(2, '0')}-${name}.png`; writeFileSync(`${out}/${f}`, adb('exec-out', 'screencap', '-p')); console.log('shot', f); };
+export const shot = (name) => { const f = `${String(++n).padStart(2, '0')}-${name}.png`; writeFileSync(`${out}/${f}`, adb('exec-out', 'screencap', '-p')); console.log('shot', f); if (sh('logcat -d -b crash').includes(`Process: ${APP}`)) finish(); };
 
 let views = [];
 export async function list() {
   const pid = sh(`pidof ${APP}`).trim().split(' ')[0];
   if (!pid) { console.log('NOT RUNNING'); return []; }
   adb('forward', 'tcp:9333', `localabstract:webview_devtools_remote_${pid}`);
-  try { views = await (await fetch('http://127.0.0.1:9333/json')).json(); } catch (e) { console.log('no inspector:', e.message); views = []; }
+  try { views = await (await fetch('http://127.0.0.1:9333/json', { signal: AbortSignal.timeout(10_000) })).json(); } catch (e) { console.log('no inspector:', e.message); views = []; }
   return views;
 }
 export function ask(view, js) {
