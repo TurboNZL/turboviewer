@@ -21,7 +21,7 @@ async function list() {
 }
 function ask(view, js) {
   return new Promise((done) => {
-    const ws = new WebSocket(view.webSocketDebuggerUrl.replace(/\/\/[^/]+/, '//127.0.0.1:9333')), t = setTimeout(() => { ws.close(); done('no answer'); }, 8000);
+    const ws = new WebSocket(view.webSocketDebuggerUrl.replace(/\/\/[^/]+/, '//127.0.0.1:9333')), t = setTimeout(() => { ws.close(); done('no answer'); }, 12000);
     ws.onopen = () => ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: js, returnByValue: true, awaitPromise: true, userGesture: true } }));
     ws.onmessage = (m) => { const r = JSON.parse(m.data); if (r.id !== 1) return; clearTimeout(t); ws.close(); done(r.result?.exceptionDetails?.exception?.description ?? r.result?.result?.value); };
     ws.onerror = () => { clearTimeout(t); done('failed'); };
@@ -33,6 +33,12 @@ videos:[...document.querySelectorAll('video')].map(v=>R(v)+' paused:'+v.paused+'
 top:t&&t.tagName+'#'+t.id+'.'+String(t.className).slice(0,80),err:(document.querySelector('.ytp-error-content-wrap-reason')||{}).textContent,preload:window.__tvPreload,hold:window.__tvHold,own:window.__tvOwnShortsOn,ua:navigator.userAgent.slice(0,130)})})()`;
 const OURS = `(()=>{const h=window.__tvUiHosts||{};const o={cls:document.documentElement.className,bg:getComputedStyle(document.body).backgroundColor,vis:document.visibilityState,cards:document.querySelectorAll('a[href*="watch"],[data-id]').length};
 for(const k of Object.keys(h)){const r=h[k].root,b=h[k].body,c=getComputedStyle(b);o[k]={hidden:h[k].host.hidden,cls:r.className,bg:c.backgroundColor,img:c.backgroundImage.slice(0,90)}}return JSON.stringify(o)})()`;
+// YouTube refuses to play for GitHub's computers ("Sign in to confirm you're not a bot"), so the page records a small clip of its own and YouTube's player plays that:
+// red frame, green middle, a moving white bar. What matters here is whether a playing video can be SEEN.
+const CLIP = (sel, w, h) => `(async()=>{const c=document.createElement('canvas');c.width=${w};c.height=${h};const x=c.getContext('2d');let i=0;const draw=()=>{x.fillStyle='#d00';x.fillRect(0,0,${w},${h});x.fillStyle='#0a0';x.fillRect(20,20,${w}-40,${h}-40);x.fillStyle='#fff';x.fillRect((i++*7)%${w},${h}/2,30,30)};const t=setInterval(draw,40);draw();
+const r=new MediaRecorder(c.captureStream(25)),parts=[];r.ondataavailable=e=>parts.push(e.data);const end=new Promise(k=>r.onstop=k);r.start();await new Promise(k=>setTimeout(k,3000));r.stop();await end;clearInterval(t);
+const v=document.querySelector('${sel} video');if(!v)return 'no video element';const u=URL.createObjectURL(new Blob(parts,{type:'video/webm'}));window.__clip=setInterval(()=>{if(v.src!==u){v.src=u}v.loop=true;if(v.paused&&!window.__tvHold)v.play().catch(()=>{})},300);await new Promise(k=>setTimeout(k,1500));return 'clip '+v.readyState+' '+v.videoWidth+'x'+v.videoHeight+' t'+v.currentTime})()`;
+async function clip(part, sel, w, h) { for (const v of await list()) if (v.url.includes(part)) return console.log('CLIP', await ask(v, CLIP(sel, w, h))); console.log('CLIP no view'); }
 async function state(name) {
   shot(name);
   for (const v of await list()) console.log(`  [${name}]`, v.url.slice(0, 80), JSON.parse(v.description || '{}').visible, await ask(v, /youtube\.com/.test(v.url) ? YT : OURS));
@@ -50,21 +56,22 @@ async function tap(label, fx, fy) {
 adb('install', '-r', apk); sh(`pm grant ${APP} android.permission.POST_NOTIFICATIONS`);
 console.log('web view', sh('dumpsys webviewupdate').split('\n').filter((l) => /Current WebView/.test(l)).join());
 adb('logcat', '-c');
-sh(`monkey -p ${APP} -c android.intent.category.LAUNCHER 1`);
+const open = () => sh(`am start -n ${APP}/app.turboviewer.MainActivity`);
+open();
 await sleep(25_000); await state('home');
-console.log('on screen:', texts().map((x) => `${x.t}@${x.b}`).join(' | ').slice(0, 1500));
 await tap('Shorts', 0.3, 0.955);
-await sleep(1500); await state('shorts-1s'); await sleep(6000); await state('shorts-7s'); await sleep(5000); await state('shorts-12s');
+await sleep(1500); await state('shorts-1s'); await sleep(4000); await clip('/shorts', '#shorts-player', 360, 640); await state('shorts-clip'); await sleep(3000); shot('shorts-clip-later');
 sh('input keyevent KEYCODE_HOME'); await sleep(3000); await state('shorts-pip');
-sh(`monkey -p ${APP} -c android.intent.category.LAUNCHER 1`); await sleep(3000); await state('shorts-back');
-const [w, h] = size(); sh(`input swipe ${w / 2} ${h * 0.7} ${w / 2} ${h * 0.25} 180`); await sleep(3000); await state('shorts-next');
+open(); await sleep(3000); await state('shorts-back');
 await tap('Home', 0.1, 0.955); await sleep(3000); shot('home-again');
-sh(`am start -a android.intent.action.VIEW -d "https://www.youtube.com/watch?v=aqz-KE-bpKQ" ${APP}`);
-for (let i = 0; i < 9; i++) { await sleep(300); shot(`watch-opening-${i}`); }
-await state('watch'); await sleep(8000); await state('watch-later');
-await tap('Home', 0.1, 0.955); await sleep(2000);
-sh(`am start -a android.intent.action.VIEW -d "https://www.youtube.com/watch?v=jNQXAC9IVRw" ${APP}`);
-for (let i = 0; i < 9; i++) { await sleep(300); shot(`second-opening-${i}`); }
-await sleep(5000); await state('second-later');
+const video = (id) => sh(`am start -a android.intent.action.VIEW -d "https://www.youtube.com/watch?v=${id}" ${APP}`);
+video('aqz-KE-bpKQ');
+for (let i = 0; i < 9; i++) { await sleep(200); shot(`watch-opening-${i}`); }
+await sleep(3000); await state('watch'); await clip('/watch', '#movie_player', 640, 360); await state('watch-clip');
+sh('cmd overlay enable com.android.internal.display.cutout.emulation.tall'); await sleep(2500);
+sh('settings put system accelerometer_rotation 0; settings put system user_rotation 1'); await sleep(4000); await state('landscape-full');
+console.log(sh('dumpsys window displays').split('\n').filter((l) => /cutout|mCurrentAppOrientation|init=/.test(l)).slice(0, 4).join('\n').slice(0, 900));
+sh('settings put system user_rotation 0'); await sleep(3000); await state('upright-again');
+sh('input keyevent KEYCODE_HOME'); await sleep(3000); shot('watch-pip');
 const crash = adb('logcat', '-d', '-b', 'crash').toString(); writeFileSync(`${out}/log.txt`, adb('logcat', '-d'));
 if (crash.includes(APP)) { console.log('CRASH\n' + crash.slice(0, 4000)); process.exit(1); }

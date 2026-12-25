@@ -63,6 +63,15 @@ function deskPage(): void {
     + `${P}>:not(.html5-video-container):not(.ytp-caption-window-container){opacity:0!important;pointer-events:none!important}`
     + ':is(html.tv-own-player,html.tv-own-shorts) :is(ytd-popup-container,tp-yt-iron-overlay-backdrop,ytd-miniplayer,.ytp-miniplayer-ui){display:none!important}'
     + 'html.tv-own-player :has(#movie_player){transform:none!important;filter:none!important;contain:none!important;perspective:none!important;will-change:auto!important}';
+  // (25 Dec, owner: "I can see youtube.com when the video loads") from its first moment YouTube's page shows nothing but its player: while a video opened, the
+  // player was not laid out yet and the page showed through our screen's gap. Not with TurboViewer's player switched off (the page is what is watched then).
+  st.textContent += 'html.tv-bare,html.tv-bare body{background:#000!important}html.tv-bare body>*{visibility:hidden!important}'
+    + 'html.tv-bare :is(#movie_player,#shorts-player){visibility:visible!important}html.tv-bare::-webkit-scrollbar{display:none!important}';
+  const bare = () => {
+    const w = window as unknown as { __tvLookData?: { ownPlayer?: boolean }; __tvOwnShortsOn?: boolean };
+    document.documentElement?.classList.toggle('tv-bare', location.pathname.startsWith('/shorts') ? w.__tvOwnShortsOn !== false : w.__tvLookData?.ownPlayer !== false);
+  };
+  bare(); setInterval(bare, 300);
   const put = () => { const h = document.head || document.documentElement; if (h && !st.isConnected) h.appendChild(st); };
   put(); document.addEventListener('DOMContentLoaded', put);
   startActs((type, detail) => { if (type === 'tv-act-done') try { window.TVBridge?.actDone?.(detail); } catch { /* the app is gone */ } });

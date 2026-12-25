@@ -31,6 +31,11 @@ function oldVideo(id: string, v: HTMLVideoElement): boolean {
   if (srcAt && src && src === srcWas && Date.now() - srcAt < 10_000) return true;
   srcAt = 0; srcWas = src; return false;
 }
+/** (25 Dec) Why YouTube will not play this video, in its own words: its page is not shown, so our screen says it (else it "loads" for ever). */
+function refusal(doc: Document): string {
+  const at = doc.querySelector('yt-playability-error-supported-renderers:not([hidden]) #reason, yt-player-error-message-renderer #reason, #movie_player .ytp-error-content-wrap-reason');
+  return (at?.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 140);
+}
 /** The state the screen draws (numbers, flags and quality names only). */
 export function watchState(doc: Document): Record<string, unknown> {
   const v = playerVideo(doc), a = playerOf(doc) as HTMLElement | null;
@@ -45,6 +50,7 @@ export function watchState(doc: Document): Record<string, unknown> {
     on: true, id: idOf(doc), t: Math.round(v.currentTime * 10) / 10, d: Number.isFinite(v.duration) ? Math.round(v.duration * 10) / 10 : 0, live: !Number.isFinite(v.duration),
     paused: v.paused, ended: v.ended, muted: v.muted || v.volume === 0, vol: Math.round(v.volume * 100) / 100, rate: v.playbackRate, q: pi.q || 'auto', qs: pi.qs,
     old: oldVideo(idOf(doc), v as HTMLVideoElement), rs: v.readyState, sk: v.seeking, ad: !!doc.querySelector('.html5-video-player.ad-showing'), // for the loading sign: what the video is waiting for
+    err: v.readyState ? '' : refusal(doc),
     cc: pi.cc, top: Math.round(r.top), left: Math.round(r.left), w: Math.round(r.width), h: Math.round(r.height),
     pic: [Math.round(px), Math.round(py), Math.round(pw), Math.round(ph)], vw: doc.defaultView?.innerWidth ?? 0,
   };

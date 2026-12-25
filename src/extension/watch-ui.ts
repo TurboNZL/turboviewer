@@ -18,7 +18,7 @@ const KEY = 'turboviewer.appearance';
 // on a computer the engine runs once for TurboViewer's whole page (stats.ts); its look reaches this screen through the shadow root (app.ts)
 const themes = ui.hosted ? null : start({ persist: true, picker: false, appearance: { theme: 'system', ui: 'liquid' }, storagePrefix: 'turboviewer', fonts: 'none', source: false, autoUpdate: false, lens: () => false });
 
-export interface WatchState { on: boolean; id: string; t: number; d: number; paused: boolean; muted: boolean; vol?: number; rate: number; q: string; qs: string[]; cc: boolean; live: boolean; ended: boolean; rs?: number; sk?: boolean; ad?: boolean; old?: boolean }
+export interface WatchState { on: boolean; id: string; t: number; d: number; paused: boolean; muted: boolean; vol?: number; rate: number; q: string; qs: string[]; cc: boolean; live: boolean; ended: boolean; rs?: number; sk?: boolean; ad?: boolean; old?: boolean; err?: string }
 import { BUSY_TEXT, busyWith, type Busy, QUALITY_NAMES, nextQuality, nextRate, clock } from '../core/watch.ts';
 import { cardPath, type FeedCard } from '../core/feed.ts';
 import { safePicture } from '../core/comments.ts';
@@ -116,8 +116,8 @@ function drawBusy(): void {
   const ms = now - busySince, show = !!b && (b === 'open' || ms > 300);
   if (busyEl.hidden === show) { busyEl.hidden = !show; stage.classList.toggle('tw-busy-on', show); }
   if (!show || !b) return;
-  const t = ms < 1000 ? '' : ms > 12_000 ? `${BUSY_TEXT[b]}. YouTube is slow to answer, still trying…` : BUSY_TEXT[b] + '…', el = busyEl.lastElementChild as HTMLElement;
-  if (el.textContent !== t) el.textContent = t;
+  const t = ms < 1000 ? '' : ms > 12_000 ? `${BUSY_TEXT[b]}. YouTube is slow to answer, still trying…` : BUSY_TEXT[b] + '…'; const words = st.err && !st.old && ms > 1000 ? `YouTube says: ${st.err}` : t, el = busyEl.lastElementChild as HTMLElement;
+  if (el.textContent !== words) el.textContent = words;
 }
 setInterval(drawBusy, 200);
 const w = window as unknown as { __tvWatchLoading?: (id: string) => void; __tvWatchState?: (j: string) => void; __tvWatchMode?: (m: string) => void; __tvTheme?: () => void };

@@ -118,6 +118,22 @@ public class MainActivity extends Activity {
         if (rotation.canDetectOrientation()) rotation.enable();
     }
 
+    /** (25 Dec, owner: "the navbar and status bar have blocked part of the fullscreen space since the beginning") Hiding the bars is not enough: the page must
+     *  also be allowed to use their room, and the strip beside the camera, or Android keeps both empty. */
+    private void wholeScreen(boolean on) {
+        android.view.Window win = getWindow();
+        if (Build.VERSION.SDK_INT >= 28) {
+            android.view.WindowManager.LayoutParams a = win.getAttributes();
+            a.layoutInDisplayCutoutMode = !on ? android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+                    : Build.VERSION.SDK_INT >= 30 ? android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                    : android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            win.setAttributes(a);
+        }
+        win.getDecorView().setSystemUiVisibility(!on ? View.SYSTEM_UI_FLAG_VISIBLE
+                : View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+    }
+
     private void setOwnFull(boolean on, boolean lock) {
         if (on == ownFull) return;
         ownFull = on;
@@ -126,13 +142,12 @@ public class MainActivity extends Activity {
         applyLift(); // the player-only layout gives way to full screen's (and comes back after it)
         if (on) {
             if (lock) setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
-            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                    | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+            wholeScreen(true);
             dockBox.setVisibility(View.GONE);
             yt.setTranslationY(0f);
         } else {
             setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
-            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+            wholeScreen(false);
             applyDockTheme();
             if (!inPip) dockBox.setVisibility(View.VISIBLE);
         }
@@ -735,7 +750,7 @@ public class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView v, String url) {
                 mark("firstPageFinished");
-                v.evaluateJavascript("window.__tvOwnShorts&&__tvOwnShorts(" + (ownShortsOn() && shortsReady) + ")", null);
+                v.evaluateJavascript("window.__tvOwnShorts&&__tvOwnShorts(" + (ownShortsOn() && shortsUp()) + ")", null);
                 String hide = AdBlock.enabled(MainActivity.this) ? AdBlock.hidingScript(url) : null;
                 if (hide != null) v.evaluateJavascript(hide, null);
             }
@@ -781,8 +796,7 @@ public class MainActivity extends Activity {
                 fullscreen.setAlpha(0f);
                 fullscreen.setVisibility(View.VISIBLE);
                 fullscreen.animate().alpha(1f).setDuration(200).start(); // going into full screen fades in (owner: no animation)
-                getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                        | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+                wholeScreen(true);
             }
 
             @Override
@@ -792,7 +806,7 @@ public class MainActivity extends Activity {
                 customView = null;
                 android.webkit.WebChromeClient.CustomViewCallback cb = customCallback;
                 customCallback = null;
-                getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+                wholeScreen(false);
                 applyDockTheme();
                 fullscreen.animate().cancel();
                 fullscreen.animate().alpha(0f).setDuration(160).withEndAction(() -> { // and out
@@ -2697,7 +2711,7 @@ public class MainActivity extends Activity {
             fullscreen.setVisibility(View.GONE);
             customView = null;
             customCallback = null;
-            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+            wholeScreen(false);
             applyDockTheme();
         } else if (yt == ytShorts && !statsWanted) {
             showHome(false); // Shorts is its own view: Back leaves it for Home (the long video, if any, waits in the corner player)
@@ -2973,8 +2987,8 @@ public class MainActivity extends Activity {
 
     /** The settings switch: the app's own Shorts screen, or YouTube's own controls. */
     private void setOwnShorts(boolean on) {
-        if (on && !shortsReady) setupShorts();
-        evalBoth("window.__tvOwnShorts&&__tvOwnShorts(" + (on && shortsReady) + ")");
+        if (on && !shortsUp()) setupShorts();
+        evalBoth("window.__tvOwnShorts&&__tvOwnShorts(" + (on && shortsUp()) + ")");
         updateShortsUi();
     }
 
