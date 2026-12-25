@@ -20,7 +20,7 @@ import java.util.List;
  * download a small built-in list stands in. Blocking happens in the page's request interception, hiding in a style
  * the page gets, and YouTube's in-page ad data is pruned by adblock.js.
  */
-final class AdBlock {
+public final class AdBlock {
     static final class ListInfo {
         final String id;
         final String name;
@@ -55,7 +55,7 @@ final class AdBlock {
     private AdBlock() {
     }
 
-    static boolean enabled(Context c) {
+    public static boolean enabled(Context c) {
         return Prefs.sp(c).getBoolean("adblock", true);
     }
 

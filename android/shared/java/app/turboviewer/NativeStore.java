@@ -14,7 +14,7 @@ import org.json.JSONObject;
  * their fields except `id` and `ts`, so a new field in the web code needs no change here. YouTube's WebView writes watches (one at a time,
  * the same id again every few seconds while a video plays, so a write replaces); the stats page reads and imports in bulk.
  */
-final class NativeStore extends SQLiteOpenHelper {
+public final class NativeStore extends SQLiteOpenHelper {
     NativeStore(Context c) {
         super(c.getApplicationContext(), "turboviewer.db", null, 2);
     }

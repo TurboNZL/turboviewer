@@ -1,7 +1,7 @@
 package app.turboviewer;
 
 /** Rules with no Android classes, so the JVM tests can run them. */
-final class Policy {
+public final class Policy {
     private Policy() {
     }
 
@@ -75,7 +75,7 @@ final class Policy {
     }
 
     /** The WebView's own user agent without the markers that make Google refuse sign-in ("; wv" and "Version/x.y"). */
-    static String browserUserAgent(String ua) {
+    public static String browserUserAgent(String ua) {
         return ua == null ? "" : ua.replace("; wv)", ")").replaceAll(" Version/\\d+\\.\\d+", "");
     }
 
