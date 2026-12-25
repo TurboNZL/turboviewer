@@ -44,6 +44,9 @@ class Model(val act: MainActivity, val data: Data, val scope: CoroutineScope) : 
     val history = History(this)
     val links = Links(this)
     val twitch = TwitchLive(this)
+    /** The screens the core describes; `settingsAt` rises when a setting was changed somewhere else. */
+    val described = Described(this)
+    var settingsAt by mutableIntStateOf(0); private set
 
     // ---- where we are ----
     var tab by mutableStateOf(Tab.HOME); private set
@@ -256,15 +259,17 @@ class Model(val act: MainActivity, val data: Data, val scope: CoroutineScope) : 
     var palette by mutableStateOf(""); private set
     val settings = mutableStateMapOf<String, Boolean>()
     fun flag(key: String, otherwise: Boolean) = settings[key] ?: data.flag(key, otherwise)
-    fun setFlag(key: String, on: Boolean) { settings[key] = on; data.keep(key, on) }
-    fun wearStyle(id: String) { style = id; keepLook() }
-    fun wearPalette(id: String) { palette = id; keepLook() }
-    private fun keepLook() = data.keep("nativeLook", json("style" to style, "palette" to palette))
+    fun setFlag(key: String, on: Boolean) = keep(key, on)
+    /** A setting the core wants written down, used from now on. */
+    fun keep(key: String, value: Any) {
+        data.keep(key, value)
+        when (key) { "nativeLook" -> readLook(); "look" -> { readVideoLook(); tube.scripts() }; "device", "account" -> tube.scripts(); "pairedDevices" -> links.reread(); else -> if (value is Boolean) settings[key] = value }
+    }
     fun readLook() { (data.meta("nativeLook") as? JSONObject)?.let { style = it.text("style").ifEmpty { "liquid" }; palette = it.text("palette") } }
 
     /** The look of captions and the wanted quality, in the web app's words (core/look.ts). */
     var look by mutableStateOf(JSONObject()); private set
-    fun look(change: JSONObject.() -> Unit) { look = JSONObject(look.toString()).apply(change); data.keep("look", look); tube.scripts() }
+    fun look(change: JSONObject.() -> Unit) { look = JSONObject(look.toString()).apply(change); data.keep("look", look); tube.scripts(); settingsAt++ }
     fun readVideoLook() { look = data.meta("look") as? JSONObject ?: JSONObject() }
     override fun quality(level: String) = look { put("quality", level) }
     /** The colours, for the little of YouTube's own page that is ever seen (signing in, its messages). */

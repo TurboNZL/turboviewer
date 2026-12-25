@@ -1,0 +1,11 @@
+[package]
+name = "turbo-screens"
+version = "0.1.0"
+edition = "2021"
+license = "PolyForm-Noncommercial-1.0.0"
+description = "A screen as data: the parts it is made of and what each does. Knows no app and no platform."
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+strum = { version = "0.27", features = ["derive"] }

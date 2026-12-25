@@ -40,8 +40,6 @@ class Stats(o: JSONObject) {
     val series = o.optJSONObject("series")?.optJSONArray("points").objects().map { Bar(it.text("label"), it.text("full"), it.optDouble("value", 0.0)) }
 }
 /** An imported file, or what this device recorded. */
-class Group(o: JSONObject) { val id = o.text("id"); val name = o.text("name"); val kind = o.text("kind"); val count = o.optInt("count"); val hidden = o.optBoolean("hidden"); val account = o.text("account"); val at = o.optDouble("at", 0.0).toLong() }
-
 /** What was watched: the numbers, the list, the files it came from. */
 class History(private val m: Model) {
     private val data = m.data
@@ -52,7 +50,6 @@ class History(private val m: Model) {
     var total by mutableStateOf(0); private set
     var recent by mutableStateOf<List<Watch>>(emptyList()); private set
     var today by mutableStateOf<Stats?>(null); private set
-    var groups by mutableStateOf<List<Group>>(emptyList()); private set
     var accounts by mutableStateOf<List<String>>(emptyList()); private set
     /** What an import, restore or check is doing, in words; "" when nothing is. */
     var doing by mutableStateOf(""); private set
@@ -75,12 +72,10 @@ class History(private val m: Model) {
     }
     /** The watches of one channel, video or category, for its own screen. */
     suspend fun statsOf(text: String): Stats? = tried { Stats(data.ask("stats", json("filter" to filter.copy(text = text).json(), "top" to 30))) }
-    suspend fun loadGroups() { tried { val r = data.ask("groups"); groups = r.optJSONArray("groups").objects().map(::Group); accounts = r.optJSONArray("accounts").objects().map { it.text("name") }.filter { it.isNotEmpty() } } }
+    suspend fun loadGroups() { tried { val r = data.ask("groups"); accounts = r.optJSONArray("accounts").objects().map { it.text("name") }.filter { it.isNotEmpty() } } }
 
-    private fun change(what: String, name: String, args: JSONObject, then: (JSONObject) -> Unit = {}) { m.scope.launch { doing = what; error = ""; tried { val r = data.ask(name, args); data.changed(); loadGroups(); then(r) }; doing = "" } }
-    fun hide(g: Group) = change("Changing", "hideImport", json("id" to g.id, "hidden" to !g.hidden))
-    fun removeFile(g: Group) = change("Removing", "removeImport", json("id" to g.id)) { m.say("Removed ${g.name}") }
-    fun assign(g: Group, to: String) = change("Changing", "assign", json("group" to g.id, "to" to to))
+    /** Something the core does to the history, with words for meanwhile and after. */
+    fun change(what: String, name: String, args: JSONObject, said: String) { m.scope.launch { doing = what; error = ""; tried { data.ask(name, args); data.changed(); loadGroups(); if (said.isNotEmpty()) m.say(said) }; doing = "" } }
     fun remove(w: Watch) = m.scope.launch { tried { data.ask("remove", json("ids" to JSONArray().put(w.id))); data.store.remove(JSONArray().put(w.id).toString()); watches = watches - w; total--; data.changed() } }
     fun clear() { m.scope.launch { doing = "Deleting"; data.clear(); loadGroups(); doing = ""; m.say("The history on this phone is deleted") } }
 

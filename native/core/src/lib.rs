@@ -5,6 +5,7 @@ pub mod books;
 pub mod filter;
 pub mod insights;
 pub mod model;
+pub mod settings;
 pub mod share;
 pub mod stats;
 
@@ -16,7 +17,7 @@ use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 
 #[derive(Default)]
-pub struct Core { watches: Vec<Watch>, imports: Vec<ImportInfo>, tz: Tz }
+pub struct Core { watches: Vec<Watch>, imports: Vec<ImportInfo>, tz: Tz, unread: usize, tab: String }
 
 fn arg<T: DeserializeOwned + Default>(a: &Value, k: &str) -> T { a.get(k).and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default() }
 fn text<'a>(a: &'a Value, k: &str) -> &'a str { a[k].as_str().unwrap_or("") }
@@ -44,7 +45,7 @@ impl Core {
             // the history as stored; entries that are not watches are skipped and counted, never thrown away
             "load" => {
                 self.tz = arg(a, "tz"); self.imports = arg(a, "imports"); let l = a["watches"].as_array().ok_or("no watches given")?;
-                self.watches = l.iter().filter_map(|w| serde_json::from_value(w.clone()).ok()).collect(); let bad = l.len() - self.watches.len(); self.watches = books::drop_twins(std::mem::take(&mut self.watches));
+                self.watches = l.iter().filter_map(|w| serde_json::from_value(w.clone()).ok()).collect(); let bad = l.len() - self.watches.len(); self.unread = bad; self.watches = books::drop_twins(std::mem::take(&mut self.watches));
                 self.watches.sort_by(|a, b| a.ts.0.total_cmp(&b.ts.0)); json!({ "count": self.watches.len(), "unread": bad })
             }
             "tz" => { self.tz = arg(a, "tz"); json!({}) }
@@ -113,10 +114,15 @@ impl Core {
                 let mine = self.part(&key, if got["full"] == false { p.last.0.max(1.0) } else { 0.0 }, &a["link"], now); r["reply"] = json!(json!({ "sealed": mine }).to_string());
                 let at = link.as_ref().map_or(String::new(), |l| l.address.clone()); r["peers"] = json!(Self::remember(&peers, link, &p.name, if at.is_empty() { &p.address } else { &at }, Some(&key), now)); r
             }
+            // the screens described here (turbo-screens): which settings one reads, what is on it, and what using a part does
+            "screenKeys" => json!({ "keys": settings::KEYS }),
+            "screen" => json!(self.settings(a).screen(&self.tab)),
+            "act" => { if text(a, "act") == "tab" { self.tab = text(a, "value").into(); json!({ "deeds": [] }) } else { json!({ "deeds": self.settings(a).act(a)? }) } }
             _ => return Err(format!("the core has no \"{name}\"")),
         })
     }
 
+    fn settings<'a>(&'a self, a: &'a Value) -> settings::World<'a> { settings::World { kept: &a["kept"], app: &a["app"], watches: &self.watches, imports: &self.imports, unread: self.unread, tz: &self.tz } }
     fn take_in(&mut self, v: &Value) -> Result<Value, String> {
         let (w, i) = share::read_backup(v)?; self.add_imports(i); let (changed, removed, added) = self.take(w); Ok(json!({ "changed": changed, "removed": removed, "imports": self.imports, "added": added }))
     }

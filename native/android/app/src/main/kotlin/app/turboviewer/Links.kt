@@ -31,6 +31,7 @@ class Links(private val m: Model) {
 
     private fun list(): JSONArray = data.meta("pairedDevices") as? JSONArray ?: JSONArray()
     private fun read() { peers = list().objects().map { Peer(it.text("name"), it.text("address"), it.optDouble("last", 0.0).toLong(), it.text("id"), it.text("key"), it.text("kind")) } }
+    fun reread() { read(); listen() }
     private fun keep(a: JSONArray?) { if (a != null) { data.keep("pairedDevices", a); read(); listen() } }
     private suspend fun id(): String = data.words("linkId").ifEmpty { data.ask("deviceId").text("id").also { data.keep("linkId", it) } }
     private suspend fun self(key: String? = null) = json("id" to id(), "name" to data.words("device", Build.MODEL ?: "This phone"), "kind" to "phone", "address" to LanSync.address(), "key" to key)
@@ -115,7 +116,6 @@ class Links(private val m: Model) {
             }
         }
     }
-    fun forget(p: Peer) { val a = JSONArray(); list().objects().filter { it.text("id") != p.id || it.text("name") != p.name }.forEach(a::put); keep(a) }
     private suspend fun call(host: String, port: Int, method: String, path: String, body: String? = null): String? = withContext(Dispatchers.IO) { LanClient.request(host, port, method, path, body, false) }?.ifEmpty { null }
     private companion object { const val PATH = "/turboviewer-sync" }
 }
