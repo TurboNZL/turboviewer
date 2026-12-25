@@ -58,6 +58,7 @@ export function startShortsPage(w: W, report: (e: Ev) => void): void {
   const addCss = () => { if (!css.isConnected && (doc.head || doc.documentElement)) (doc.head || doc.documentElement).appendChild(css); };
   addCss();
   doc.addEventListener('DOMContentLoaded', addCss);
+  w.setInterval(addCss, 500); // YouTube may replace its page's head while it starts
 
   let own = !!w.__TV_OWN_SHORTS;
   const onShorts = () => w.location.pathname.startsWith('/shorts');

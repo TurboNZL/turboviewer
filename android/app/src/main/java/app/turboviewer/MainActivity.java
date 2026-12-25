@@ -118,6 +118,22 @@ public class MainActivity extends Activity {
         if (rotation.canDetectOrientation()) rotation.enable();
     }
 
+    /** (25 Dec, owner: "the navbar and status bar have blocked part of the fullscreen space since the beginning") Hiding the bars is not enough: the page must
+     *  also be allowed to use their room, and the strip beside the camera, or Android keeps both empty. */
+    private void wholeScreen(boolean on) {
+        android.view.Window win = getWindow();
+        if (Build.VERSION.SDK_INT >= 28) {
+            android.view.WindowManager.LayoutParams a = win.getAttributes();
+            a.layoutInDisplayCutoutMode = !on ? android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+                    : Build.VERSION.SDK_INT >= 30 ? android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                    : android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            win.setAttributes(a);
+        }
+        win.getDecorView().setSystemUiVisibility(!on ? View.SYSTEM_UI_FLAG_VISIBLE
+                : View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+    }
+
     private void setOwnFull(boolean on, boolean lock) {
         if (on == ownFull) return;
         ownFull = on;
@@ -126,13 +142,12 @@ public class MainActivity extends Activity {
         applyLift(); // the player-only layout gives way to full screen's (and comes back after it)
         if (on) {
             if (lock) setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
-            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                    | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+            wholeScreen(true);
             dockBox.setVisibility(View.GONE);
             yt.setTranslationY(0f);
         } else {
             setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
-            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+            wholeScreen(false);
             applyDockTheme();
             if (!inPip) dockBox.setVisibility(View.VISIBLE);
         }
@@ -475,10 +490,29 @@ public class MainActivity extends Activity {
         watchWeb.bringToFront();
         stats.bringToFront();
         yt = ytShorts;
+        // whatever a step, a drag or picture in picture left on the view, and the size it waited at behind the others
+        shortsStepDir = 0;
+        ytShorts.animate().cancel();
+        ytShorts.setTranslationY(0f);
+        ytShorts.setTranslationZ(0f);
+        ytShorts.setAlpha(1f);
+        ytShorts.evaluateJavascript("window.dispatchEvent(new Event('resize'))", null);
+        ui.removeCallbacks(shortsSeen);
+        ui.postDelayed(shortsSeen, 4000);
         currentUrl = urlShorts;
         currentPath = pathShorts;
         ui.post(this::updateWatchUi); // (round 23) the long video's screen stayed on top of the Shorts (owner's screenshot: both screens live at once)
     }
+
+    /** For the report, if a Short is black again: what the view and the video in it were doing a few seconds after it opened (numbers and states only). */
+    private final Runnable shortsSeen = () -> {
+        if (yt != ytShorts || showingStats) return;
+        final String view = "\"alpha\":" + ytShorts.getAlpha() + ",\"ty\":" + ytShorts.getTranslationY() + ",\"z\":" + ytShorts.getZ() + ",\"w\":" + ytShorts.getWidth() + ",\"h\":" + ytShorts.getHeight()
+                + ",\"hw\":" + ytShorts.isHardwareAccelerated() + ",\"kind\":\"" + viewKind() + "\",\"screen\":\"" + screenKind() + "\"";
+        ytShorts.evaluateJavascript("(function(){var v=document.querySelector('#shorts-player video'),q=v&&v.getVideoPlaybackQuality?v.getVideoPlaybackQuality():{},r=v?v.getBoundingClientRect():{};"
+                + "return {cls:document.documentElement.className,rs:v?v.readyState:-1,paused:v?v.paused:true,t:v?Math.round(v.currentTime):-1,frames:q.totalVideoFrames,dropped:q.droppedVideoFrames,vw:v?v.videoWidth:0,vh:v?v.videoHeight:0,x:Math.round(r.left),y:Math.round(r.top),bw:Math.round(r.width),bh:Math.round(r.height)}})()",
+                got -> addEvent("{\"e\":\"shorts-seen\"," + view + ",\"page\":" + (got == null || got.length() > 700 ? "null" : got) + "}"));
+    };
 
     private void goYoutube(String path) {
         if (path.startsWith("/shorts")) {
@@ -689,6 +723,7 @@ public class MainActivity extends Activity {
         cm.setAcceptCookie(true);
         cm.setAcceptThirdPartyCookies(yv, true);
         yv.addJavascriptInterface(new RecorderBridge(yv), "TVBridge");
+        yv.setBackgroundColor(0xFF000000); // a page that has not drawn yet is black behind our screens, never white
 
         yv.setWebViewClient(new WebViewClient() {
             @Override
@@ -732,10 +767,24 @@ public class MainActivity extends Activity {
                 if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) v.evaluateJavascript(pageScripts, null);
             }
 
+            /** (25 Dec, seen on an emulator that had no internet yet) opened with no connection, the browser's own "Webpage not available" page showed through our
+             *  screens and stayed for good: it is blanked, and the page asked for again until it comes. */
+            private int failures;
+
+            @Override
+            public void onReceivedError(WebView v, WebResourceRequest r, android.webkit.WebResourceError e) {
+                if (!r.isForMainFrame() || e.getErrorCode() == ERROR_UNSUPPORTED_SCHEME) return;
+                final String url = r.getUrl().toString();
+                v.evaluateJavascript("document.documentElement.innerHTML='<body style=\"background:#000\"></body>'", null);
+                addEvent("{\"e\":\"page-failed\",\"code\":" + e.getErrorCode() + ",\"n\":" + failures + "}");
+                ui.postDelayed(() -> { if (!isDestroyed() && url.equals(v.getUrl())) v.loadUrl(url); }, Math.min(20_000, 2000L << Math.min(4, failures++)));
+            }
+
             @Override
             public void onPageFinished(WebView v, String url) {
+                if (v.getProgress() == 100 && v.getTitle() != null && v.getTitle().contains("YouTube")) failures = 0;
                 mark("firstPageFinished");
-                v.evaluateJavascript("window.__tvOwnShorts&&__tvOwnShorts(" + (ownShortsOn() && shortsReady) + ")", null);
+                v.evaluateJavascript("window.__tvOwnShorts&&__tvOwnShorts(" + (ownShortsOn() && shortsUp()) + ")", null);
                 String hide = AdBlock.enabled(MainActivity.this) ? AdBlock.hidingScript(url) : null;
                 if (hide != null) v.evaluateJavascript(hide, null);
             }
@@ -781,8 +830,7 @@ public class MainActivity extends Activity {
                 fullscreen.setAlpha(0f);
                 fullscreen.setVisibility(View.VISIBLE);
                 fullscreen.animate().alpha(1f).setDuration(200).start(); // going into full screen fades in (owner: no animation)
-                getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                        | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+                wholeScreen(true);
             }
 
             @Override
@@ -792,7 +840,7 @@ public class MainActivity extends Activity {
                 customView = null;
                 android.webkit.WebChromeClient.CustomViewCallback cb = customCallback;
                 customCallback = null;
-                getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+                wholeScreen(false);
                 applyDockTheme();
                 fullscreen.animate().cancel();
                 fullscreen.animate().alpha(0f).setDuration(160).withEndAction(() -> { // and out
@@ -2697,7 +2745,7 @@ public class MainActivity extends Activity {
             fullscreen.setVisibility(View.GONE);
             customView = null;
             customCallback = null;
-            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+            wholeScreen(false);
             applyDockTheme();
         } else if (yt == ytShorts && !statsWanted) {
             showHome(false); // Shorts is its own view: Back leaves it for Home (the long video, if any, waits in the corner player)
@@ -2973,8 +3021,8 @@ public class MainActivity extends Activity {
 
     /** The settings switch: the app's own Shorts screen, or YouTube's own controls. */
     private void setOwnShorts(boolean on) {
-        if (on && !shortsReady) setupShorts();
-        evalBoth("window.__tvOwnShorts&&__tvOwnShorts(" + (on && shortsReady) + ")");
+        if (on && !shortsUp()) setupShorts();
+        evalBoth("window.__tvOwnShorts&&__tvOwnShorts(" + (on && shortsUp()) + ")");
         updateShortsUi();
     }
 
