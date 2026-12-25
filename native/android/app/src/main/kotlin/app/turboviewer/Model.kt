@@ -34,7 +34,8 @@ sealed class Page(val title: String) {
     class Bell : Page("Notifications")
     /** `channel`: a login to open at once (a go-live alert). */
     class Twitch(val channel: String = "") : Page("Twitch") { var site by mutableStateOf(channel.ifEmpty { null }?.let { "https://m.twitch.tv/$it" }) }
-    class Channel(val top: Top) : Page(top.label)
+    /** A screen the core describes. */
+    class Told(val name: String, val id: String, title: String) : Page(title)
 }
 
 class Notice(val message: String, val undo: (() -> Unit)? = null)

@@ -134,8 +134,8 @@ private fun Shell(m: Model, menus: Menus) {
                         is Page.Listing -> ListingPage(m, page, room)
                         is Page.Bell -> BellPage(m, room)
                         is Page.Twitch -> TwitchPage(m, page, room)
-                        is Page.Channel -> ChannelStats(m, page.top, room)
-                        null -> when (tab) { Tab.HOME, Tab.SHORTS -> HomePage(m, room); Tab.YOU -> YouPage(m, room); Tab.STATS -> StatsPage(m, room); Tab.SETTINGS -> SettingsPage(m, room) }
+                        is Page.Told -> DescribedPage(m, page.name, room, page.id)
+                        null -> when (tab) { Tab.HOME, Tab.SHORTS -> HomePage(m, room); Tab.YOU -> YouPage(m, room); Tab.STATS -> DescribedPage(m, "stats", room); Tab.SETTINGS -> DescribedPage(m, "settings", room) }
                     }
                 }
             }

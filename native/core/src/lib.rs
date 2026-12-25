@@ -5,9 +5,11 @@ pub mod books;
 pub mod filter;
 pub mod insights;
 pub mod model;
+pub mod screens;
 pub mod settings;
 pub mod share;
 pub mod stats;
+pub mod stats_screen;
 
 use books::ImportInfo;
 use filter::Filter;
@@ -17,7 +19,7 @@ use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 
 #[derive(Default)]
-pub struct Core { watches: Vec<Watch>, imports: Vec<ImportInfo>, tz: Tz, unread: usize, tab: String }
+pub struct Core { watches: Vec<Watch>, imports: Vec<ImportInfo>, tz: Tz, unread: usize, settings_tab: String, stats: stats_screen::State }
 
 fn arg<T: DeserializeOwned + Default>(a: &Value, k: &str) -> T { a.get(k).and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default() }
 fn text<'a>(a: &'a Value, k: &str) -> &'a str { a[k].as_str().unwrap_or("") }
@@ -54,7 +56,7 @@ impl Core {
                 let w: Watch = serde_json::from_value(a["watch"].clone()).map_err(|_| "not a watch")?;
                 match self.watches.iter().rposition(|x| x.id == w.id) { Some(i) => { self.watches[i] = w; } None => { let i = self.watches.partition_point(|x| x.ts.0 <= w.ts.0); self.watches.insert(i, w); } } json!({})
             }
-            "remove" => { let ids: HashSet<String> = arg(a, "ids"); self.watches.retain(|w| !ids.contains(&w.id)); json!({}) }
+            "remove" => { let ids: HashSet<String> = arg(a, "ids"); self.watches.retain(|w| !ids.contains(&w.id)); json!({ "removed": ids }) }
             "clear" => { self.watches.clear(); self.imports.clear(); json!({}) }
 
             "stats" => {
@@ -116,8 +118,11 @@ impl Core {
             }
             // the screens described here (turbo-screens): which settings one reads, what is on it, and what using a part does
             "screenKeys" => json!({ "keys": settings::KEYS }),
-            "screen" => json!(self.settings(a).screen(&self.tab)),
-            "act" => { if text(a, "act") == "tab" { self.tab = text(a, "value").into(); json!({ "deeds": [] }) } else { json!({ "deeds": self.settings(a).act(a)? }) } }
+            "screen" => match text(a, "name") {
+                "settings" => json!(self.settings(a).screen(&self.settings_tab)),
+                n => { let vis = books::visible(&self.watches, &self.imports); let w = stats_screen::World { watches: &vis, all: &self.watches, kept: &a["kept"], tz: &self.tz, now }; match n { "stats" => json!(w.screen(&self.stats)), "channel" => json!(w.channel(&self.stats, text(a, "id"))), _ => return Err(format!("the core has no screen \"{n}\"")) } }
+            },
+            "act" => json!({ "deeds": match (text(a, "name"), text(a, "act")) { ("settings", "tab") => { self.settings_tab = text(a, "value").into(); vec![] } ("settings", _) => self.settings(a).act(a)?, ("stats", _) => self.stats.act(a)?, _ => stats_screen::go(a)? } }),
             _ => return Err(format!("the core has no \"{name}\"")),
         })
     }

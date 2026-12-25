@@ -1,57 +1,16 @@
 //! Settings: what is on it, and what each action does. The host gives what it keeps (`kept`, the values under `KEYS`) and what only it knows (`app`), draws the
 //! screen (turbo-screens) and does the deeds an action answers with.
-use crate::{books::{self, ImportInfo}, model::*, share::Peer};
-use serde::Serialize;
+use crate::{books::{self, ImportInfo}, model::*, screens::*, share::Peer};
 use serde_json::{json, Map, Value};
-use strum::VariantNames;
 use turbo_screens::*;
 
 /// The settings this screen reads, as the host stores them.
 pub const KEYS: [&str; 8] = ["look", "nativeLook", "thumbs", "channelPics", "recordOff", "device", "account", "pairedDevices"];
 
-/// What the host has to do after an action.
-#[derive(Clone, Debug, Serialize, VariantNames)]
-#[serde(tag = "do", rename_all = "camelCase")]
-#[strum(serialize_all = "camelCase")]
-pub enum Deed {
-    /// Write a setting down, and use it from now on.
-    Keep { key: String, value: Value },
-    /// A switch the platform keeps for itself: ads, pip, alerts.
-    Switch { name: String, on: bool },
-    Say { text: String },
-    /// Ask the core `name` with `args`, showing `doing` meanwhile and `said` after.
-    Change { name: String, args: Value, doing: String, said: String },
-    Clear {},
-    ChooseFile {},
-    SaveBackup { pass: String },
-    /// The password for the backup that waits for one; without it, forget that backup.
-    Unlock { pass: Option<String> },
-    LookUp { shorts: bool },
-    StopLookUp {},
-    /// A place outside Settings: twitch, twitchSite, twitchSignIn, signIn, switchAccount.
-    Visit { place: String },
-    Scan {},
-    ShowCode {},
-    HideCode {},
-    Answer { yes: bool },
-    FindDevices {},
-    AskDevice { address: String },
-    Sync { id: String },
-}
-
 pub const TABS: [(&str, &str); 5] = [("appearance", "Appearance"), ("youtube", "YouTube"), ("twitch", "Twitch"), ("data", "Data"), ("devices", "Devices")];
 pub const QUALITIES: [(&str, &str); 9] = [("auto", "Auto"), ("hd2160", "4K"), ("hd1440", "1440p"), ("hd1080", "1080p"), ("hd720", "720p"), ("large", "480p"), ("medium", "360p"), ("small", "240p"), ("tiny", "144p")];
 
 pub struct World<'a> { pub kept: &'a Value, pub app: &'a Value, pub watches: &'a [Watch], pub imports: &'a [ImportInfo], pub unread: usize, pub tz: &'a Tz }
-
-fn s<'a>(v: &'a Value, k: &str) -> &'a str { v[k].as_str().unwrap_or("") }
-fn or<'a>(v: &'a str, otherwise: &'a str) -> &'a str { if v.is_empty() { otherwise } else { v } }
-fn list<T: serde::de::DeserializeOwned>(v: &Value) -> Vec<T> { v.as_array().map_or(vec![], |l| l.iter().filter_map(|x| serde_json::from_value(x.clone()).ok()).collect()) }
-pub fn thousands(n: usize) -> String { let d = n.to_string(); let mut o = String::new(); for (i, c) in d.chars().enumerate() { if i > 0 && (d.len() - i) % 3 == 0 { o.push(','); } o.push(c); } o }
-pub fn many(n: usize, one: &str, more: &str) -> String { format!("{} {}", thousands(n), if n == 1 { one } else { more }) }
-fn watches(n: usize) -> String { many(n, "watch", "watches") }
-/// "1 Mar 2026, 09:05"
-pub fn moment(ts: f64, tz: &Tz) -> String { let (d, h) = tz.local(ts); let (y, m, day) = civil(d); let min = ((ts + tz.offset(ts)).rem_euclid(3_600_000.0) / 60_000.0) as u32; format!("{day} {} {y}, {h:02}:{min:02}", MONTHS[m as usize - 1]) }
 
 impl World<'_> {
     fn flag(&self, k: &str, otherwise: bool) -> bool { self.kept[k].as_bool().unwrap_or(otherwise) }
@@ -68,13 +27,13 @@ impl World<'_> {
             "devices" => vec![self.pair(), self.peers()],
             _ => vec![self.appearance(), self.about()],
         };
-        Screen { title: "Settings".into(), tabs: TABS.iter().map(|(i, l)| Choice { id: (*i).into(), label: (*l).into() }).collect(), tab: or(tab, "appearance").into(), go: Some(act("tab")), sections, asking: self.asking() }
+        Screen { title: "Settings".into(), tabs: TABS.iter().map(|(i, l)| Choice { id: (*i).into(), label: (*l).into() }).collect(), tab: or(tab, "appearance").into(), go: Some(act("tab")), sections, asking: self.asking(), ..Screen::default() }
     }
 
     /// Until the kit brings its own appearance panel.
     fn appearance(&self) -> Section {
         let look = &self.kept["nativeLook"]; let pal = s(look, "palette"); let all = self.app["palettes"].as_array().cloned().unwrap_or_default();
-        let mut p = vec![text(Tone::Title, "Style"), Part::Choices { options: self.app["styles"].as_array().map_or(vec![], |l| l.iter().map(|x| Choice { id: s(x, "id").into(), label: s(x, "label").into() }).collect()), on: or(s(look, "style"), "liquid").into(), act: act("style") },
+        let mut p = vec![text(Tone::Title, "Style"), Part::Choices { options: self.app["styles"].as_array().map_or(vec![], |l| l.iter().map(|x| Choice { id: s(x, "id").into(), label: s(x, "label").into() }).collect()), on: or(s(look, "style"), "liquid").into(), act: act("style"), line: false },
             text(Tone::Title, "Colours"), switch("Follow the phone’s light and dark", pal.is_empty(), act("followColours").of(json!(all.first().map_or("", |x| s(x, "id")))))];
         if !pal.is_empty() {
             p.push(Part::Swatches { options: all.iter().map(|x| Swatch { id: s(x, "id").into(), label: s(x, "label").into(), colour: s(x, "bg").into(), inner: s(x, "accent").into() }).collect(), on: pal.into(), act: act("palette") });
@@ -135,7 +94,7 @@ impl World<'_> {
     }
     fn backup(&self) -> Section {
         section("backup", "Backup", vec![quiet("Everything in one file: every profile, every import. With a password only that password opens it, and nobody can recover it."),
-            Part::Field { field: Input { id: "backupPass".into(), label: "Password (leave empty for none)".into(), secret: true, ..Input::default() }, save: None }, button("Back up", act("backup")).tone(Tone::Strong).when(self.idle()).part()])
+            Part::Field { field: Input { id: "backupPass".into(), label: "Password (leave empty for none)".into(), secret: true, ..Input::default() }, save: None, live: None }, button("Back up", act("backup")).tone(Tone::Strong).when(self.idle()).part()])
     }
     fn look_up(&self) -> Section {
         let now = s(self.app, "checking"); let mut p = vec![quiet("Google’s file does not say which videos are Shorts, and has no channel pictures. This asks YouTube, slowly, and goes on next time from where it stopped.")];
@@ -143,7 +102,7 @@ impl World<'_> {
         section("lookup", "Ask YouTube what the files do not say", p)
     }
     fn recording(&self) -> Section {
-        let field = |id: &str, label: &str| Part::Field { field: Input { id: id.into(), label: label.into(), text: s(self.kept, id).trim().into(), secret: false }, save: Some(button("Save", act("name").of(json!(id))).tone(Tone::Strong)) };
+        let field = |id: &str, label: &str| Part::Field { field: Input { id: id.into(), label: label.into(), text: s(self.kept, id).trim().into(), secret: false }, save: Some(button("Save", act("name").of(json!(id))).tone(Tone::Strong)), live: None };
         section("recording", "Recording", vec![switch("Keep what I watch here", !self.flag("recordOff", false), act("record")), field("device", "Name of this phone"), field("account", "Profile for new watches"),
             button("Delete the history on this phone", act("clear").after(Ask { text: "Delete everything in this app’s history? Make a backup first if you may want it back.".into(), yes: "Delete".into(), no: "Cancel".into(), bad: true, icon: Some(Icon::Trash2), ..Ask::default() })).tone(Tone::Bad).part()])
     }
@@ -161,7 +120,7 @@ impl World<'_> {
             if all.is_empty() { p.push(quiet("None found. Open the pairing screen on the other device first.")); }
             p.extend(all.iter().map(|f| Part::Row { title: s(f, "name").into(), note: s(f, "address").into(), buttons: vec![button("Pair", act("askDevice").of(f["address"].clone())).when(free)], menu: vec![] }));
         }
-        p.push(Part::Field { field: Input { id: "address".into(), label: "Or type its address".into(), ..Input::default() }, save: Some(button("Ask to pair", act("askDevice")).when(free)) });
+        p.push(Part::Field { field: Input { id: "address".into(), label: "Or type its address".into(), ..Input::default() }, save: Some(button("Ask to pair", act("askDevice")).when(free)), live: None });
         if !free { p.push(Part::Busy { text: format!("{}…", s(l, "busy").trim_end_matches('.')) }); }
         if !s(l, "error").is_empty() { p.push(text(Tone::Bad, s(l, "error"))); }
         section("pair", "Pair a device", p)

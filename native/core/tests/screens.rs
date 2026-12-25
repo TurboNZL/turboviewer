@@ -1,18 +1,20 @@
 //! Settings as data: what is on it, what its actions do, and that the painter's list of names is up to date.
 use serde_json::{json, Value};
 use strum::VariantNames;
-use tv_core::{settings::*, Core};
+use tv_core::{screens::*, settings::*, stats_screen, Core};
 use turbo_screens::*;
 
 fn call(c: &mut Core, name: &str, a: Value) -> Value { serde_json::from_str(&c.call(name, &a.to_string())).unwrap() }
 fn app() -> Value { json!({ "version": "1", "styles": [{ "id": "liquid", "label": "Liquid Glass" }], "palettes": [{ "id": "ink", "label": "Ink", "bg": "#000000", "accent": "#ff0000" }], "ads": true, "pip": false, "doing": "", "error": "", "checking": "", "link": { "busy": "", "error": "", "code": "", "address": "" } }) }
 fn watch(id: &str) -> Value { json!({ "id": id, "ts": 1_772_355_900_000u64, "ms": 60_000, "exact": true, "videoId": "aaaaaaaaaaa", "title": "A", "channel": "B", "source": "extension" }) }
 fn core() -> Core { let mut c = Core::default(); call(&mut c, "load", json!({ "watches": [watch("a"), watch("b"), { "ts": "broken" }], "tz": [[0, 3_600_000]] })); c }
-fn at(c: &mut Core, tab: &str, kept: &Value, app: &Value) -> Value { call(c, "act", json!({ "act": "tab", "value": tab })); let s = call(c, "screen", json!({ "kept": kept, "app": app })); assert!(s["error"].is_null(), "{s}"); assert_eq!(s["tab"], tab); s }
+fn at(c: &mut Core, tab: &str, kept: &Value, app: &Value) -> Value { call(c, "act", json!({ "name": "settings", "act": "tab", "value": tab })); let s = call(c, "screen", json!({ "name": "settings", "kept": kept, "app": app })); assert!(s["error"].is_null(), "{s}"); assert_eq!(s["tab"], tab); s }
 /// Every action on a screen, wherever it stands.
 fn acts(v: &Value, out: &mut Vec<Value>) { match v { Value::Object(o) => { if o.get("act").is_some_and(Value::is_string) { out.push(v.clone()); } o.values().for_each(|x| acts(x, out)) } Value::Array(l) => l.iter().for_each(|x| acts(x, out)), _ => {} } }
 fn parts(s: &Value) -> Vec<Value> { s["sections"].as_array().unwrap().iter().flat_map(|x| x["parts"].as_array().unwrap().clone()).collect() }
 fn labelled(s: &Value, l: &str) -> Value { parts(s).into_iter().find(|p| p["label"] == l || p["title"] == l).unwrap_or_else(|| panic!("no {l}")) }
+
+fn act_json(name: &str, of: Value) -> Value { json!({ "act": name, "of": of }) }
 
 #[test]
 fn every_action_on_every_tab_is_answered() {
@@ -24,17 +26,32 @@ fn every_action_on_every_tab_is_answered() {
     for (tab, _) in TABS { for a in [&app(), &busy] {
         let s = at(&mut c, tab, &kept, a); for p in parts(&s) { kinds.insert(p["part"].as_str().unwrap().to_string()); }
         let mut all = vec![]; acts(&s, &mut all);
-        for x in all.iter().filter(|x| x["act"] != "tab") { n += 1; let r = call(&mut c, "act", json!({ "act": x["act"], "of": x["of"], "value": true, "fields": {}, "kept": kept, "app": a })); assert!(r["deeds"].as_array().is_some_and(|d| !d.is_empty()), "{x} gave {r}"); }
+        for x in all.iter().filter(|x| x["act"] != "tab") { n += 1; let r = call(&mut c, "act", json!({ "name": "settings", "act": x["act"], "of": x["of"], "value": true, "fields": {}, "kept": kept, "app": a })); assert!(r["deeds"].as_array().is_some_and(|d| !d.is_empty()), "{x} gave {r}"); }
     } }
     let mut locked = app(); locked["locked"] = json!(true); let s = at(&mut c, "data", &kept, &locked); assert_eq!(s["asking"]["ask"]["field"]["secret"], true);
-    assert!(n > 60); assert_eq!(kinds, Part::VARIANTS.iter().map(|x| x.to_string()).collect(), "a part nobody uses, or one that was not tried");
+    assert!(n > 60);
+    // Stats, over the made-up history the extension's own tests use, reading what changes the screen as well as what leaves it
+    let v: Value = serde_json::from_str(include_str!("vectors.json")).unwrap(); let mut c = Core::default(); call(&mut c, "load", json!({ "watches": v["watches"], "imports": v["imports"], "tz": v["tz"] })); let now = &v["now"];
+    let stats = |c: &mut Core| { let s = call(c, "screen", json!({ "name": "stats", "now": now, "kept": {} })); assert!(s["error"].is_null(), "{s}"); s };
+    let use_it = |c: &mut Core, x: &Value, value: Value| { let r = call(c, "act", json!({ "name": "stats", "act": x["act"], "of": x["of"], "value": value })); assert!(r["deeds"].is_array(), "{x} gave {r}"); r };
+    use_it(&mut c, &act_json("filters", json!(true)), Value::Null);
+    let mut some = Value::Null;
+    for (tab, _) in stats_screen::TABS {
+        use_it(&mut c, &act_json("tab", Value::Null), json!(tab)); let s = stats(&mut c); assert_eq!(s["tab"], tab); assert!(!s["sections"].as_array().unwrap().is_empty());
+        for p in parts(&s) { kinds.insert(p["part"].as_str().unwrap().to_string()); } let mut all = vec![]; acts(&json!(s["sections"]), &mut all);
+        for x in all.iter().filter(|x| x["act"] != "filter") { assert_eq!(use_it(&mut c, x, Value::Null)["deeds"].as_array().unwrap().len(), 1); if x["act"] == "channelStats" { some = x["of"].clone(); } }
+        for p in s["sheet"]["parts"].as_array().unwrap().iter().filter(|p| p["part"] == "choices") { for o in p["options"].as_array().unwrap() { use_it(&mut c, &p["act"], o["id"].clone()); stats(&mut c); } use_it(&mut c, &p["act"], p["on"].clone()); }
+    }
+    let s = call(&mut c, "screen", json!({ "name": "channel", "id": some["key"], "now": now, "kept": {} })); assert_eq!(parts(&s)[0]["title"], some["name"]);
+    use_it(&mut c, &act_json("filter", json!("kind")), json!("live")); use_it(&mut c, &act_json("filter", json!("text")), json!("no such thing")); kinds.extend(parts(&stats(&mut c)).iter().map(|p| p["part"].as_str().unwrap().to_string()));
+    assert_eq!(kinds, Part::VARIANTS.iter().map(|x| x.to_string()).collect(), "a part nobody uses, or one that was not tried");
 }
 #[test]
 fn a_caption_setting_keeps_the_rest() {
     let mut c = core(); let kept = json!({ "look": { "quality": "hd720", "captions": { "size": 120, "own": { "size": true } } } });
     let s = at(&mut c, "youtube", &kept, &app()); let step = parts(&s).into_iter().find(|p| p["part"] == "stepper").unwrap(); assert_eq!(step["text"], "120%");
-    let r = call(&mut c, "act", json!({ "act": "caption", "of": step["more"]["of"], "kept": kept })); assert_eq!(r["deeds"], json!([{ "do": "keep", "key": "look", "value": { "quality": "hd720", "captions": { "size": 130, "own": { "size": true }, "ownV": 2 } } }]));
-    let r = call(&mut c, "act", json!({ "act": "caption", "of": "bgOpacity", "value": 35.000001, "kept": kept })); assert_eq!(r["deeds"][0]["value"]["captions"]["bgOpacity"].to_string(), "35");
+    let r = call(&mut c, "act", json!({ "name": "settings", "act": "caption", "of": step["more"]["of"], "kept": kept })); assert_eq!(r["deeds"], json!([{ "do": "keep", "key": "look", "value": { "quality": "hd720", "captions": { "size": 130, "own": { "size": true }, "ownV": 2 } } }]));
+    let r = call(&mut c, "act", json!({ "name": "settings", "act": "caption", "of": "bgOpacity", "value": 35.000001, "kept": kept })); assert_eq!(r["deeds"][0]["value"]["captions"]["bgOpacity"].to_string(), "35");
 }
 #[test]
 fn words_and_numbers() {
@@ -44,8 +61,8 @@ fn words_and_numbers() {
     assert_eq!(labelled(&at(&mut c, "data", &none, &app()), "Recorded on this device")["note"], "2 watches");
     let kept = json!({ "pairedDevices": [{ "name": "PC", "id": "x", "key": "k", "last": 1_772_355_900_000u64 }, { "name": "Old" }] });
     let s = at(&mut c, "devices", &kept, &app()); assert_eq!(labelled(&s, "PC")["note"], "Last synced 1 Mar 2026, 10:05"); assert_eq!(labelled(&s, "Old")["note"], "Pair it once more to keep it linked");
-    let r = call(&mut c, "act", json!({ "act": "forget", "of": 0, "kept": kept })); assert_eq!(r["deeds"][0]["value"], json!([{ "name": "Old" }]));
-    assert_eq!(thousands(1_234_567), "1,234,567"); assert_eq!(thousands(12), "12"); assert_eq!(thousands(123), "123");
+    let r = call(&mut c, "act", json!({ "name": "settings", "act": "forget", "of": 0, "kept": kept })); assert_eq!(r["deeds"][0]["value"], json!([{ "name": "Old" }]));
+    assert_eq!(day_name(20_812, 20_812), "Today"); assert_eq!(day_name(20_812, 20_900), "Friday 25 Dec 2026"); assert_eq!(thousands(1_234_567), "1,234,567"); assert_eq!(thousands(12), "12"); assert_eq!(thousands(123), "123");
 }
 #[test]
 fn the_painters_names_are_up_to_date() {

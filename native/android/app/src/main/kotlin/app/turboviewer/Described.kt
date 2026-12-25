@@ -1,8 +1,6 @@
 package app.turboviewer
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateMapOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -16,7 +14,9 @@ class Described(private val m: Model) {
     private val data = m.data
     private val turn = Mutex()
     private var keys: List<String> = emptyList()
-    var settings by mutableStateOf<JSONObject?>(null); private set
+    private val drawn = mutableStateMapOf<String, JSONObject>()
+    /** The screen `name` (about `id`) as it was last described; null until the first time. */
+    operator fun get(name: String, id: String = ""): JSONObject? = drawn["$name $id"]
 
     /** What only the phone knows. Reads the screen's own state, so a composable that calls it is told when something changes. */
     fun facts(): JSONObject = json(
@@ -29,15 +29,15 @@ class Described(private val m: Model) {
         if (keys.isEmpty()) keys = data.ask("screenKeys").optJSONArray("keys").words()
         return data.ask(name, more.put("app", facts()).put("kept", JSONObject().apply { for (k in keys) data.meta(k)?.let { put(k, it) } }))
     }
-    suspend fun load() = turn.withLock { draw() }
-    private suspend fun draw() { try { settings = ask("screen") } catch (e: CoreError) { m.say(e.message.orEmpty()) } }
+    suspend fun load(name: String, id: String = "") = turn.withLock { draw(name, id) }
+    private suspend fun draw(name: String, id: String) { try { drawn["$name $id"] = ask("screen", json("name" to name, "id" to id)) } catch (e: CoreError) { m.say(e.message.orEmpty()) } }
 
     /** What the person did, one after the other: the next one starts from what this one wrote down. */
-    fun act(a: JSONObject, value: Any?, fields: Map<String, String>) {
+    fun act(name: String, id: String, a: JSONObject, value: Any?, fields: Map<String, String>) {
         m.scope.launch {
             turn.withLock {
-                try { ask("act", json("act" to a.text("act"), "of" to a.opt("of"), "value" to value, "fields" to JSONObject(fields))).optJSONArray("deeds").objects().forEach(::run) } catch (e: CoreError) { m.say(e.message.orEmpty()) }
-                draw()
+                try { ask("act", json("name" to name, "act" to a.text("act"), "of" to a.opt("of"), "value" to value, "fields" to JSONObject(fields))).optJSONArray("deeds").objects().forEach(::run) } catch (e: CoreError) { m.say(e.message.orEmpty()) }
+                draw(name, id)
             }
         }
     }
@@ -55,6 +55,10 @@ class Described(private val m: Model) {
             Deed.lookUp -> h.check(d.optBoolean("shorts"))
             Deed.stopLookUp -> h.stopCheck()
             Deed.visit -> when (val p = d.text("place")) { "twitch" -> m.open(Page.Twitch()); "twitchSite" -> m.open(Page.Twitch().apply { site = "https://m.twitch.tv/" }); "twitchSignIn" -> m.open(Page.Twitch().apply { site = "https://m.twitch.tv/login" }); "signIn" -> m.signIn(false); "switchAccount" -> m.signIn(true); else -> m.say("This app has no place $p") }
+            Deed.play -> m.openPath(d.text("path"))
+            Deed.channel -> m.openChannel(d.text("path"), d.text("name"), d.text("pic"))
+            Deed.twitch -> m.open(Page.Twitch(d.text("login")))
+            Deed.screen -> m.open(Page.Told(d.text("name"), d.text("id"), d.text("title")))
             Deed.scan -> m.act.scanCode()
             Deed.showCode -> l.show()
             Deed.hideCode -> l.hide()

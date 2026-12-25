@@ -16,6 +16,8 @@ await tap('Change Recorded on this device', 0.94, 0.41); await sleep(1500); shot
 await tap('Stats', 0.7, 0.94); await sleep(4000); shot('stats-overview'); said('stats'); sh('input swipe 540 1700 540 500 300'); await sleep(1500); shot('stats-overview-2');
 sh('input swipe 540 500 540 1900 200'); await sleep(1200);
 for (const s of ['Top', 'When', 'Insights', 'History']) { await tap(s, 0.5, 0.15); await sleep(2500); shot('stats-' + s.toLowerCase()); }
+await tap('Filter', 0.92, 0.08); await sleep(2000); shot('stats-filter'); await tap('Videos', 0.4, 0.3); await sleep(1500); shot('stats-filter-videos'); sh('input keyevent KEYCODE_BACK'); await sleep(1500);
+await tap('Top', 0.4, 0.15); await sleep(2000); sh('input tap 540 900'); await sleep(2500); shot('channel-own'); sh('input keyevent KEYCODE_BACK'); await sleep(1200);
 await tap('You', 0.5, 0.94); await sleep(2500); shot('you-filled'); await tap('Who is live now', 0.7, 0.42); await sleep(6000); shot('twitch'); await tap('Back', 0.08, 0.08); await sleep(1000);
 await tap('Search YouTube', 0.4, 0.08); await sleep(1500); sh('input text kosmos'); sh('input keyevent KEYCODE_ENTER'); await sleep(12000); shot('search'); said('search');
 await tap('Shorts', 0.3, 0.94); await sleep(1500); await state('shorts-1s'); await sleep(4000); await clip('/shorts', '#shorts-player', 360, 640); await sleep(1000); await state('shorts-clip'); said('shorts');

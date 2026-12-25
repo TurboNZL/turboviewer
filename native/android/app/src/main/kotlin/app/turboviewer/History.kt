@@ -20,50 +20,22 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-class Bar(val label: String, val full: String, val value: Double)
-class Insight(val title: String, val text: String, val value: String, val needs: String)
-private fun JSONArray?.numbers(): List<Double> = if (this == null) emptyList() else (0 until length()).map { optDouble(it, 0.0) }
+/** The few figures the You page and a channel's head still take from the core as numbers; the Stats screen itself is described by the core. */
 class Stats(o: JSONObject) {
     private val s = o.getJSONObject("stats")
-    val byMs = o.optBoolean("byMs"); val active = o.optInt("active"); val total = o.optInt("total")
-    val plays = s.optInt("plays"); val ms = s.optDouble("ms", 0.0); val exact = s.optInt("exactPlays"); val videos = s.optInt("distinctVideos"); val channels = s.optInt("distinctChannels")
-    val days = s.optInt("daysActive"); val perDay = s.optDouble("avgMsPerDay", 0.0); val streak = s.optInt("currentStreak"); val longest = s.optJSONObject("longestStreak")?.optInt("days") ?: s.optInt("longestStreak")
-    val topVideos = Top.all(s.optJSONArray("topVideos")); val topChannels = Top.all(s.optJSONArray("topChannels")); val topCategories = Top.all(s.optJSONArray("topCategories"))
-    /** Time by hour of the day (when times are known), watches by weekday from Monday, and watches by weekday and hour. */
-    val hours = s.optJSONArray("byHour").numbers(); val weekdays = s.optJSONArray("byWeekday").numbers()
-    val week = s.optJSONArray("clock").let { a -> if (a == null) emptyList() else (0 until a.length()).map { a.optJSONArray(it).numbers() } }
-    val months = s.optJSONArray("byMonth").objects().map { it.text("month") to if (byMs) it.optDouble("ms", 0.0) else it.optDouble("plays", 0.0) }
-    val kinds = listOf("video" to "Videos", "short" to "Shorts", "live" to "Live").map { (k, name) -> name to (s.optJSONObject("kinds")?.optJSONObject(k)?.optInt("plays") ?: 0) }
-    val sittings = s.optJSONObject("sessions")?.optInt("count") ?: 0; val longestSitting = s.optJSONObject("sessions")?.optDouble("longestMs", 0.0) ?: 0.0
-    val thisDay = s.optJSONArray("onThisDay").objects().map { Triple(it.optInt("year"), it.optInt("plays"), it.text("top")) }
-    val unit = o.optJSONObject("series")?.text("unit").orEmpty()
-    val series = o.optJSONObject("series")?.optJSONArray("points").objects().map { Bar(it.text("label"), it.text("full"), it.optDouble("value", 0.0)) }
+    val plays = s.optInt("plays"); val ms = s.optDouble("ms", 0.0); val channels = s.optInt("distinctChannels"); val topChannels = Top.all(s.optJSONArray("topChannels"))
 }
-/** An imported file, or what this device recorded. */
 /** What was watched: the numbers, the list, the files it came from. */
 class History(private val m: Model) {
     private val data = m.data
-    var filter by mutableStateOf(Filter())
-    var stats by mutableStateOf<Stats?>(null); private set
-    var insights by mutableStateOf<List<Insight>?>(null); private set
-    var watches by mutableStateOf<List<Watch>>(emptyList()); private set
-    var total by mutableStateOf(0); private set
     var recent by mutableStateOf<List<Watch>>(emptyList()); private set
     var today by mutableStateOf<Stats?>(null); private set
-    var accounts by mutableStateOf<List<String>>(emptyList()); private set
     /** What an import, restore or check is doing, in words; "" when nothing is. */
     var doing by mutableStateOf(""); private set
     var error by mutableStateOf("")
 
     private suspend fun <T> tried(f: suspend () -> T): T? = try { f() } catch (e: CoreError) { error = e.message.orEmpty(); null }
 
-    suspend fun loadStats() { tried { stats = Stats(data.ask("stats", json("filter" to filter.json(), "top" to 100))) } }
-    suspend fun loadInsights() { tried { insights = data.ask("insights", json("filter" to filter.json())).optJSONArray("insights").objects().map { Insight(it.text("title"), it.text("text"), it.text("value"), it.text("needs")) } } }
-    suspend fun loadWatches(more: Boolean = false) = tried {
-        val r = data.ask("history", json("filter" to filter.json(), "offset" to (if (more) watches.size else 0), "limit" to 100))
-        val got = r.optJSONArray("watches").objects().mapNotNull { w -> w.optJSONObject("watch")?.let { Watch.of(it, w.text("day")) } }
-        watches = if (more) (watches + got).distinctBy { it.id } else got; total = r.optInt("total")
-    }
     suspend fun loadToday() {
         val f = Filter(platform = "all", minMs = 0)
         tried { recent = data.ask("history", json("filter" to f.json(), "limit" to 12)).optJSONArray("watches").objects().mapNotNull { w -> w.optJSONObject("watch")?.let { Watch.of(it, w.text("day")) } }.distinctBy { it.videoId } }
@@ -71,13 +43,10 @@ class History(private val m: Model) {
         tried { today = Stats(data.ask("stats", json("filter" to f.copy(range = "custom", from = d, to = d).json(), "top" to 3))) }
     }
     /** The watches of one channel, video or category, for its own screen. */
-    suspend fun statsOf(text: String): Stats? = tried { Stats(data.ask("stats", json("filter" to filter.copy(text = text).json(), "top" to 30))) }
-    suspend fun loadGroups() { tried { val r = data.ask("groups"); accounts = r.optJSONArray("accounts").objects().map { it.text("name") }.filter { it.isNotEmpty() } } }
-
+    suspend fun statsOf(text: String): Stats? = tried { Stats(data.ask("stats", json("filter" to Filter(platform = "all", minMs = 0, text = text).json(), "top" to 30))) }
     /** Something the core does to the history, with words for meanwhile and after. */
-    fun change(what: String, name: String, args: JSONObject, said: String) { m.scope.launch { doing = what; error = ""; tried { data.ask(name, args); data.changed(); loadGroups(); if (said.isNotEmpty()) m.say(said) }; doing = "" } }
-    fun remove(w: Watch) = m.scope.launch { tried { data.ask("remove", json("ids" to JSONArray().put(w.id))); data.store.remove(JSONArray().put(w.id).toString()); watches = watches - w; total--; data.changed() } }
-    fun clear() { m.scope.launch { doing = "Deleting"; data.clear(); loadGroups(); doing = ""; m.say("The history on this phone is deleted") } }
+    fun change(what: String, name: String, args: JSONObject, said: String) { m.scope.launch { doing = what; error = ""; tried { data.ask(name, args); data.changed(); if (said.isNotEmpty()) m.say(said) }; doing = "" } }
+    fun clear() { m.scope.launch { doing = "Deleting"; data.clear(); doing = ""; m.say("The history on this phone is deleted") } }
 
     // ---- files ----
     /** A sealed backup waiting for its password. */
@@ -94,7 +63,7 @@ class History(private val m: Model) {
                     val r = data.ask("takeout", json("name" to name, "size" to size, "text" to text, "account" to ""))
                     m.say("Added ${many(r.optInt("added"), "watch", "watches")} of ${"%,d".format(r.optInt("found"))} in the file")
                 } else restore(text, "")
-                data.changed(); loadGroups()
+                data.changed()
             } catch (e: CoreError) { error = e.message.orEmpty() } catch (e: java.io.IOException) { error = "The file could not be read." } catch (e: OutOfMemoryError) { error = "The file is too big for this phone." }
             doing = ""
         }
@@ -112,7 +81,7 @@ class History(private val m: Model) {
         if (r.optBoolean("needsPass")) { locked = text; return }
         locked = null; m.say("Added ${many(r.optInt("added"), "watch", "watches")} from the backup")
     }
-    fun unlock(pass: String) { val t = locked ?: return; m.scope.launch { doing = "Opening the backup"; error = ""; tried { restore(t, pass); data.changed(); loadGroups() }; doing = "" } }
+    fun unlock(pass: String) { val t = locked ?: return; m.scope.launch { doing = "Opening the backup"; error = ""; tried { restore(t, pass); data.changed() }; doing = "" } }
     fun backup(to: Uri, pass: String) {
         m.scope.launch {
             doing = "Writing the backup"; error = ""

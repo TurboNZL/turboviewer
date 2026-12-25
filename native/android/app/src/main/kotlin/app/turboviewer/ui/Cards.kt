@@ -34,6 +34,7 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -225,4 +226,12 @@ private fun ChannelHead(m: Model, l: Page.Listing) {
             mine?.topChannels?.firstOrNull { it.channelId == id }?.let { Small("You watched ${app.turboviewer.many(it.plays, "video")}" + if (it.ms > 0) ", ${app.turboviewer.span(it.ms)}" else "") }
         }
     }
+}
+
+/** The password question outside Settings, after choosing a file on an empty screen. */
+@Composable
+fun Unlock(m: Model) {
+    if (m.history.locked == null) return
+    var pass by remember { mutableStateOf("") }
+    Ask({ m.history.locked = null }, "This backup has a password", R.drawable.ic_l_shield, confirm = { KButton("Open", strong = true, enabled = pass.isNotEmpty()) { m.history.unlock(pass) } }) { KField(pass, { pass = it }, "Password", hide = PasswordVisualTransformation()) }
 }
