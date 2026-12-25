@@ -117,7 +117,7 @@ public final class AppUpdater {
                     }
                 });
                 set(new State("ready", version, 100, null));
-            } catch (UnknownHostException e) {
+            } catch (UnknownHostException | java.net.ConnectException | java.net.SocketTimeoutException e) {
                 set(new State("error", null, -1, "No connection to GitHub. Check the phone's internet."));
             } catch (IOException | JSONException | IllegalStateException e) {
                 set(new State("error", null, -1, e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));

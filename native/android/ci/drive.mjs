@@ -17,9 +17,9 @@ if (process.env.OLD) {
 }
 adb('install', '-r', apk); sh(`pm grant ${APP} android.permission.POST_NOTIFICATIONS`); adb('logcat', '-c'); sh('cmd uimode night yes');
 const open = (link = '') => sh(`am start -n ${APP}/app.turboviewer.MainActivity ${link && `-a android.intent.action.VIEW -d "${link}"`}`);
-open(); await sleep(6000); shot('start'); await sleep(18_000); await state('home'); said('home');
+console.log('DNS', sh('ping -c 1 -W 2 api.github.com | head -1')); open(); await sleep(6000); shot('start'); await sleep(18_000); await state('home'); said('home');
 if (brought) { await tap('Settings', 0.9, 0.94); await sleep(2000); shot('taken-over'); sh('input swipe 540 1900 540 300 300'); sh('input swipe 540 1900 540 300 300'); await sleep(1500); shot('taken-over-about'); const t = texts().map((x) => x.t).join(' '); check('the web app\'s history is here', t.replace(/,/g, '').includes(`${brought} watches`), (/It holds [^.]*/.exec(t) || [])[0]);
-  const look = (() => { try { return adb('shell', `su 0 sqlite3 /data/data/${APP}/databases/turboviewer.db "select v from meta where k='nativeLook'"`).toString().trim(); } catch { return 'not readable'; } })(); check('and its look', /groove/.test(look) && /blue/.test(look), look); sh('input swipe 540 500 540 2100 200'); sh('input swipe 540 500 540 2100 200'); await sleep(800); await tap('Look for an update', 0.3, 0.8); }
+  const look = (() => { try { return adb('shell', `su 0 sqlite3 /data/data/${APP}/databases/turboviewer.db "select v from meta where k='nativeLook'"`).toString().trim(); } catch { return 'not readable'; } })(); check('and its look', /groove/.test(look) && /blue/.test(look), look); sh('input swipe 540 500 540 2100 200'); sh('input swipe 540 500 540 2100 200'); await sleep(800); }
 for (const [name, x] of [['You', 0.5], ['Stats', 0.7], ['Settings', 0.9]]) { await tap(name, x, 0.94); await sleep(2500); shot(name.toLowerCase()); said(name); }
 for (const s of ['Expressive', 'Groove', 'Jam', 'Play', 'Wired', 'Liquid Glass']) { await tap(s, 0.5, 0.4); await sleep(1500); shot('style-' + s.toLowerCase().replace(' ', '-')); }
 sh('input swipe 540 1800 540 500 400'); await sleep(1500); shot('settings-more'); sh('input swipe 540 500 540 2100 200'); await sleep(1200);
@@ -68,8 +68,8 @@ sh('settings put system user_rotation 0'); await sleep(3000); shot('upright-agai
 { const { spawn } = await import('node:child_process');
   for (const s of ['Expressive', 'Groove', 'Jam', 'Play', 'Wired', 'Liquid Glass']) {
     sh('input swipe 540 250 540 1300 250'); await sleep(1200); await tap('Settings', 0.9, 0.94); await sleep(1200); await tap('Appearance', 0.15, 0.14); await sleep(600); await tap(s, 0.5, 0.4); await sleep(1200); await tap('Open the video', 0.75, 0.8); await sleep(1500);
-    sh('input tap 200 420'); await sleep(700); const b = texts().find((x) => x.t === 'Seek')?.b; if (!b) { console.log('no seek bar for', s); shot('seek-missing'); continue; }
-    sh('input tap 200 420'); await sleep(500); sh('input tap 200 420'); await sleep(500); shot('seek-' + s.slice(0, 6).toLowerCase());
-    const y = (b[1] + b[3]) >> 1; spawn('adb', ['shell', `input swipe 300 ${y} 700 ${y} 2500`]); await sleep(1500); shot('seek-' + s.slice(0, 6).toLowerCase() + '-held'); await sleep(1800); } }
+    const n = s.slice(0, 6).toLowerCase(), y = 660; // asking for the texts takes longer than the controls stay
+    sh('input tap 200 420'); await sleep(600); shot('seek-' + n);
+    await sleep(3500); sh('input tap 200 420'); await sleep(300); const held = spawn('adb', ['shell', `input swipe 300 ${y} 700 ${y} 3500`]); await sleep(1800); shot('seek-' + n + '-held'); await new Promise((r) => held.on('close', r)); await sleep(3500); } }
 sh('input keyevent KEYCODE_HOME'); await sleep(3000); shot('watch-pip'); await sleep(4000); shot('watch-pip-later');
 finish();
