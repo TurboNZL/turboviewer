@@ -7,7 +7,14 @@ Read this first, then `PROJECT_BRIEF.md`. This file is the running state and dec
 - **Whole screen**: `wholeScreen()` draws under the bars and the camera cutout (landscape was 867x364 of 915x412).
 - **YouTube's page never shows round its player**: class `tv-bare` from the first moment (content-android.ts `deskPage`); its refusals are read out ("YouTube says: ...", `refusal()` in watch-page.ts). A page that did not load is asked for again.
 - **Shorts black on the owner's phone (works in picture in picture): NOT reproduced.** Fixed what could cause it: the Short's layout was lost when YouTube replaced its page's head (seen, now put back), a hardware video layer (a guess: `filter:brightness(1.0001)`), left-over state of the view. The diagnostics report has `shorts-seen` with what the view was doing.
-- **Next: the native app** on branch `claude/native` (Rust core, plugin engine, Compose).
+- **The native app** is on branch `claude/native` (this branch), see below.
+
+**The native app (25 Dec, branch `claude/native`, workflow `native-app.yml`: tests, the APK, a run on an emulator with pictures; publishes nothing):**
+- `native/core` (tv-core: history, stats, sealing, linked devices), `native/plugins` (JS plugins in QuickJS; goes to turboengine later), `native/jni` (one `Rust.core(name, json)`), `native/screens` (**a screen as data**, knows no app; README there), `native/android` (Compose; three hidden WebViews for YouTube in `Tube.kt`; the kit is an UNEDITED snapshot of TurboKeep's, `scripts/kit-snapshot.sh`).
+- **Owner's rule: build it once.** What is on a screen, its words, formatted numbers, menus and choices, and what they do are decided in `native/core` (`settings.rs`, `stats_screen.rs`, `you.rs`); `ui/Painter.kt` only draws the parts and `Described.kt` does the deeds. A new setting, label or menu entry goes in the core, never in Kotlin. `Kinds.kt` is written by `WRITE=1 cargo test -p tv-core --test screens`; a part no painter branch draws does not compile.
+- Still in Kotlin: the player, Shorts, picture in picture, YouTube's lists (platform code), and the notifications, Twitch, search and comments screens (to move or to stay, one at a time).
+- Installs beside the released app as `turbonzl.turboviewer.next`. Test APKs go on `TurboNZL/turboui` releases, never this repo's. History comes over by backup file (Settings > Data > Choose a file).
+- `native/core/tests/vectors.json` is written by `test/vectors.test.ts` from the extension's code: both must give the same answers.
 
 **24 Dec, the big pass (first one TESTED ON REAL youtube.com and m.youtube.com: this box reaches them; Chromium is in ~/.cache/ms-playwright, Playwright in /usr/lib/node_modules; signed out, no phone):**
 - **Phone never shows m.youtube.com.** `Policy.pageKind`: only `watch`/`shorts` under our screens and `signin` may be drawn (`neverShown`, `coverYoutube`, also while a page loads); everything else opens as our own list (`stats.ts openPath`), loaded in `ytFeed` (which had NO page scripts until now). `ytFallback` is gone; anything we have no screen for opens in the phone's browser when tapped.

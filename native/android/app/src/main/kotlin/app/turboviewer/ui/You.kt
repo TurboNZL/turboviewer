@@ -30,48 +30,8 @@ import app.turboviewer.R
 import kotlinx.coroutines.launch
 import turbonzl.kit.*
 
-private class Way(val title: String, val under: String, val icon: Int, val go: (Model) -> Unit)
-private val WAYS = listOf(
-    Way("Subscriptions", "New videos from your channels", R.drawable.ic_l_rss) { it.openPath("/feed/subscriptions") },
-    Way("Watch later", "Saved for later", R.drawable.ic_l_clock) { it.openPath("/playlist?list=WL", "Watch later") },
-    Way("Liked videos", "Everything you liked", R.drawable.ic_l_heart) { it.openPath("/playlist?list=LL", "Liked videos") },
-    Way("Playlists", "Your own and saved ones", R.drawable.ic_l_list_video) { it.openPath("/feed/playlists") },
-    Way("YouTube’s history", "What YouTube remembers", R.drawable.ic_l_history) { it.openPath("/feed/history") },
-    Way("Twitch", "Who is live now", R.drawable.ic_l_tv) { it.open(Page.Twitch()) },
-)
-
-@Composable
-fun YouPage(m: Model, room: PaddingValues) {
-    val h = m.history
-    val state = rememberLazyGridState()
-    LaunchedEffect(m.data.version, m.data.ready) { if (m.data.ready) h.loadToday() }
-    LaunchedEffect(m.toTop) { if (m.toTop > 0) state.animateScrollToItem(0) }
-    Grid(state, room) {
-        whole("ways") {
-            BoxWithConstraints {
-                val across = if (maxWidth > 700.dp) 3 else 2
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { for (row in WAYS.chunked(across)) Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) { for (w in row) Column(Modifier.weight(1f).fillMaxHeight().card().clip(RoundedCornerShape(LocalLook.current.card)).clickable { w.go(m) }.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { Glyph(w.icon, null, Modifier.size(22.dp), LocalPalette.current.accent); Text(w.title, style = MaterialTheme.typography.titleSmall); Small(w.under) } } }
-            }
-        }
-        h.today?.let { t -> whole("today") { Section("Today") {
-            if (t.plays == 0) Small("Nothing yet.") else Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) { Number("%,d".format(t.plays), if (t.plays == 1) "watch" else "watches"); if (t.ms > 0) Number(span(t.ms), "watched"); Number("%,d".format(t.channels), if (t.channels == 1) "channel" else "channels") }
-        } } }
-        if (h.recent.isNotEmpty()) whole("recent") { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Watched recently", Modifier.padding(start = 6.dp, top = 6.dp), style = MaterialTheme.typography.titleMedium)
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(h.recent.filter { !it.twitch }, { it.id }) { w -> Column(Modifier.width(190.dp).card().clip(RoundedCornerShape(LocalLook.current.card)).clickable { m.openPath(w.path) }) { Picture(if (m.flag("thumbs", true)) thumbOf(w.videoId) else "", Modifier.fillMaxWidth().aspectRatio(16 / 9f)); Column(Modifier.padding(10.dp)) { Text(w.title, style = MaterialTheme.typography.labelLarge, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis); Small(w.channel) } } } }
-        } }
-        whole("accounts") { Accounts(m) }
-    }
-}
-
 @Composable
 fun Number(big: String, small: String) = Column { Text(big, style = MaterialTheme.typography.headlineSmall); Small(small) }
-
-@Composable
-fun Accounts(m: Model) = Section("Accounts") {
-    Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("YouTube", style = MaterialTheme.typography.titleSmall); Small(if (m.signedIn) "Signed in" else "Not signed in") }; KButton(if (m.signedIn) "Switch account" else "Sign in", strong = !m.signedIn) { m.signIn(m.signedIn) } }
-    Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("Twitch", style = MaterialTheme.typography.titleSmall); Small(if (m.twitch.signedIn) "Signed in" else "Not signed in") }; KButton(if (m.twitch.signedIn) "Open Twitch" else "Sign in") { m.open(Page.Twitch().apply { site = if (m.twitch.signedIn) "https://m.twitch.tv/" else "https://m.twitch.tv/login" }) } }
-}
 
 @Composable
 fun BellPage(m: Model, room: PaddingValues) {

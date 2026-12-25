@@ -31,6 +31,10 @@ pub struct Section { pub id: String, pub title: String, pub parts: Vec<Part>, #[
 #[derive(Clone, Debug, Serialize)]
 pub struct Sheet { pub title: String, #[serde(skip_serializing_if = "Option::is_none")] pub button: Option<Button>, pub parts: Vec<Part>, pub close: Act }
 #[derive(Clone, Debug, Serialize)]
+pub struct Link { pub title: String, pub note: String, pub icon: Icon, pub act: Act }
+#[derive(Clone, Debug, Serialize)]
+pub struct Tile { pub title: String, pub note: String, pub picture: Picture, #[serde(skip_serializing_if = "Option::is_none")] pub act: Option<Act> }
+#[derive(Clone, Debug, Serialize)]
 pub struct Number { pub big: String, pub small: String }
 /// `said`: what a touch on it tells.
 #[derive(Clone, Debug, Serialize)]
@@ -78,7 +82,7 @@ names! {
     /// How words or a button look: `Strong` is the one thing to do here, `Figure` the number a card is about, `Bad` an error or something that cannot be undone.
     Tone { Plain, Quiet, Title, Big, Figure, Strong, Bad }
     /// Lucide's names.
-    Icon { ChartColumn, EyeOff, Filter, History, Link2, Plus, Shield, Trash2, UserRound }
+    Icon { ChartColumn, Clock, EyeOff, Filter, Heart, History, Link2, ListVideo, Plus, Rss, Shield, Trash2, Tv, UserRound }
 }
 
 #[derive(Clone, Debug, Serialize, VariantNames)]
@@ -114,6 +118,10 @@ pub enum Part {
     Meter { label: String, note: String, share: f64 },
     /// Something watched or someone followed, with its picture: a line of a list.
     Media { title: String, note: String, #[serde(skip_serializing_if = "String::is_empty")] rank: String, #[serde(skip_serializing_if = "Option::is_none")] picture: Option<Picture>, #[serde(skip_serializing_if = "Option::is_none")] share: Option<f64>, #[serde(skip_serializing_if = "Option::is_none")] act: Option<Act>, #[serde(skip_serializing_if = "Vec::is_empty")] menu: Vec<MenuItem> },
+    /// Places to go, as a table of cards.
+    Links { links: Vec<Link> },
+    /// Things with their pictures in one line that scrolls sideways.
+    Shelf { items: Vec<Tile> },
     /// There is nothing here, and why.
     Blank { icon: Icon, text: String },
 }

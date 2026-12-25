@@ -135,7 +135,7 @@ private fun Shell(m: Model, menus: Menus) {
                         is Page.Bell -> BellPage(m, room)
                         is Page.Twitch -> TwitchPage(m, page, room)
                         is Page.Told -> DescribedPage(m, page.name, room, page.id)
-                        null -> when (tab) { Tab.HOME, Tab.SHORTS -> HomePage(m, room); Tab.YOU -> YouPage(m, room); Tab.STATS -> DescribedPage(m, "stats", room); Tab.SETTINGS -> DescribedPage(m, "settings", room) }
+                        null -> when (tab) { Tab.HOME, Tab.SHORTS -> HomePage(m, room); Tab.YOU -> DescribedPage(m, "you", room); Tab.STATS -> DescribedPage(m, "stats", room); Tab.SETTINGS -> DescribedPage(m, "settings", room) }
                     }
                 }
             }

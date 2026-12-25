@@ -43,6 +43,9 @@ fn every_action_on_every_tab_is_answered() {
         for p in s["sheet"]["parts"].as_array().unwrap().iter().filter(|p| p["part"] == "choices") { for o in p["options"].as_array().unwrap() { use_it(&mut c, &p["act"], o["id"].clone()); stats(&mut c); } use_it(&mut c, &p["act"], p["on"].clone()); }
     }
     let s = call(&mut c, "screen", json!({ "name": "channel", "id": some["key"], "now": now, "kept": {} })); assert_eq!(parts(&s)[0]["title"], some["name"]);
+    let last = v["watches"].as_array().unwrap().iter().filter_map(|w| w["ts"].as_f64()).fold(0.0, f64::max);
+    let s = call(&mut c, "screen", json!({ "name": "you", "now": last, "kept": {}, "app": app() })); kinds.extend(parts(&s).iter().map(|p| p["part"].as_str().unwrap().to_string())); assert_eq!(parts(&s)[1]["part"], "numbers", "today has figures");
+    let mut all = vec![]; acts(&s, &mut all); assert!(all.len() > 12); for x in &all { let r = call(&mut c, "act", json!({ "name": "you", "act": x["act"], "of": x["of"] })); assert_eq!(r["deeds"].as_array().map(Vec::len), Some(1), "{x} gave {r}"); }
     use_it(&mut c, &act_json("filter", json!("kind")), json!("live")); use_it(&mut c, &act_json("filter", json!("text")), json!("no such thing")); kinds.extend(parts(&stats(&mut c)).iter().map(|p| p["part"].as_str().unwrap().to_string()));
     assert_eq!(kinds, Part::VARIANTS.iter().map(|x| x.to_string()).collect(), "a part nobody uses, or one that was not tried");
 }

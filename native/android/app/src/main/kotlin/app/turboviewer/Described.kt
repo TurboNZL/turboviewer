@@ -56,6 +56,7 @@ class Described(private val m: Model) {
             Deed.stopLookUp -> h.stopCheck()
             Deed.visit -> when (val p = d.text("place")) { "twitch" -> m.open(Page.Twitch()); "twitchSite" -> m.open(Page.Twitch().apply { site = "https://m.twitch.tv/" }); "twitchSignIn" -> m.open(Page.Twitch().apply { site = "https://m.twitch.tv/login" }); "signIn" -> m.signIn(false); "switchAccount" -> m.signIn(true); else -> m.say("This app has no place $p") }
             Deed.play -> m.openPath(d.text("path"))
+            Deed.list -> m.openPath(d.text("path"), d.text("title"))
             Deed.channel -> m.openChannel(d.text("path"), d.text("name"), d.text("pic"))
             Deed.twitch -> m.open(Page.Twitch(d.text("login")))
             Deed.screen -> m.open(Page.Told(d.text("name"), d.text("id"), d.text("title")))

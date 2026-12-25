@@ -12,3 +12,8 @@ The names of all parts, tones, icons and deeds are written as Kotlin enums by a 
 
 ## What belongs here
 A part is worth adding when a second screen needs it. Things only one platform can draw (the video, Shorts, YouTube's own pages) stay platform code. Leave a screen as it is when describing it makes it worse, and say so.
+
+## Adding a screen
+1. In the core: a function that builds the `Screen`, and one that turns an `Act` into deeds. State that only matters while the app runs (the tab, a filter) lives in the core too.
+2. Name it in `Core::run` under `screen` and `act`. A painter then shows it with one line (`DescribedPage(m, "name", room)`).
+3. In `core/tests/screens.rs`: every action on the screen must be answered, and every kind of part must appear somewhere.

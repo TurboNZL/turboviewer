@@ -10,6 +10,7 @@ pub mod settings;
 pub mod share;
 pub mod stats;
 pub mod stats_screen;
+pub mod you;
 
 use books::ImportInfo;
 use filter::Filter;
@@ -120,9 +121,9 @@ impl Core {
             "screenKeys" => json!({ "keys": settings::KEYS }),
             "screen" => match text(a, "name") {
                 "settings" => json!(self.settings(a).screen(&self.settings_tab)),
-                n => { let vis = books::visible(&self.watches, &self.imports); let w = stats_screen::World { watches: &vis, all: &self.watches, kept: &a["kept"], tz: &self.tz, now }; match n { "stats" => json!(w.screen(&self.stats)), "channel" => json!(w.channel(&self.stats, text(a, "id"))), _ => return Err(format!("the core has no screen \"{n}\"")) } }
+                n => { let vis = books::visible(&self.watches, &self.imports); let w = stats_screen::World { watches: &vis, all: &self.watches, kept: &a["kept"], tz: &self.tz, now }; match n { "stats" => json!(w.screen(&self.stats)), "you" => json!(you::screen(&vis, &a["kept"], &a["app"], &self.tz, now)), "channel" => json!(w.channel(&self.stats, text(a, "id"))), _ => return Err(format!("the core has no screen \"{n}\"")) } }
             },
-            "act" => json!({ "deeds": match (text(a, "name"), text(a, "act")) { ("settings", "tab") => { self.settings_tab = text(a, "value").into(); vec![] } ("settings", _) => self.settings(a).act(a)?, ("stats", _) => self.stats.act(a)?, _ => stats_screen::go(a)? } }),
+            "act" => json!({ "deeds": match (text(a, "name"), text(a, "act")) { ("settings", "tab") => { self.settings_tab = text(a, "value").into(); vec![] } ("settings", _) => self.settings(a).act(a)?, ("stats", _) => self.stats.act(a)?, ("you", _) => you::go(a)?, _ => stats_screen::go(a)? } }),
             _ => return Err(format!("the core has no \"{name}\"")),
         })
     }

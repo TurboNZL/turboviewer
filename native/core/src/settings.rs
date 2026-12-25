@@ -12,16 +12,21 @@ pub const QUALITIES: [(&str, &str); 9] = [("auto", "Auto"), ("hd2160", "4K"), ("
 
 pub struct World<'a> { pub kept: &'a Value, pub app: &'a Value, pub watches: &'a [Watch], pub imports: &'a [ImportInfo], pub unread: usize, pub tz: &'a Tz }
 
+pub fn accounts(app: &Value) -> Section {
+    let row = |name: &str, on: bool, yes: (&str, &str), no: (&str, &str)| { let (l, p) = if on { yes } else { no }; Part::Row { title: name.into(), note: if on { "Signed in" } else { "Not signed in" }.into(), buttons: vec![button(l, act("visit").of(json!(p))).tone(if on { Tone::Plain } else { Tone::Strong })], menu: vec![] } };
+    section("accounts", "Accounts", vec![row("YouTube", app["signedIn"] == true, ("Switch account", "switchAccount"), ("Sign in", "signIn")), row("Twitch", app["twitchIn"] == true, ("Open Twitch", "twitchSite"), ("Sign in", "twitchSignIn"))])
+}
+
 impl World<'_> {
     fn flag(&self, k: &str, otherwise: bool) -> bool { self.kept[k].as_bool().unwrap_or(otherwise) }
 
     pub fn screen(&self, tab: &str) -> Screen {
         let sections = match tab {
-            "youtube" => vec![self.video(), self.captions(), self.accounts()],
+            "youtube" => vec![self.video(), self.captions(), accounts(self.app)],
             "twitch" => vec![section("twitch", "Twitch", vec![
                 switch("Tell me when a channel I watch goes live", self.app["alerts"] == true, act("switch").of(json!("alerts"))),
                 quiet("Twitch is asked every 15 minutes, about the channels you watched most and, when you are signed in, the ones you follow."),
-                button("Who is live", act("open").of(json!("twitch"))).part(),
+                button("Who is live", act("visit").of(json!("twitch"))).part(),
             ])],
             "data" => vec![self.bring_in(), self.files(), self.backup(), self.look_up(), self.recording()],
             "devices" => vec![self.pair(), self.peers()],
@@ -65,10 +70,6 @@ impl World<'_> {
         p.push(row("Background strength", "bgOpacity"));
         if own("bgOpacity") { p.push(Part::Slider { label: "Background strength".into(), value: c["bgOpacity"].as_f64().unwrap_or(0.0), min: 0.0, max: 100.0, act: set("bgOpacity") }); }
         section("captions", "Captions", p)
-    }
-    fn accounts(&self) -> Section {
-        let row = |name: &str, on: bool, yes: (&str, &str), no: (&str, &str)| { let (l, p) = if on { yes } else { no }; Part::Row { title: name.into(), note: if on { "Signed in" } else { "Not signed in" }.into(), buttons: vec![button(l, act("open").of(json!(p))).tone(if on { Tone::Plain } else { Tone::Strong })], menu: vec![] } };
-        section("accounts", "Accounts", vec![row("YouTube", self.app["signedIn"] == true, ("Switch account", "switchAccount"), ("Sign in", "signIn")), row("Twitch", self.app["twitchIn"] == true, ("Open Twitch", "twitchSite"), ("Sign in", "twitchSignIn"))])
     }
 
     // ---------- the history's files ----------
@@ -162,7 +163,7 @@ impl World<'_> {
             "captionOwn" => caption(&word(of), None, on),
             "caption" => if of.is_object() { caption(s(of, "k"), Some(of["v"].clone()), true) } else { caption(&word(of), Some(match value.as_f64() { Some(n) => json!(N(round(n))), None => value.clone() }), true) },
             "name" => { let k = of.as_str().filter(|k| ["device", "account"].contains(k)).ok_or("no such name")?; let mut d = keep(k, json!(word(value).trim())); d.push(Deed::Say { text: "Saved. It counts from the next video.".into() }); d }
-            "open" => vec![Deed::Visit { place: word(of) }],
+            "visit" => vec![Deed::Visit { place: word(of) }],
             "chooseFile" => vec![Deed::ChooseFile {}],
             "backup" => vec![Deed::SaveBackup { pass: field("backupPass") }],
             "unlock" => vec![Deed::Unlock { pass: Some(field("unlock")) }],

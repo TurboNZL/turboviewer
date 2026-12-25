@@ -28,20 +28,12 @@ class Stats(o: JSONObject) {
 /** What was watched: the numbers, the list, the files it came from. */
 class History(private val m: Model) {
     private val data = m.data
-    var recent by mutableStateOf<List<Watch>>(emptyList()); private set
-    var today by mutableStateOf<Stats?>(null); private set
     /** What an import, restore or check is doing, in words; "" when nothing is. */
     var doing by mutableStateOf(""); private set
     var error by mutableStateOf("")
 
     private suspend fun <T> tried(f: suspend () -> T): T? = try { f() } catch (e: CoreError) { error = e.message.orEmpty(); null }
 
-    suspend fun loadToday() {
-        val f = Filter(platform = "all", minMs = 0)
-        tried { recent = data.ask("history", json("filter" to f.json(), "limit" to 12)).optJSONArray("watches").objects().mapNotNull { w -> w.optJSONObject("watch")?.let { Watch.of(it, w.text("day")) } }.distinctBy { it.videoId } }
-        val d = java.time.LocalDate.now().toString()
-        tried { today = Stats(data.ask("stats", json("filter" to f.copy(range = "custom", from = d, to = d).json(), "top" to 3))) }
-    }
     /** The watches of one channel, video or category, for its own screen. */
     suspend fun statsOf(text: String): Stats? = tried { Stats(data.ask("stats", json("filter" to Filter(platform = "all", minMs = 0, text = text).json(), "top" to 30))) }
     /** Something the core does to the history, with words for meanwhile and after. */

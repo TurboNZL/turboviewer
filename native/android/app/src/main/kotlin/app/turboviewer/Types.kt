@@ -73,13 +73,6 @@ data class Top(val key: String, val label: String, val sub: String, val plays: I
     companion object { fun all(a: JSONArray?) = a.objects().map { Top(it.text("key"), it.text("label"), it.text("sub"), it.optInt("plays"), it.optDouble("ms", 0.0), it.text("videoId"), it.text("channelId"), it.text("pic")) } }
 }
 
-data class Watch(val id: String, val videoId: String, val title: String, val channel: String, val channelId: String, val kind: String, val platform: String, val ts: Long, val ms: Double, val source: String, val avatar: String, val account: String, val device: String, val day: String) {
-    val twitch get() = platform == "twitch"
-    val path get() = if (kind == "short") "/shorts/$videoId" else "/watch?v=$videoId"
-    companion object { fun of(o: JSONObject, day: String = "") = Watch(o.text("id"), o.text("videoId"), o.text("title"), o.text("channel"), o.text("channelId"), o.text("kind"), o.text("platform"), o.optDouble("ts", 0.0).toLong(), o.optDouble("ms", 0.0), o.text("source"), o.text("avatar"), o.text("account"), o.text("device"), day) }
-}
-
-fun thumbOf(videoId: String): String = if (Regex("[\\w-]{11}").matches(videoId)) "https://i.ytimg.com/vi/$videoId/mqdefault.jpg" else ""
 fun clock(s: Double): String { val n = s.coerceIn(0.0, 360_000.0).toInt(); return if (n >= 3600) "%d:%02d:%02d".format(n / 3600, n / 60 % 60, n % 60) else "%d:%02d".format(n / 60, n % 60) }
 /** "3 h 12 min", "45 min", "20 s" */
 fun span(ms: Double): String { val m = (ms / 60_000).toInt(); return when { m >= 60 -> "%,d h".format(m / 60) + if (m < 6000 && m % 60 > 0) " ${m % 60} min" else ""; m > 0 -> "$m min"; else -> "${(ms / 1000).toInt()} s" } }

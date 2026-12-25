@@ -27,6 +27,8 @@ pub enum Deed {
     Visit { place: String },
     /// A video or Short to play; a channel, list or search of YouTube's; a channel on Twitch by its name.
     Play { path: String },
+    /// One of YouTube's lists.
+    List { path: String, title: String },
     Channel { path: String, name: String, pic: String },
     Twitch { login: String },
     /// A screen of the core on top of this one, about `id`.

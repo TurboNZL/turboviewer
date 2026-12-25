@@ -10,7 +10,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -59,7 +61,7 @@ class Desk(private val send: (JSONObject, Any?, Map<String, String>) -> Unit) {
 @Composable
 fun DescribedPage(m: Model, name: String, room: PaddingValues, id: String = "") {
     val state = rememberLazyGridState(); val s = m.described[name, id]; val tab = s?.text("tab")
-    LaunchedEffect(name, id, if (name == "settings") m.described.facts().toString() else "", m.data.version, m.data.ready, m.settingsAt) { if (m.data.ready || name == "settings") m.described.load(name, id) }
+    LaunchedEffect(name, id, if (name != "stats") m.described.facts().toString() else "", m.data.version, m.data.ready, m.settingsAt) { if (m.data.ready || name == "settings") m.described.load(name, id) }
     LaunchedEffect(m.toTop, tab) { state.scrollToItem(0) }
     val desk = remember { Desk { a, v, f -> m.described.act(name, id, a, v, f) } }
     val more = s?.optJSONObject("more"); if (more != null) Ending(state, s.optJSONArray("sections").objects().sumOf { it.optJSONArray("parts")?.length() ?: 0 }) { desk.use(more) }
@@ -101,13 +103,18 @@ private fun Typed(f: JSONObject, desk: Desk, live: JSONObject? = null) { val id 
 
 private fun picture(name: String): Int? = if (name.isEmpty()) null else when (Icon.valueOf(name)) {
     Icon.chartColumn -> R.drawable.ic_l_chart_column
+    Icon.clock -> R.drawable.ic_l_clock
     Icon.eyeOff -> R.drawable.ic_l_eye_off
     Icon.filter -> R.drawable.ic_l_filter
+    Icon.heart -> R.drawable.ic_l_heart
     Icon.history -> R.drawable.ic_l_history
     Icon.link2 -> R.drawable.ic_l_link_2
+    Icon.listVideo -> R.drawable.ic_l_list_video
     Icon.plus -> R.drawable.ic_l_plus
+    Icon.rss -> R.drawable.ic_l_rss
     Icon.shield -> R.drawable.ic_l_shield
     Icon.trash2 -> R.drawable.ic_l_trash_2
+    Icon.tv -> R.drawable.ic_l_tv
     Icon.userRound -> R.drawable.ic_l_user_round
 }
 
@@ -164,6 +171,17 @@ private fun ColumnScope.Part(p: JSONObject, desk: Desk, bare: Boolean) {
         PartKind.heat -> Heat(p)
         PartKind.meter -> Column(verticalArrangement = Arrangement.spacedBy(5.dp)) { Row { Text(p.text("label"), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge); Words(p.text("note"), Tone.quiet) }; Filled(p.optDouble("share"), 8) }
         PartKind.media -> Media(p, desk, bare)
+        PartKind.links -> BoxWithConstraints {
+            val across = if (maxWidth > 700.dp) 3 else 2; val shape = RoundedCornerShape(LocalLook.current.card)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { for (row in p.optJSONArray("links").objects().chunked(across)) Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (w in row) Column(Modifier.weight(1f).fillMaxHeight().card().clip(shape).clickable { desk.use(w.getJSONObject("act")) }.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { picture(w.text("icon"))?.let { Glyph(it, null, Modifier.size(22.dp), LocalPalette.current.accent) }; Text(w.text("title"), style = MaterialTheme.typography.titleSmall); Words(w.text("note"), Tone.quiet) }
+                repeat(across - row.size) { Spacer(Modifier.weight(1f)) }
+            } }
+        }
+        PartKind.shelf -> LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(p.optJSONArray("items").objects()) { w ->
+            val go = w.optJSONObject("act")
+            Column(Modifier.width(190.dp).card().clip(RoundedCornerShape(LocalLook.current.card)).clickable(enabled = go != null) { if (go != null) desk.use(go) }) { Picture(w.optJSONObject("picture")?.text("url").orEmpty(), Modifier.fillMaxWidth().aspectRatio(16 / 9f)); Column(Modifier.padding(10.dp)) { Text(w.text("title"), style = MaterialTheme.typography.labelLarge, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis); Words(w.text("note"), Tone.quiet) } }
+        } }
         PartKind.blank -> picture(p.text("icon"))?.let { Blank(it, p.text("text")) }
     }
 }
