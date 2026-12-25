@@ -31,7 +31,7 @@ export function joined(key: string, file: unknown, mine: unknown): unknown {
 }
 
 export function helperLine(open: () => Line, local: Local, on: { changed: () => void; error?: () => string | undefined }): Helper {
-  let line: Line | null = null, ready: Promise<number> | null = null, n = 0, moving: Promise<boolean> | null = null, queue: Promise<unknown> = Promise.resolve();
+  let line: Line | null = null, ready: Promise<number> | null = null, n = 0, moving: Promise<boolean> | null = null, queue: Promise<unknown> = Promise.resolve(), called = 'A computer';
   const waiting = new Map<number, { yes: (v: Rec) => void; no: (e: Error) => void; parts: string[]; timer: ReturnType<typeof setTimeout> }>();
   // the history as last read, so that a watch every few seconds does not mean reading everything again. `stamp`: [changes by others, changes on this line]
   let kept: { list: Watch[]; stamp: [number, number] } | null = null;
@@ -56,12 +56,13 @@ export function helperLine(open: () => Line, local: Local, on: { changed: () => 
       waiting.delete(Number(m.n)); clearTimeout(w.timer); if (m.type === 'error') w.no(new Error(String(m.msg))); else w.yes(m);
     });
     try {
-      const v = Number((await raw({ type: 'hello' }, 10_000)).helper) || 0;
+      const h = await raw({ type: 'hello' }, 10_000), v = Number(h.helper) || 0;
+      called = [h.browser, h.distro].filter(Boolean).join(' on ') || called;
       if (v >= 7 && (await local.get(MOVED, 0))) void stay(); return v;
     } catch (e) { ready = null; throw e; }
   })());
   /** The helper listens for linked devices and goes round them for as long as the line is open. */
-  const stay = async (): Promise<unknown> => raw({ type: 'stay', name: await local.get('device', 'A computer') }).catch(() => undefined);
+  const stay = async (): Promise<unknown> => raw({ type: 'stay', name: await local.get('device', '') || called }).catch(() => undefined);
   const db = async <T>(op: string, ...args: unknown[]): Promise<T> => { await connect(); return (await raw({ type: 'db', op, args })).value as T; };
   /** One after the other: writes and the reads that decide what is written never overlap. */
   const turn = <T>(f: () => Promise<T>): Promise<T> => { const r = queue.then(f, f); queue = r.catch(() => undefined); return r; };
