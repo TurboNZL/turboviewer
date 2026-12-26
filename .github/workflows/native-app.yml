@@ -38,16 +38,9 @@ jobs:
         with: { distribution: temurin, java-version: 21 }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '9.9.4' }
-      - name: Signing key (as build.yml)
-        env:
-          SUITE_PASS: ${{ secrets.TURBOSUITE_SIGNING_PASS }}
-        run: |
-          if [ -n "$SUITE_PASS" ] && curl -fsSL https://raw.githubusercontent.com/TurboNZL/turboengine/main/signing/turbosuite-android.jks.enc -o "$RUNNER_TEMP/suite.enc" \
-             && openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in "$RUNNER_TEMP/suite.enc" -out "$RUNNER_TEMP/release.jks" -pass env:SUITE_PASS; then
-            { echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.jks"; echo "ANDROID_KEYSTORE_PASSWORD=$SUITE_PASS"; echo "ANDROID_KEY_ALIAS=turbosuite"; echo "ANDROID_KEY_PASSWORD=$SUITE_PASS"; } >> "$GITHUB_ENV"
-          else
-            echo "::warning::signing with the public debug key"
-          fi
+      - name: Signing key
+        env: { SUITE_PASS: "${{ secrets.TURBOSUITE_SIGNING_PASS }}" }
+        run: scripts/signing-key.sh
       - name: The APK
         run: |
           gradle -p native/android :kit:testDebugUnitTest :app:assembleRelease -PappVersion=2026.12.$((1000 + ${{ github.run_number }})) # never released; higher than any release, so it installs over one
