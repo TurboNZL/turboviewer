@@ -56,10 +56,10 @@ fn full_day(said: &str) -> String { let p: Vec<&str> = said.split(' ').collect()
 
 impl World<'_> {
     fn flag(&self, k: &str) -> bool { self.kept[k].as_bool().unwrap_or(true) }
-    fn compute(&self, f: &Filter, rows: &[&Watch], top: usize) -> (Stats, bool, Vec<Bar>) {
-        let r = f.range(self.now, self.tz); let st = stats::compute(rows, r, f.min_ms.0, self.now, top, self.tz); let by = st.ms.0 > 0.0;
+    fn compute(&self, f: &Filter, rows: &[&Watch], top: usize) -> (Stats, Vec<Bar>) {
+        let r = f.range(self.now, self.tz); let st = stats::compute(rows, r, f.min_ms.0, self.now, top, self.tz); 
         let points = |by_ms| stats::series(&st, r, self.now, by_ms, self.tz).points;
-        let line = points(false).into_iter().zip(points(true)).map(|(n, t)| both(&n.label, &full_day(&n.full), n.value.0, t.value.0)).collect(); (st, by, line)
+        let line = points(false).into_iter().zip(points(true)).map(|(n, t)| both(&n.label, &full_day(&n.full), n.value.0, t.value.0)).collect(); (st, line)
     }
 
     pub fn screen(&self, st: &State) -> Screen {
@@ -71,17 +71,17 @@ impl World<'_> {
             sheet: st.sheet.then(|| self.filters(f)), ..Screen::default()
         };
         if tab == "history" { self.history(st, &rows, &mut out); return out; }
-        let (x, by, line) = self.compute(f, &rows, 100);
+        let (x, line) = self.compute(f, &rows, 100);
         let none = |text: &str| vec![section("none", "", vec![Part::Blank { icon: Icon::ChartColumn, text: text.into() }]).bare()];
         out.sections = if self.watches.is_empty() { none("What you watch here is counted from now on. Older history comes in under Settings > Data.") } else if x.plays == 0 { none("Nothing was watched in this time with this filter.") } else { match tab {
-            "top" => { let mut l = vec![self.top("channels", "Channels", &x.top_channels, by, true), self.top("videos", "Videos", &x.top_videos, by, false)]; if !x.top_categories.is_empty() { l.push(self.top("categories", "Twitch categories", &x.top_categories, by, false)); } l }
+            "top" => { let mut l = vec![self.top("channels", "Channels", &x.top_channels, true), self.top("videos", "Videos", &x.top_videos, false)]; if !x.top_categories.is_empty() { l.push(self.top("categories", "Twitch categories", &x.top_categories, false)); } l }
             "when" => self.when(&x),
             "insights" => { let l = insights::compute(&rows, f.range(self.now, self.tz), 0.0, self.now, self.tz); if l.is_empty() { none("Nothing stands out yet.") } else { l.into_iter().map(|i| section(i.id, i.title, vec![text(Tone::Figure, i.value), text(Tone::Plain, i.text)])).collect() } }
-            _ => self.overview(&x, by, line),
+            _ => self.overview(&x, line),
         } };
         out
     }
-    fn overview(&self, x: &Stats, by: bool, line: Vec<Bar>) -> Vec<Section> {
+    fn overview(&self, x: &Stats, line: Vec<Bar>) -> Vec<Section> {
         let n = |v: usize| thousands(v); let mut t = vec![];
         if x.ms.0 > 0.0 { t.push(number(duration(x.ms.0), "watched")); }
         t.extend([number(n(x.plays), if x.plays == 1 { "watch" } else { "watches" }), number(n(x.distinct_videos), "different videos"), number(n(x.distinct_channels), "channels"), number(n(x.days_active), "days with a watch")]);
@@ -89,7 +89,7 @@ impl World<'_> {
         t.extend([number(n(x.current_streak as usize), "days in a row now"), number(n(x.longest_streak.days as usize), "days in a row at most")]);
         let mut l = vec![section("numbers", "", vec![Part::Numbers { numbers: t, tiles: true }]).bare()];
         if line.len() > 1 { l.push(section("time", if line.iter().any(|b| b.line.unwrap_or(0.0) > 0.0) { "Watches and time" } else { "Watches" }, vec![over_time(line)]).wide()); }
-        l.push(self.top("channels", "Top channels", &x.top_channels[..x.top_channels.len().min(5)], by, true)); l.push(self.top("videos", "Top videos", &x.top_videos[..x.top_videos.len().min(5)], by, false));
+        l.push(self.top("channels", "Top channels", &x.top_channels[..x.top_channels.len().min(5)], true)); l.push(self.top("videos", "Top videos", &x.top_videos[..x.top_videos.len().min(5)], false));
         let mut kinds: Vec<Part> = [("Videos", x.kinds.video), ("Shorts", x.kinds.short), ("Live", x.kinds.live), ("Not checked yet", x.kinds.unchecked), ("No longer there", x.kinds.gone)].iter().filter(|k| k.1.plays > 0).map(|(name, k)| { let p = f64::from(k.plays) / x.plays as f64; Part::Meter { label: (*name).into(), note: format!("{} · {}%", n(k.plays as usize), round(p * 100.0)), share: p } }).collect();
         if x.kinds.unchecked.plays > 0 { kinds.push(quiet(if self.kept["askOff"] == true { "Google’s file does not say what these were. Asking YouTube is stopped, under Settings > Data." } else { "Google’s file does not say what these were. YouTube is asked, newest first, while the app is open." })); }
         l.push(section("kinds", "What you open", kinds));
@@ -106,8 +106,9 @@ impl World<'_> {
         let mut n = vec![number(thousands(x.sessions.count as usize), "sittings")]; if x.sessions.longest_ms.0 > 0.0 { n.push(number(duration(x.sessions.longest_ms.0), "longest")); }
         l.push(section("sittings", "Sittings", vec![Part::Numbers { numbers: n, tiles: false }])); l
     }
-    fn top(&self, id: &str, title: &str, rows: &[TopRow], by: bool, channels: bool) -> Section {
-        let size = |t: &TopRow| if by && t.ms.0 > 0.0 { t.ms.0 } else { f64::from(t.plays) }; let most = rows.iter().map(size).fold(1.0, f64::max); let videos = id == "videos";
+    fn top(&self, id: &str, title: &str, rows: &[TopRow], channels: bool) -> Section {
+        // the bar measures what the list is ordered by
+        let size = |t: &TopRow| f64::from(t.plays); let most = rows.iter().map(size).fold(1.0, f64::max); let videos = id == "videos";
         let parts = rows.iter().enumerate().map(|(i, t)| Part::Media {
             title: t.label.clone(), rank: (i + 1).to_string(), share: Some((size(t) / most).clamp(0.01, 1.0)), menu: vec![],
             note: [if videos { t.sub.clone() } else { String::new() }, watches(t.plays as usize), if t.ms.0 > 0.0 { duration(t.ms.0) } else { String::new() }].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" · "),
@@ -148,11 +149,11 @@ impl World<'_> {
 
     /// One channel in this history, with the filter of Stats.
     pub fn channel(&self, st: &State, key: &str) -> Screen {
-        let f = Filter { text: String::new(), ..st.filter.clone() }; let rows: Vec<&Watch> = f.apply(self.watches, self.tz).into_iter().filter(|w| w.channel_key() == key).collect(); let (x, by, line) = self.compute(&f, &rows, 50);
+        let f = Filter { text: String::new(), ..st.filter.clone() }; let rows: Vec<&Watch> = f.apply(self.watches, self.tz).into_iter().filter(|w| w.channel_key() == key).collect(); let (x, line) = self.compute(&f, &rows, 50);
         let Some(t) = x.top_channels.first() else { return Screen { sections: vec![section("none", "", vec![Part::Blank { icon: Icon::ChartColumn, text: "Nothing was watched in this time with this filter.".into() }]).bare()], ..Screen::default() } };
         let mut n = vec![]; if x.ms.0 > 0.0 { n.push(number(duration(x.ms.0), "watched")); } n.extend([number(thousands(x.plays), if x.plays == 1 { "watch" } else { "watches" }), number(thousands(x.distinct_videos), "different videos"), number(thousands(x.days_active), "days with a watch")]);
         let mut l = vec![section("who", "", vec![Part::Media { title: t.label.clone(), note: x.first_ts.map_or(String::new(), |f| { let m = moment(f.0, self.tz); format!("Since {}", m.split(',').next().unwrap_or("")) }), rank: String::new(), share: None, menu: vec![], picture: Some(Picture { url: t.pic.clone().filter(|_| self.flag("channelPics")).unwrap_or_default(), name: t.label.clone(), round: true }), act: t.channel_id.as_ref().map(|c| act("channel").of(json!({ "id": c, "name": t.label, "pic": t.pic }))) }, Part::Numbers { numbers: n, tiles: true }]).bare()];
         if line.len() > 1 { l.push(section("time", if line.iter().any(|b| b.line.unwrap_or(0.0) > 0.0) { "Watches and time" } else { "Watches" }, vec![over_time(line)]).wide()); }
-        l.push(self.top("videos", "Videos", &x.top_videos, by, false).wide()); Screen { sections: l, ..Screen::default() }
+        l.push(self.top("videos", "Videos", &x.top_videos, false).wide()); Screen { sections: l, ..Screen::default() }
     }
 }
