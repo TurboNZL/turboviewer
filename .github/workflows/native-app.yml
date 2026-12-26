@@ -50,7 +50,7 @@ jobs:
   emulator:
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -65,16 +65,19 @@ jobs:
           export ANDROID_AVD_HOME=$HOME/avd && mkdir -p $ANDROID_AVD_HOME
           yes | $sdk/cmdline-tools/latest/bin/sdkmanager "emulator" "platform-tools" "$img" >/dev/null
           echo no | $sdk/cmdline-tools/latest/bin/avdmanager create avd -n test -k "$img" -d pixel_6
-          $sdk/emulator/emulator -avd test -no-window -no-audio -no-boot-anim -memory 4096 -cores 4 -gpu swiftshader_indirect >/tmp/emulator.log 2>&1 &
           echo "$sdk/platform-tools" >> $GITHUB_PATH
-          timeout 900 $sdk/platform-tools/adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -40 /tmp/emulator.log; exit 1; }
+          android/ci/emulator.sh
       - name: Use the app
-        timeout-minutes: 20
+        timeout-minutes: 35
         env: { APP: turbonzl.turboviewer.android, GH_TOKEN: "${{ github.token }}", ONLY: "${{ inputs.only }}" }
         run: |
           # the last web app, with a made-up history: this one has to take its place without losing anything
           gh release download v2026.12.126 -p "*-android.apk" -D old && export OLD=$(ls old/*.apk)
-          node native/android/ci/drive.mjs out/app.apk shots
+          node native/android/ci/drive.mjs out/app.apk shots && exit 0
+          # a failed check is a failure; an emulator whose own process died says nothing about the app, so that one starts again, once
+          pgrep -a qemu | grep -v defunct && exit 1
+          echo 'The emulator died:'; tail -20 /tmp/emulator.log; free -m; sudo dmesg | grep -iE 'oom|killed|segfault|qemu' | tail -5 || true
+          android/ci/emulator.sh; rm -rf shots; node native/android/ci/drive.mjs out/app.apk shots
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: shots, path: shots }
