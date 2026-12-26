@@ -87,7 +87,7 @@ private fun One(m: Model, c: Comment, short: Boolean, reply: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 // the Shorts page has no buttons we can press for the person yet
                 if (!short && c.cid.isNotEmpty()) IconKey(R.drawable.ic_l_thumbs_up, if (liked) "Take the like back" else "Like", size = 36.dp, bare = true, ink = if (liked) p.accent else p.muted) { liked = !liked; m.commentAct("like", c.cid) { if (!it) liked = !liked } }
-                if (c.likes.isNotEmpty()) Small(if (short) "${c.likes} ${if (c.likes == "1") "like" else "likes"}" else c.likes)
+                if (c.likes.isNotBlank() && c.likes.trim() != "0") Small(if (short) "${c.likes} ${if (c.likes == "1") "like" else "likes"}" else c.likes)
                 if (!short && c.cid.isNotEmpty()) IconKey(R.drawable.ic_l_reply, "Reply", size = 36.dp, bare = true, ink = p.muted, onClick = reply)
                 if (c.hearted) Glyph(R.drawable.ic_l_heart, "Liked by the creator", Modifier.padding(start = 6.dp).size(14.dp), p.bad)
             }
