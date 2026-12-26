@@ -3,7 +3,7 @@ name: Native app
 on:
   push:
     branches: ['claude/**']
-    paths: ['native/**', 'android/shared/**', 'android/ci/**', '.github/workflows/native-app.yml']
+    paths: ['native/**', 'src/**', 'extension/**', 'android/shared/**', 'android/ci/**', '.github/workflows/native-app.yml']
   workflow_dispatch:
 permissions:
   contents: read
