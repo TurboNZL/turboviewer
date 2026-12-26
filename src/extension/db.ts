@@ -47,7 +47,7 @@ function open(): Promise<IDBDatabase> {
  * When the page is shown inside youtube.com (the extension's takeover of youtube.com's Home, round 12), the browser may give the framed
  * page its own partitioned storage, an empty history. So a framed page asks the background, which owns the real database.
  */
-type Op = 'address' | 'putWatches' | 'allWatches' | 'watchesPage' | 'removeWatches' | 'clearWatches' | 'getMeta' | 'setMeta';
+type Op = 'core' | 'address' | 'putWatches' | 'allWatches' | 'watchesPage' | 'removeWatches' | 'clearWatches' | 'getMeta' | 'setMeta';
 type Rt = { runtime?: { id?: string; sendMessage: (m: unknown, cb: (r: unknown) => void) => void; lastError?: unknown } };
 function remote(): (<T>(op: Op, args: unknown[]) => Promise<T>) | null {
   if (native() || typeof window === 'undefined') return null;
@@ -169,10 +169,21 @@ export async function serveDb(op: string, args: unknown[]): Promise<unknown> {
     case 'clearWatches': return clearWatches();
     case 'getMeta': return getMeta(String(args[0]), args[1]);
     case 'setMeta': return setMeta(String(args[0]), args[1]);
+    case 'core': return coreHere(String(args[0]), (args[1] ?? {}) as Record<string, unknown>);
     // where a linked phone finds this computer, once the helper listens
     case 'address': { const h = await away(); return h ? h.address() : ''; }
     default: throw new Error('unknown call');
   }
 }
+/** The rules in the helper; null while the history is not there. A question about a screen (`app` is in it) also gets the settings the screens read. */
+let keys: string[] | null = null;
+async function coreHere(name: string, a: Record<string, unknown>): Promise<Record<string, unknown> | null> {
+  const h = await away(); if (!h) return null;
+  if (!a.app) return h.core(name, a);
+  keys ??= (await h.core('screenKeys', {})).keys as string[];
+  const kept: Record<string, unknown> = {}; for (const k of keys) { const v = await getMeta<unknown>(k, null); if (v !== null) kept[k] = v; }
+  return h.core(name, { ...a, kept });
+}
+export const askCore = (name: string, a: Record<string, unknown> = {}): Promise<Record<string, unknown> | null> => { const r = remote(); return r ? r('core', [name, a]) : coreHere(name, a); };
 /** This computer's address on the home network when its helper listens there, else ''. */
 export async function homeAddress(): Promise<string> { const r = remote(); return (r ? r<string>('address', []) : serveDb('address', []) as Promise<string>).catch(() => ''); }

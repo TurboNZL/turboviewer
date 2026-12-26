@@ -1,7 +1,7 @@
 /* TurboViewer on a computer: layout only. Colours, corners, glass and motion are the engine's (hook classes and tokens). */
-html, body { margin: 0; min-height: 100%; }
-body { color: hsl(var(--fg)); }
-.dk-app :is(button, input) { font-family: inherit; }
+/* .dk-app: the whole frame; .dk-page: one screen in it */
+:is(.dk-app, .dk-page) { color: hsl(var(--fg)); }
+:is(.dk-app, .dk-page) :is(button, input) { font-family: inherit; }
 .dk-app .on > .dk-ic svg { fill: currentColor; }
 .dk-app { display: grid; grid-template-columns: 6rem minmax(0, 1fr); min-height: 100vh; }
 .dk-side { position: sticky; top: 50vh; transform: translateY(-50%); align-self: start; margin-left: .9rem; width: 5rem; box-sizing: border-box; display: flex; flex-direction: column; gap: .2rem; padding: .4rem; border: var(--bar-border); border-radius: 1.9rem; z-index: 5; }
@@ -15,13 +15,13 @@ body { color: hsl(var(--fg)); }
 .dk-tools { display: flex; gap: .5rem; align-items: center; justify-content: flex-end; }
 .dk-round { width: 2.6rem; height: 2.6rem; padding: 0; display: inline-grid; place-items: center; flex: none; }
 .dk-me { width: 2.4rem; height: 2.4rem; padding: 0; border: 0; border-radius: 50%; overflow: hidden; cursor: pointer; background: none; }
-img { display: block; width: 100%; height: 100%; object-fit: cover; }
-[hidden] { display: none !important; }
+.dk-page img, .dk-me img { display: block; width: 100%; height: 100%; object-fit: cover; }
+:is(.dk-app, .dk-page) [hidden] { display: none !important; }
 .dk-gap { flex: 1; }
 .dk-words { min-width: 0; flex: 1; display: grid; gap: .12rem; text-align: left; }
 .dk-words > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-small { color: hsl(var(--muted)); font-size: .82rem; }
-b { font-weight: 600; }
+.dk-page small { color: hsl(var(--muted)); font-size: .82rem; }
+.dk-page b { font-weight: 600; }
 .dk-face { width: 2.25rem; height: 2.25rem; border-radius: 50%; overflow: hidden; flex: none; display: grid; place-items: center; background: hsl(var(--raised)); font-weight: 600; }
 .dk-big { width: 2.8rem; height: 2.8rem; }
 .dk-thumb { width: 6.2rem; aspect-ratio: 16/9; border-radius: .55rem; overflow: hidden; flex: none; display: grid; place-items: center; background: hsl(var(--raised)); }

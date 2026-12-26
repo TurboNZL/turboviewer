@@ -70,6 +70,16 @@ fn the_history_keeps_every_record_as_it_came() {
     assert!(h.call("setMeta", &json!(["~pairing", 1])).is_err()); h.call("setMeta", &json!(["profiles", ["Me"]])).unwrap(); assert_eq!(o.call("getMeta", &json!(["profiles"])).unwrap()["value"], json!(["Me"])); assert_eq!(o.call("getMeta", &json!(["none"])).unwrap()["value"], Value::Null);
 }
 #[test]
+fn the_rules_know_each_new_watch_and_keep_the_clock() {
+    let d = tempfile::tempdir().unwrap(); let (mut a, mut b) = (History::open(d.path()).unwrap(), History::open(d.path()).unwrap()); let now = 1_760_000_000_000u64 + 900 * 600_000;
+    a.ask("tz", json!({ "tz": [[0, 7_200_000]] })).unwrap(); a.call("putWatches", &json!([[watch("a", 60_000)]])).unwrap();
+    let seen = |h: &mut History| h.ask("screen", json!({ "name": "stats", "now": now, "kept": {}, "app": {} })).unwrap()["sections"].to_string();
+    let one = seen(&mut a); a.call("putWatches", &json!([[watch("b", 60_000)]])).unwrap(); let two = seen(&mut a); assert_ne!(one, two);
+    // read from the file by another program with the same clock: the same screen; and what that one writes shows here, the clock kept
+    b.ask("tz", json!({ "tz": [[0, 7_200_000]] })).unwrap(); assert_eq!(seen(&mut b), two); b.call("putWatches", &json!([[watch("c", 60_000)]])).unwrap(); let three = seen(&mut b); assert_eq!(seen(&mut a), three);
+}
+
+#[test]
 fn finds_a_phone_that_answers() {
     let phone = UdpSocket::bind("127.0.0.1:0").unwrap(); let port = phone.local_addr().unwrap().port();
     std::thread::spawn(move || { let mut b = [0; 64]; for _ in 0..2 { let (n, a) = phone.recv_from(&mut b).unwrap(); assert_eq!(&b[..n], b"TVSYNC?"); phone.send_to(json!({ "tv": 1, "name": "Pixel 8 <script>", "port": 8765 }).to_string().as_bytes(), a).unwrap(); } });

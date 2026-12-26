@@ -105,7 +105,7 @@ api.runtime.onMessage.addListener((m, _sender, send) => {
     const sender = _sender as { id?: string; url?: string; tab?: unknown; frameId?: number };
     if (!ownPage(sender)) { send({ ok: false, error: 'not allowed' }); return false; }
     const d = m as { op: string; args: unknown[] };
-    serveDb(d.op, Array.isArray(d.args) ? d.args : []).then((value) => { if (d.op !== 'allWatches' && d.op !== 'getMeta') changed(); send({ ok: true, value }); }, (e) => send({ ok: false, error: String(e) }));
+    serveDb(d.op, Array.isArray(d.args) ? d.args : []).then((value) => { if (altered(d.op, d.args, value)) changed(); send({ ok: true, value }); }, (e) => send({ ok: false, error: String(e) }));
     return true;
   }
   // the layout of the page shown inside youtube.com (host.ts), for the next diagnostics report: flat records of numbers and short words only
@@ -211,6 +211,8 @@ function pageHelp(m: Record<string, unknown>, send: (r: unknown) => void): boole
   send({ ok: false }); return false;
 }
 
+/** Reading is not changing: every page of the history that was read used to tell all open pages to read it all again, for as long as one was open. */
+const altered = (op: string, args: unknown[], value: unknown): boolean => op === 'putWatches' || op === 'removeWatches' || op === 'clearWatches' || (op === 'setMeta' && args?.[0] === 'imports') || (op === 'core' && !!value && ['changed', 'removed'].some((k) => ((value as Record<string, unknown[]>)[k]?.length ?? 0) > 0));
 function changed(): void {
   // TurboViewer's page in youtube.com tabs (host.ts) is a content script: it hears only messages sent to its tab
   try {

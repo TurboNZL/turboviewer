@@ -12,6 +12,8 @@ export interface Helper {
   moved: () => Promise<boolean>;
   all: () => Promise<Watch[]>; put: (l: Watch[]) => Promise<void>; remove: (ids: string[]) => Promise<void>; clear: () => Promise<void>;
   get: <T>(k: string, d: T) => Promise<T>; set: (k: string, v: unknown) => Promise<void>;
+  /** Asks the rules (native/core) something; they run in the helper, on the file. */
+  core: (name: string, args: Rec) => Promise<Rec>;
   sync: (id: string) => Promise<{ added: number; name: string }>; address: () => Promise<string>;
 }
 /** What belongs to the history or to this computer, not to one browser; the rest of the settings stays with the browser. */
@@ -120,6 +122,7 @@ export function helperLine(open: () => Line, local: Local, on: { changed: () => 
     get: async <T>(k: string, d: T) => ((await get(k)) ?? d) as T,
     set: async (k, v) => { await db('setMeta', k, v); },
     sync: async (id) => { await connect(); const r = await raw({ type: 'sync', id }, 180_000); kept = null; return { added: Number(r.added) || 0, name: String(r.name ?? '') }; },
+    core: (name, args) => turn(async () => { await flush(); return db<Rec>('core', name, args); }),
     address: () => db<string>('address'),
   };
 }

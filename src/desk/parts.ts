@@ -19,7 +19,7 @@ export type Send = (act: Act, value?: unknown, fields?: Record<string, string>) 
 type Kid = Node | string | null | undefined | false;
 export function el(tag: string, cls = '', kids: Kid[] = [], more: Record<string, unknown> = {}): HTMLElement {
   const e = document.createElement(tag); if (cls) e.className = cls;
-  for (const [k, v] of Object.entries(more)) { if (k.startsWith('on') && typeof v === 'function') e.addEventListener(k.slice(2), v as EventListener); else if (v === true) e.setAttribute(k, ''); else if (v !== false && v != null) e.setAttribute(k, String(v)); }
+  for (const [k, v] of Object.entries(more)) { if (k.startsWith('on') && typeof v === 'function') e.addEventListener(k.slice(2), v as EventListener); else if (k.startsWith('aria-') && v != null) e.setAttribute(k, String(v)); else if (v === true) e.setAttribute(k, ''); else if (v !== false && v != null) e.setAttribute(k, String(v)); }
   e.append(...kids.filter((x): x is Node | string => !!x)); return e;
 }
 /** Lucide's drawings (ISC licence) by the names the core uses. */
@@ -29,7 +29,7 @@ const DRAWN: Record<string, string> = {
   history: '<path d="M3 12a9 9 0 1 0 9-9 9.8 9.8 0 0 0-6.7 2.7L3 8M3 3v5h5M12 7v5l4 2"/>', link2: '<path d="M9 17H7A5 5 0 0 1 7 7h2M15 7h2a5 5 0 1 1 0 10h-2M8 12h8"/>', listVideo: '<path d="M12 12H3M16 6H3M12 18H3M16 12l5 3-5 3z"/>', plus: '<path d="M5 12h14M12 5v14"/>', rss: '<path d="M4 11a9 9 0 0 1 9 9M4 4a16 16 0 0 1 16 16"/><circle cx="5" cy="19" r="1"/>',
   shield: '<path d="M20 13c0 5-3.5 7.5-7.7 9a1 1 0 0 1-.6 0C7.5 20.500 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.500-1.200 6.200-2.700a1.200 1.200 0 0 1 1.500 0C14.500 3.800 17 5 19 5a1 1 0 0 1 1 1z"/>', trash2: '<path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v6M14 11v6"/>', tv: '<rect width="20" height="15" x="2" y="7" rx="2"/><path d="m17 2-5 5-5-5"/>', userRound: '<circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/>',
   dots: '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/>', x: '<path d="M18 6 6 18M6 6l12 12"/>', check: '<path d="M20 6 9 17l-5-5"/>', search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.300-4.300"/>', bell: '<path d="M10.300 21a2 2 0 0 0 3.400 0M3.300 15.300A1 1 0 0 0 4 17h16a1 1 0 0 0 .7-1.700C19.400 14 18 12.500 18 8A6 6 0 0 0 6 8c0 4.500-1.400 6-2.700 7.300"/>',
-  pause: '<rect x="14" y="4" width="4" height="16" rx="1"/><rect x="6" y="4" width="4" height="16" rx="1"/>', play: '<path d="m6 3 14 9-14 9z"/>', next: '<path d="m5 4 10 8-10 8zM19 5v14"/>', volume: '<path d="M11 5 6 9H2v6h4l5 4zM15.5 8.500a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/>', captions: '<rect width="18" height="14" x="3" y="5" rx="2"/><path d="M7 15h4M15 15h2M7 11h2M13 11h4"/>',
+  back: '<path d="m15 18-6-6 6-6"/>', pause: '<rect x="14" y="4" width="4" height="16" rx="1"/><rect x="6" y="4" width="4" height="16" rx="1"/>', play: '<path d="m6 3 14 9-14 9z"/>', next: '<path d="m5 4 10 8-10 8zM19 5v14"/>', volume: '<path d="M11 5 6 9H2v6h4l5 4zM15.5 8.500a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/>', captions: '<rect width="18" height="14" x="3" y="5" rx="2"/><path d="M7 15h4M15 15h2M7 11h2M13 11h4"/>',
   gear: '<path d="M20 7h-9M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/>', corner: '<path d="M21 9V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h4"/><rect width="10" height="7" x="12" y="13" rx="2"/>', full: '<path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/>',
   message: '<path d="M7.900 20A9 9 0 1 0 4 16.100L2 22Z"/>', share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.600 13.500 6.800 4M15.400 6.500l-6.800 4"/>',
 };
@@ -41,11 +41,13 @@ export class Painter {
   private last = new Map<string, string>();
   private host: HTMLElement;
   private out: Send;
+  /** Set for a page opened from another one: its title, and the way back. */
+  back?: { title: string; run: () => void };
   constructor(host: HTMLElement, out: Send) { this.host = host; this.out = out; }
 
   /** Draws the screen. A section that did not change is left as it is, so nothing flickers and what is being typed stays. */
   draw(s: Screen): void {
-    const head = JSON.stringify([s.title, s.tabs, s.tab, s.tools, s.top]);
+    const head = JSON.stringify([this.back?.title, s.title, s.tabs, s.tab, s.tools, s.top]);
     let h = this.host.querySelector<HTMLElement>(':scope > .dk-head'), g = this.host.querySelector<HTMLElement>(':scope > .dk-cards');
     if (!h || !g) { h = el('header', 'dk-head'); g = el('div', 'dk-cards'); this.host.replaceChildren(h, g); this.last.clear(); }
     if (this.last.get('head') !== head) { h.replaceChildren(...this.head(s)); this.last.set('head', head); }
@@ -64,7 +66,8 @@ export class Painter {
   private head(s: Screen): HTMLElement[] {
     const tabs = s.tabs?.length ? el('div', 'dk-tabs', s.tabs.map((t) => this.chip(t.label, t.id === s.tab, () => this.send(s.go!, t.id))), { role: 'tablist' }) : null;
     const tools = el('div', 'dk-tools', (s.tools ?? []).map((t) => el('button', `btn dk-round${t.on ? ' btn-accent' : ''}`, [icon(t.icon ?? 'dots')], { type: 'button', 'aria-label': t.label, title: t.label, onclick: () => this.send(t.act) })));
-    return [el('div', 'dk-title', [el('div', 'dk-page-name', [s.title], { role: 'heading', 'aria-level': 1 }), tabs, el('span', 'dk-gap'), ...(s.top ?? []).map((p) => this.part(p)), tools])];
+    const b = this.back;
+    return [el('div', 'dk-title', [b ? el('button', 'btn btn-ghost dk-round', [icon('back')], { type: 'button', 'aria-label': 'Back', onclick: b.run }) : null, el('div', 'dk-page-name', [b?.title ?? s.title], { role: 'heading', 'aria-level': 1 }), tabs, el('span', 'dk-gap'), ...(s.top ?? []).map((p) => this.part(p)), tools])];
   }
   private section(x: Section): HTMLElement { return el('section', `${x.bare ? 'dk-bare' : 'card dk-card'}${x.wide || x.bare ? ' dk-wide' : ''}`, [x.title ? el('h2', '', [x.title]) : null, ...x.parts.map((p) => this.part(p))], { 'data-id': x.id }); }
   private chip(label: string, on: boolean, run: () => void): HTMLElement { return el('button', `btn dk-chip${on ? ' btn-accent' : ''}`, [label], { type: 'button', 'aria-pressed': on, onclick: run }); }

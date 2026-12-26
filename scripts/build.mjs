@@ -43,7 +43,7 @@ rmSync('dist', { recursive: true, force: true });
   cpSync('src/extension/stats.html', `${out}/stats.html`);
   cpSync('plugins/packaged', `${out}/plugins`, { recursive: true, filter: (p) => !p.endsWith('sources.json') }); // plugins that ship inside the app (src/plugins/host.ts)
   await build({ ...common, entryPoints: { plugins: 'src/extension/plugins-boot.ts' }, outdir: out, format: 'esm' }); // the plugin system and React, loaded by stats.js after it draws
-  writeFileSync(`${out}/stats.css`, `${readFileSync('node_modules/turbothemes/dist/base.css', 'utf8')}\n${readFileSync('src/extension/motion.css', 'utf8')}\n${readFileSync('src/extension/stats.css', 'utf8')}`);
+  writeFileSync(`${out}/stats.css`, `${readFileSync('node_modules/turbothemes/dist/base.css', 'utf8')}\n${readFileSync('src/extension/motion.css', 'utf8')}\n${readFileSync('src/extension/stats.css', 'utf8')}\n${readFileSync('src/desk/desk.css', 'utf8')}`);
   cpSync('extension/icons', `${out}/icons`, { recursive: true });
   cpSync('android/app/src/main/assets/adblock.js', `${out}/adblock.js`);
   cpSync('extension/meta.js', `${out}/meta.js`);
@@ -79,7 +79,7 @@ for (const [target, out] of [['chrome', 'dist/extension']]) {
   cpSync('plugins/packaged', `${out}/plugins`, { recursive: true, filter: (p) => !p.endsWith('sources.json') }); // plugins that ship inside the app (src/plugins/host.ts)
   await build({ ...common, entryPoints: { plugins: 'src/extension/plugins-boot.ts' }, outdir: out, format: 'esm' }); // the plugin system and React, loaded by stats.js after it draws
   // the engine's base.css and its motion classes (modules/motion) go in FRONT of ours so our layout wins ties and the themes' component rules stay weaker
-  writeFileSync(`${out}/stats.css`, `${readFileSync('node_modules/turbothemes/dist/base.css', 'utf8')}\n${readFileSync('src/extension/motion.css', 'utf8')}\n${readFileSync('src/extension/stats.css', 'utf8')}`);
+  writeFileSync(`${out}/stats.css`, `${readFileSync('node_modules/turbothemes/dist/base.css', 'utf8')}\n${readFileSync('src/extension/motion.css', 'utf8')}\n${readFileSync('src/extension/stats.css', 'utf8')}\n${readFileSync('src/desk/desk.css', 'utf8')}`);
   cpSync('extension/rules.json', `${out}/rules.json`);
   cpSync('extension/ads-rules.json', `${out}/ads-rules.json`);
   // (round 24) the ad data pruning the app has always had (TurboBox's), in youtube.com's own world before any of YouTube's scripts

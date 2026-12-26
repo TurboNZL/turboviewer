@@ -11,7 +11,7 @@ const made = synth({ now }), ask = (l) => l.map(([n, a]) => `${n}\t${JSON.string
 const run = spawnSync('cargo', ['run', '-q', '--release', '-p', 'tv-core', '--example', 'ask'], { cwd: 'native', input: ask([['load', { watches: made.exact.filter((w) => w.ts <= now), tz: [[0, 0]] }], ['screen', { name: 'stats', now, kept: {}, app: {} }]]), maxBuffer: 1 << 28 });
 if (run.status) throw new Error(String(run.stderr)); const [loaded, stats] = String(run.stdout).trim().split('\n'); console.log(loaded);
 await build({ entryPoints: ['src/desk/preview.ts'], bundle: true, format: 'esm', outfile: `${out}/preview.js`, logLevel: 'error' });
-writeFileSync(`${out}/index.html`, `<!doctype html><meta charset="utf-8"><title>Preview</title><style>${readFileSync('node_modules/turbothemes/dist/base.css', 'utf8')}\n${readFileSync('src/desk/desk.css', 'utf8')}</style><body><script>STATS=${stats.replaceAll('<', '\\u003c')}</script><script type="module">${readFileSync(`${out}/preview.js`, 'utf8').replaceAll('</script', '<\\/script')}</script>`);
+writeFileSync(`${out}/index.html`, `<!doctype html><meta charset="utf-8"><title>Preview</title><style>html,body{margin:0;min-height:100%}${readFileSync('node_modules/turbothemes/dist/base.css', 'utf8')}\n${readFileSync('src/desk/desk.css', 'utf8')}</style><body><script>STATS=${stats.replaceAll('<', '\\u003c')}</script><script type="module">${readFileSync(`${out}/preview.js`, 'utf8').replaceAll('</script', '<\\/script')}</script>`);
 const W = +(process.env.W ?? 1720), H = +(process.env.H ?? 1000);
 const b = await chromium.launch(), p = await b.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: +(process.env.SCALE ?? 1) });
 p.on('pageerror', (e) => console.log('PAGE ERROR', e.message));

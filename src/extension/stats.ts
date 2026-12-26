@@ -22,13 +22,14 @@ import { countUnknown, healChannels } from '../core/heal.ts';
 import { applyShortAnswers, idsToCheck } from '../core/shorts-repair.ts';
 import { applyAvatarAnswers, channelsToCheck, pictureInPage } from '../core/avatar-repair.ts';
 import { LEGACY_ID, RECORDED_ID, groupOf, groupImports, importIdFor, removeImport, upsertImport, visibleWatches, type ImportInfo } from '../core/imports.ts';
-import { allWatches, clearWatches, getMeta, putWatches, removeWatches, setMeta } from './db.ts';
+import { allWatches, askCore, clearWatches, getMeta, putWatches, removeWatches, setMeta } from './db.ts';
 import { findPhones, listenForPhone, type Phone, readSafetyCopy, safetyCopy, type SafetyCopy, autoCheckOn, canUseHelper, helperInfo, installViaHelper, type HelperInfo, canUpdateInPlace, checkNow, currentVersion, installUpdate, isUpdate, lastState, nativeApp, pickFolder, storedFolderName, type UpdateState } from './updater.ts';
 import { qrSvg } from './qr.ts';
 import { cleanAct, cleanDone } from './yt-acts.ts';
 import { cardPath, initialDataFromHtml, parseFeed, type FeedCard } from '../core/feed.ts';
 import { navItems, placeIndicator, setActive, type Screen } from './shell.ts';
 import { wirePreviews, type PreviewProbe } from './preview.ts';
+import { screens, type Deed, type Screens } from '../desk/described.ts';
 import { calendar, clockChart, esc, hourChart, series, split, weekdayChart } from './charts.ts';
 
 type Tab = 'overview' | 'top' | 'activity' | 'insights' | 'history' | 'data' | 'app' | 'yt' | 'twitch' | 'plugins' | 'you' | 'home' | 'tw';
@@ -240,9 +241,34 @@ async function refreshSafety(): Promise<void> {
   if (state.tab === 'data' || state.all.length === 0) render();
 }
 
+// ---------- screens the core describes (native/core, run by the helper on its file): Stats and You; the page never holds the history for them ----------
+let coreOn = false, historyRead = false, told: Screens | null = null, about: { name: string; id: string; title: string } | null = null;
+/** The whole history in this page: for what is not described yet (Data, imports, restores). Without the helper, always. */
+async function needHistory(): Promise<void> { if (historyRead) return; state.all = dropTakeoutTwins(await allWatches()); historyRead = true; if (!coreOn) await heal(); }
+const described = (): string => (coreOn && (screenOf(state.tab) === 'stats' ? 'stats' : state.tab === 'you' && !list ? 'you' : '')) || '';
+async function deed(d: Deed): Promise<void> {
+  const t = (k: string) => String(d[k] ?? '');
+  switch (d.do) {
+    case 'keep': await setMeta(t('key'), d.value); return;
+    case 'say': toast(t('text')); return;
+    case 'change': { const r = await askCore(t('name'), d.args as Record<string, unknown>); if (r) historyRead = false; if (d.said) toast(t('said')); return; }
+    case 'visit': { const p = t('place'); if (p === 'twitch') { state.tab = 'tw'; render(); } else signIn(({ twitchSignIn: 'twitch', twitchSite: 'twitch', switchAccount: 'youtube-switch', switchChannel: 'youtube-channel' } as Record<string, string>)[p] ?? 'youtube'); return; }
+    case 'play': openYoutube(t('path')); return;
+    case 'list': case 'channel': openPath(t('path'), t('title') || t('name')); return;
+    case 'twitch': openTwitchChannel(t('login')); return;
+    case 'screen': about = { name: t('name'), id: t('id'), title: t('title') }; render(); jumpTop(); return;
+    default: toast('That is not on the computer yet.');
+  }
+}
+function drawDescribed(view: HTMLElement, name: string): void {
+  let box = view.querySelector<HTMLElement>(':scope > .dk-page');
+  if (!box || !told) { box = document.createElement('div'); box.className = 'dk-page'; view.replaceChildren(box); told = screens(box, () => ({ version: currentVersion(), signedIn: ytSigned() === true, twitchIn: false }), deed, (text) => { loadError = text; toast(text); }); }
+  if (about && name === 'stats') void told.show(about.name, about.id, { title: about.title, run: () => { about = null; render(); jumpTop(); } }); else void told.show(name);
+}
+
 async function load(): Promise<void> {
-  state.all = dropTakeoutTwins(await allWatches());
-  await heal();
+  coreOn = !nativeApp() && !!(await askCore('screenKeys').catch(() => null));
+  if (!coreOn) await needHistory(); else void (async () => { await askCore('heal', { shorts: await getMeta('shortChecks', {}), pics: await getMeta('avatarChecks', {}) }); })().catch(() => undefined);
   state.imports = await getMeta<ImportInfo[]>('imports', []);
   state.paired = await getPeers();
   state.twChat.login = await getMeta('twChatLogin', '');
@@ -1806,6 +1832,10 @@ function render(): void {
   }
   const now = Date.now(), f = state.filter;
   const view = $('view');
+  if (screen !== 'stats') about = null;
+  if (described()) { tabsEl.hidden = true; $('filters').hidden = true; lastView = ''; delete view.dataset.morph; drawDescribed(view, described()); return; }
+  told = null;
+  if (coreOn && state.tab === 'data' && !historyRead) void needHistory().then(render);
   let html: string;
   if (!hasData && !special) html = empty();
   else if (state.tab === 'you') html = youView(now);
@@ -1866,7 +1896,7 @@ function refreshFilters(): void { lastFiltersHtml = filtersHtml(); $('filters').
 // ---------- actions ----------
 /** Imports, restores and deletes change the whole stored history, so they run one at a time (two at once would overwrite each other). */
 let queue: Promise<unknown> = Promise.resolve();
-const serial = <T>(fn: () => Promise<T>): Promise<T> => { const p = queue.then(fn, fn).finally(pokeSafety); queue = p.catch(() => undefined); return p; };
+const serial = <T>(fn: () => Promise<T>): Promise<T> => { const go = async () => { await needHistory(); return fn(); }, p = queue.then(go, go).finally(pokeSafety); queue = p.catch(() => undefined); return p; };
 /** Tells the background script the history changed, so it refreshes the safety copy a minute later. */
 function pokeSafety(): void { try { const a = (globalThis as unknown as { browser?: { runtime?: { sendMessage?: (m: unknown) => unknown } }; chrome?: { runtime?: { sendMessage?: (m: unknown) => unknown } } }); void (a.browser ?? a.chrome)?.runtime?.sendMessage?.({ type: 'mirror-soon' }); } catch { /* no extension API */ } }
 
@@ -2265,7 +2295,7 @@ function wire(): void {
     pending = true;
     const wait = Math.max(0, 3000 - (Date.now() - last));
     await new Promise((r) => setTimeout(r, wait));
-    state.all = dropTakeoutTwins(await allWatches()); last = Date.now(); pending = false;
+    if (coreOn) historyRead = false; else state.all = dropTakeoutTwins(await allWatches()); last = Date.now(); pending = false;
     if (!(document.activeElement instanceof HTMLInputElement && document.activeElement.type === 'text')) render();
   };
   // the Android app calls this when it stored a watch and when the stats view is shown (there is no BroadcastChannel between its two WebViews)
@@ -2320,6 +2350,6 @@ function wire(): void {
   try { (globalThis as unknown as { chrome?: { runtime?: { onMessage?: { addListener: (f: (m: unknown) => void) => void } } } }).chrome?.runtime?.onMessage?.addListener((m) => { if ((m as { type?: string })?.type === 'changed') void live(); }); } catch { /* not an extension page */ }
   // the "watching now" banner has to go away by itself
   setInterval(() => { if (document.querySelector('.live') && state.tab !== 'data') void live(); }, 5000);
-  document.addEventListener('visibilitychange', async () => { if (document.visibilityState === 'visible') { state.all = dropTakeoutTwins(await allWatches()); render(); } });
+  document.addEventListener('visibilitychange', async () => { if (document.visibilityState === 'visible') { if (coreOn) historyRead = false; else state.all = dropTakeoutTwins(await allWatches()); render(); } });
   void DAY;
 })();
