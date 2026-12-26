@@ -89,7 +89,8 @@ fun SeekLine(value: Float, playing: Boolean, grab: (Boolean) -> Unit, done: (Flo
             while (true) {
                 val e = nextOrStill(180L) ?: break
                 val c = e.changes.firstOrNull { it.id == d.id } ?: return@awaitEachGesture; val m = c.position - d.position
-                if (abs(m.x) > slop && abs(m.x) >= abs(m.y)) { c.consume(); x = c.position.x; if (c.pressed) break; if (c.previousPressed) end((x / size.width).coerceIn(0f, 1f)); return@awaitEachGesture }
+                if (c.isConsumed) return@awaitEachGesture
+                if (abs(m.x) > slop && abs(m.x) >= abs(m.y)) { c.consume(); x = c.position.x; if (c.pressed) break; end((x / size.width).coerceIn(0f, 1f)); return@awaitEachGesture }
                 if (!c.pressed || abs(m.y) > slop) return@awaitEachGesture
             }
             held = true; take(true); to = (x / size.width).coerceIn(0f, 1f); var up = false
