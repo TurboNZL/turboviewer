@@ -100,7 +100,7 @@ api.runtime.onMessage.addListener((m, _sender, send) => {
     const sender = _sender as { id?: string; url?: string; tab?: unknown; frameId?: number };
     if (!ownPage(sender)) { send({ ok: false, error: 'not allowed' }); return false; }
     const d = m as { op: string; args: unknown[] };
-    serveDb(d.op, Array.isArray(d.args) ? d.args : []).then((value) => { if (d.op !== 'allWatches' && d.op !== 'getMeta') changed(); send({ ok: true, value }); }, (e) => send({ ok: false, error: String(e) }));
+    serveDb(d.op, Array.isArray(d.args) ? d.args : []).then((value) => { if (/^(putWatches|removeWatches|clearWatches)$/.test(d.op) || (d.op === 'setMeta' && d.args?.[0] === 'imports')) changed(); /* reading or a setting is no change of the history */ send({ ok: true, value }); }, (e) => send({ ok: false, error: String(e) }));
     return true;
   }
   // the layout of the page shown inside youtube.com (host.ts), for the next diagnostics report: flat records of numbers and short words only

@@ -43,7 +43,7 @@ for(const k of Object.keys(h)){const r=h[k].root,b=h[k].body,c=getComputedStyle(
 // red frame, green middle, a moving white bar. What matters here is whether a playing video can be SEEN.
 export const CLIP = (sel, w, h) => `(async()=>{const c=document.createElement('canvas');c.width=${w};c.height=${h};const x=c.getContext('2d');let i=0;const draw=()=>{x.fillStyle='#d00';x.fillRect(0,0,${w},${h});x.fillStyle='#0a0';x.fillRect(20,20,${w}-40,${h}-40);x.fillStyle='#fff';x.fillRect((i++*7)%${w},${h}/2,30,30)};const t=setInterval(draw,40);draw();
 const r=new MediaRecorder(c.captureStream(25)),parts=[];r.ondataavailable=e=>parts.push(e.data);const end=new Promise(k=>r.onstop=k);r.start();await new Promise(k=>setTimeout(k,3000));r.stop();await end;clearInterval(t);
-const v=document.querySelector('${sel} video');if(!v)return 'no video element';const u=URL.createObjectURL(new Blob(parts,{type:'video/webm'}));window.__clip=setInterval(()=>{if(v.src!==u){v.src=u}v.loop=true;if(v.paused&&!window.__tvHold)v.play().catch(()=>{})},300);await new Promise(k=>setTimeout(k,1500));return 'clip '+v.readyState+' '+v.videoWidth+'x'+v.videoHeight+' t'+v.currentTime})()`;
+const v=document.querySelector('${sel} video');if(!v)return 'no video element';const u=URL.createObjectURL(new Blob(parts,{type:'video/webm'}));let still=false;const cmd=window.__tvWatchCmd;if(cmd)window.__tvWatchCmd=j=>{const a=JSON.parse(j).a;if(a==='pause'||a==='toggle')still=!v.paused;if(a==='play')still=false;return cmd(j)};window.__clip=setInterval(()=>{if(v.src!==u){v.src=u}v.loop=true;if(v.paused&&!still&&!window.__tvHold)v.play().catch(()=>{})},300);await new Promise(k=>setTimeout(k,1500));return 'clip '+v.readyState+' '+v.videoWidth+'x'+v.videoHeight+' t'+v.currentTime})()`;
 export async function clip(part, sel, w, h) { for (const v of await list()) if (v.url.includes('youtube.com' + part)) return console.log('CLIP', await ask(v, CLIP(sel, w, h))); console.log('CLIP no view'); }
 export async function state(name) {
   shot(name);
@@ -52,7 +52,9 @@ export async function state(name) {
   console.log(tree.map((l) => '    ' + l.trim()).join('\n'));
 }
 export const size = () => sh('wm size').match(/(\d+)x(\d+)/).slice(1).map(Number);
-export const texts = () => { sh('uiautomator dump /sdcard/u.xml'); return [...sh('cat /sdcard/u.xml').matchAll(/<node [^>]*>/g)].map((m) => ({ t: (/ text="([^"]*)"/.exec(m[0]) || [])[1] || (/content-desc="([^"]*)"/.exec(m[0]) || [])[1], b: (/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(m[0]) || []).slice(1).map(Number) })).filter((x) => x.t); };
+// a dump that fails leaves the last one in its place, which would tell about a screen that is gone
+const dump = () => { for (let i = 0; i < 4; i++) { sh('rm -f /sdcard/u.xml'); const said = sh('uiautomator dump /sdcard/u.xml 2>&1'), x = sh('cat /sdcard/u.xml 2>/dev/null'); if (x.includes('<node')) return x; console.log('NO DUMP', said.trim().slice(0, 120)); } return ''; };
+export const texts = () => { return [...dump().matchAll(/<node [^>]*>/g)].map((m) => ({ t: (/ text="([^"]*)"/.exec(m[0]) || [])[1] || (/content-desc="([^"]*)"/.exec(m[0]) || [])[1], b: (/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(m[0]) || []).slice(1).map(Number) })).filter((x) => x.t); };
 export async function tap(label, fx, fy) {
   const [w, h] = size(), hit = texts().filter((x) => x.t === label && x.b[2] > x.b[0] && x.b[3] > x.b[1]).pop();
   const [x, y] = hit ? [(hit.b[0] + hit.b[2]) / 2, (hit.b[1] + hit.b[3]) / 2] : [w * fx, h * fy];

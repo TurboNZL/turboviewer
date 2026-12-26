@@ -47,7 +47,7 @@ pub fn takeout(json: &Value, device: &str, import_id: &str) -> Result<(Vec<Watch
         let (Some((id, kind)), Some(ts)) = (video_of(url), e["time"].as_str().and_then(iso)) else { skipped.other += 1; continue; };
         let ch = &e["subtitles"][0];
         out.push(Watch { id: format!("tk-{ts}-{id}"), ts: N(ts), ms: N(0.0), exact: false, video_id: id, title: name.into(), channel: ch["name"].as_str().unwrap_or(UNKNOWN_CHANNEL).into(), channel_id: ch["url"].as_str().and_then(channel_of), kind: kind.into(), length: None, reached: None,
-            source: "takeout".into(), device: Some(device.into()), import_id: (!import_id.is_empty()).then(|| import_id.into()), avatar: None, account: None, platform: None, category: None, more: Default::default() });
+            source: "takeout".into(), device: Some(device.into()), asked: None, import_id: (!import_id.is_empty()).then(|| import_id.into()), avatar: None, account: None, platform: None, category: None, more: Default::default() });
     }
     out.sort_by(|a, b| a.ts.0.total_cmp(&b.ts.0));
     Ok((out, skipped, list.len()))
@@ -122,18 +122,44 @@ pub fn heal(all: &[Watch]) -> Vec<Watch> {
         if let Some(c) = mine.1 { ids.entry(w.channel.to_lowercase()).or_default().insert(c); }
     }
     let shorts: HashSet<&str> = all.iter().filter(|w| w.kind == "short" && w.source != "takeout").map(|w| w.video_id.as_str()).collect();
+    // YouTube was asked about this video before (an earlier import, another device): its answer holds for every watch of it
+    let asked: HashMap<&str, &Watch> = all.iter().filter(|w| w.asked.is_some()).map(|w| (w.video_id.as_str(), w)).collect();
     all.iter().filter_map(|w| {
-        let mut n = w.clone();
-        if w.source == "takeout" && w.kind == "video" && shorts.contains(w.video_id.as_str()) { n.kind = "short".into(); }
+        let mut n = w.clone(); let a = if w.source == "takeout" && w.asked.is_none() { asked.get(w.video_id.as_str()) } else { None };
+        if let Some(a) = a { n.asked = a.asked.clone(); n.length = w.length.or(a.length); }
+        if w.source == "takeout" && w.kind == "video" { if shorts.contains(w.video_id.as_str()) { n.kind = "short".into(); } else if let Some(k) = a.and_then(|a| a.asked.as_ref()).filter(|k| *k != "gone") { n.kind = k.clone(); } }
         if unknown_channel(&w.channel) { if let Some(Some(v)) = by_video.get(w.video_id.as_str()) { n.channel = v.0.into(); if n.channel_id.is_none() { n.channel_id = v.1.map(Into::into); } } }
         if has(&n).is_none() && !unknown_channel(&n.channel) { if let Some(s) = ids.get(&n.channel.to_lowercase()) { if s.len() == 1 { n.channel_id = s.iter().next().map(|c| c.to_string()); } } }
-        (n.channel != w.channel || n.channel_id != w.channel_id || n.kind != w.kind).then_some(n)
+        (n.channel != w.channel || n.channel_id != w.channel_id || n.kind != w.kind || a.is_some()).then_some(n)
     }).collect()
 }
-/// Imported videos nobody has said are Shorts or not, newest first.
-pub fn shorts_to_check(all: &[Watch], known: &HashMap<String, bool>) -> Vec<String> {
-    let mut l: Vec<&Watch> = all.iter().filter(|w| w.source == "takeout" && w.kind == "video" && !known.contains_key(&w.video_id)).collect(); l.sort_by(|a, b| b.ts.0.total_cmp(&a.ts.0));
-    let mut seen = HashSet::new(); l.into_iter().filter(|w| seen.insert(w.video_id.as_str())).map(|w| w.video_id.clone()).collect()
+/// Distinct videos to ask YouTube about, newest watch first: what an imported one was, and who made one without a channel (src/core/kinds.ts).
+pub fn to_ask(all: &[Watch]) -> Vec<&str> {
+    let mut l: Vec<&Watch> = all.iter().filter(|w| w.asked.is_none() && w.platform.is_none() && w.video_id.len() == 11 && word(&w.video_id) && ((w.source == "takeout" && w.kind == "video") || unknown_channel(&w.channel))).collect(); l.sort_by(|a, b| b.ts.0.total_cmp(&a.ts.0));
+    let mut seen = HashSet::new(); l.into_iter().map(|w| w.video_id.as_str()).filter(|v| seen.insert(*v)).collect()
+}
+/// How YouTube is asked: its player's own question, cut down to what `read_answer` reads (some 300 bytes). It needs no sign-in, and says nothing about the person.
+pub fn question() -> Value {
+    serde_json::json!({ "url": "https://www.youtube.com/youtubei/v1/player?prettyPrint=false", "mask": "playabilityStatus.status,videoDetails(videoId,lengthSeconds,isLiveContent,channelId,author),microformat.playerMicroformatRenderer.isShortsEligible",
+        "body": { "context": { "client": { "clientName": "WEB", "clientVersion": "2.20261220.00.00", "hl": "en" } } } })
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct Said { pub is: &'static str, pub length: Option<N>, pub channel: String, pub channel_id: Option<String> }
+/// What YouTube's player answer says about a video. None when it says nothing about it (asked to slow down, to sign in, to prove one is a person).
+pub fn read_answer(o: &Value) -> Option<Said> {
+    let d = &o["videoDetails"]; let t = |k: &str| d[k].as_str().unwrap_or("").to_string();
+    if t("videoId").is_empty() { return (o["playabilityStatus"]["status"] == "ERROR").then_some(Said { is: "gone", length: None, channel: String::new(), channel_id: None }); }
+    let is = if d["isLiveContent"] == true { "live" } else if o["microformat"]["playerMicroformatRenderer"]["isShortsEligible"] == true { "short" } else { "video" };
+    Some(Said { is, length: t("lengthSeconds").parse().ok().filter(|n| is != "live" && *n > 0.0).map(N), channel: t("author"), channel_id: Some(t("channelId")).filter(|c| !c.is_empty()) })
+}
+/// The watches an answer changes. What was recorded here keeps its own kind and length; only a missing channel is filled in. A length is the video's, never time watched.
+pub fn apply_said(all: &[Watch], said: &HashMap<String, Said>) -> Vec<Watch> {
+    all.iter().filter(|w| w.asked.is_none() && w.platform.is_none()).filter_map(|w| said.get(&w.video_id).map(|s| {
+        let mut n = Watch { asked: Some(s.is.into()), ..w.clone() };
+        if w.source == "takeout" && s.is != "gone" { if w.kind == "video" { n.kind = s.is.into(); } n.length = w.length.or(s.length); }
+        if unknown_channel(&w.channel) && !s.channel.is_empty() { n.channel = s.channel.clone(); n.channel_id = w.channel_id.clone().or(s.channel_id.clone()); }
+        n
+    })).collect()
 }
 /// Channels with watches but no picture and no earlier answer, most watched first.
 pub fn channels_to_check(all: &[Watch], known: &HashMap<String, String>) -> Vec<String> {
@@ -156,7 +182,8 @@ pub fn merge(have: Vec<Watch>, incoming: Vec<Watch>) -> (Vec<Watch>, usize) {
     for w in incoming {
         match at.get(&w.id) {
             None => { at.insert(w.id.clone(), all.len()); all.push(w); added += 1; }
-            Some(&i) => { let m = &mut all[i]; if w.exact && m.exact && w.ms.0 > m.ms.0 { let old = m.clone(); let mut more = old.more; more.extend(w.more.clone());
+            Some(&i) => { let m = &mut all[i]; if w.asked.is_some() && m.asked.is_none() && !m.exact { m.asked = w.asked; m.kind = w.kind; m.length = w.length; } // the other device asked YouTube about it
+                else if w.exact && m.exact && w.ms.0 > m.ms.0 { let old = m.clone(); let mut more = old.more; more.extend(w.more.clone());
                 *m = Watch { import_id: w.import_id.clone().or(old.import_id), avatar: w.avatar.clone().or(old.avatar), account: w.account.clone().or(old.account), platform: w.platform.clone().or(old.platform), category: w.category.clone().or(old.category), more, ..w }; } }
         }
     }

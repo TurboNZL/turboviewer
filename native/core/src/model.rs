@@ -48,6 +48,9 @@ pub struct Watch {
     pub platform: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub category: Option<String>,
+    /// What YouTube said this video is, when it was asked: video, short, live or gone. An imported "video" without it is not checked yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked: Option<String>,
     #[serde(flatten)]
     pub more: Map<String, Value>,
 }
@@ -59,6 +62,8 @@ pub const UNKNOWN_CHANNEL: &str = "Unknown channel";
 pub fn unknown_channel(name: &str) -> bool { name.trim().is_empty() || name == UNKNOWN_CHANNEL }
 
 impl Watch {
+    /// What it is known to be. Google's file links a Short and a stream as a plain video, so an imported one is `unchecked` until YouTube was asked, and `gone` when the video is no longer there to ask about.
+    pub fn known_kind(&self) -> &str { if self.kind != "video" || self.source != "takeout" { return &self.kind; } match self.asked.as_deref() { None => "unchecked", Some("gone") => "gone", Some(_) => "video" } }
     pub fn channel_key(&self) -> String { match &self.channel_id { Some(c) if !c.is_empty() => format!("c:{c}"), _ => format!("n:{}", self.channel.to_lowercase()) } }
     /// Share of the video that was watched (0..1), when it can be told.
     pub fn completion(&self) -> Option<f64> {

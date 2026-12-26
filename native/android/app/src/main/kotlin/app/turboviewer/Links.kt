@@ -103,16 +103,18 @@ class Links(private val m: Model) {
             error = "Nobody answered on the other device."; busy = ""
         }
     }
-    /** A computer cannot be called: it is told when it next asks, within a minute. Another phone answers at once. */
+    /** Another device answers at once. A computer without its helper cannot be called: it is told when it next asks, within a minute. */
     fun sync(p: Peer) {
-        if (p.kind != "phone") { lan.want(p.id); m.say("${p.name} takes it within a minute, if TurboViewer is open there"); return }
+        if (busy.isNotEmpty()) return
         m.scope.launch {
             busy = "Syncing with ${p.name}"; error = ""
             done {
                 val a = p.address.removePrefix("http://"); val host = a.substringBefore(':'); val port = a.substringAfter(':', "8765").toIntOrNull() ?: 8765
-                val mine = data.ask("part", json("pass" to p.key, "since" to 0, "link" to self()))
-                val r = call(host, port, "POST", "$PATH/link", json("from" to id(), "sealed" to mine).toString()) ?: throw CoreError("${p.name} is not there. Open TurboViewer on it, on the same Wi-Fi.")
-                take(JSONObject(r).getJSONObject("sealed").toString(), p.key, p.address, p.key)
+                val r = if (host.isEmpty()) null else call(host, port, "POST", "$PATH/link", json("from" to id(), "sealed" to data.ask("part", json("pass" to p.key, "since" to 0, "link" to self()))).toString())
+                val sealed = r?.let { runCatching { JSONObject(it).getJSONObject("sealed").toString() }.getOrNull() }
+                if (sealed != null) take(sealed, p.key, p.address, p.key)
+                else if (p.kind != "phone") { lan.want(p.id); "${p.name} takes it within a minute, if TurboViewer is open there" }
+                else throw CoreError("${p.name} is not there. Open TurboViewer on it, on the same Wi-Fi.")
             }
         }
     }

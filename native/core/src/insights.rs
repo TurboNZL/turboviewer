@@ -46,9 +46,10 @@ pub fn compute(all: &[&Watch], range: Range, min_ms: f64, now: f64, tz: &Tz) -> 
         if b.plays >= 3 { push("rewatch", "On repeat", format!("{}×", b.plays), "any", format!("\"{}\" is your most rewatched video, played {} times. {} of all your watches are repeats.", b.label, b.plays, pct(share))); }
     }
     let shorts: Vec<_> = rows.iter().filter(|w| w.kind == "short").collect();
-    if rows.len() >= 30 && !shorts.is_empty() {
-        let p = pct(shorts.len() as f64 / rows.len() as f64); let sm: f64 = shorts.iter().map(|w| w.ms.0).sum();
-        push("shorts", "Shorts share", p.clone(), "any", format!("{p} of what you open is Shorts{}.", if total > 0.0 { format!(", but they take only {} of your watch time", pct(sm / total)) } else { String::new() }));
+    let known = rows.iter().filter(|w| !matches!(w.known_kind(), "unchecked" | "gone")).count(); // of an imported watch nobody asked about, nothing is known
+    if known >= 30 && !shorts.is_empty() {
+        let p = pct(shorts.len() as f64 / known as f64); let sm: f64 = shorts.iter().map(|w| w.ms.0).sum();
+        push("shorts", "Shorts share", p.clone(), "any", format!("{p} of {} is Shorts{}.", if known < rows.len() { "the watches whose kind is known" } else { "what you open" }, if total > 0.0 { format!(", but they take only {} of your watch time", pct(sm / total)) } else { String::new() }));
     }
     if exact.len() >= 10 {
         let (mut best, mut cur, mut end) = ((0.0, 0.0, 0), (0.0, 0.0, 0), f64::NEG_INFINITY);

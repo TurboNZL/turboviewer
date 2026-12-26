@@ -15,7 +15,7 @@ fn day_of(s: &str) -> Option<Day> { let p: Vec<&str> = s.split('-').collect(); i
 impl Filter {
     /// A word this code does not know would quietly match nothing, so it is refused.
     pub fn check(&self) -> Result<(), String> {
-        for (name, now, all) in [("range", &self.range, &["all", "4w", "6m", "1y", "ytd", "custom"][..]), ("kind", &self.kind, &["all", "video", "short", "live"]), ("platform", &self.platform, &["all", "youtube", "twitch"]), ("dayPart", &self.day_part, &["any", "morning", "afternoon", "evening", "night"]), ("days", &self.days, &["all", "weekdays", "weekends"])] {
+        for (name, now, all) in [("range", &self.range, &["all", "4w", "6m", "1y", "ytd", "custom"][..]), ("kind", &self.kind, &["all", "video", "short", "live", "unchecked", "gone"]), ("platform", &self.platform, &["all", "youtube", "twitch"]), ("dayPart", &self.day_part, &["any", "morning", "afternoon", "evening", "night"]), ("days", &self.days, &["all", "weekdays", "weekends"])] {
             if !all.contains(&now.as_str()) { return Err(format!("The filter has no {name} \"{now}\"")); }
         }
         Ok(())
@@ -36,7 +36,7 @@ impl Filter {
     pub fn apply<'a>(&self, all: &[&'a Watch], tz: &Tz) -> Vec<&'a Watch> {
         let needle = self.text.trim().to_lowercase();
         all.iter().copied().filter(|w| {
-            if self.kind != "all" && w.kind != self.kind { return false; }
+            if self.kind != "all" && w.known_kind() != self.kind { return false; }
             if self.platform != "all" && w.platform.as_deref().unwrap_or("youtube") != self.platform { return false; }
             if self.source != "all" && w.source != self.source { return false; }
             let acc = w.account.as_deref().unwrap_or("");

@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 use std::{collections::HashSet, path::Path, time::Duration};
 use tv_core::Core;
 
-pub struct History { db: Connection, core: Core, seen: Option<(i64, u64)>, writes: u64 }
+pub struct History { db: Connection, core: Core, seen: Option<(i64, u64)>, writes: u64, tz: Value }
 fn sql(e: rusqlite::Error) -> String { format!("The history file could not be used: {e}") }
 fn ts(w: &Value) -> f64 { w["ts"].as_f64().unwrap_or(0.0) }
 fn ms(w: &Value) -> f64 { w["ms"].as_f64().unwrap_or(0.0) }
@@ -20,7 +20,7 @@ impl History {
         db.busy_timeout(Duration::from_secs(10)).map_err(sql)?;
         let v: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(sql)?; if v > 1 { return Err("The history was written by a newer TurboViewer; update this one first.".into()); }
         db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; CREATE TABLE IF NOT EXISTS watches(id TEXT PRIMARY KEY, ts REAL NOT NULL, ms REAL NOT NULL, json TEXT NOT NULL); CREATE INDEX IF NOT EXISTS by_ts ON watches(ts, id); CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, json TEXT NOT NULL); PRAGMA user_version=1;").map_err(sql)?;
-        Ok(History { db, core: Core::default(), seen: None, writes: 0 })
+        Ok(History { db, core: Core::default(), seen: None, writes: 0, tz: json!([]) })
     }
 
     pub fn meta(&self, key: &str) -> Res<Option<Value>> { Ok(self.db.query_row("SELECT json FROM meta WHERE key=?", [key], |r| r.get::<_, String>(0)).optional().map_err(sql)?.and_then(|t| serde_json::from_str(&t).ok())) }
@@ -34,6 +34,11 @@ impl History {
         { let mut q = t.prepare_cached(if longest { "INSERT INTO watches VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET ts=excluded.ts, ms=excluded.ms, json=excluded.json WHERE excluded.ms>watches.ms" } else { "INSERT INTO watches VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET ts=excluded.ts, ms=excluded.ms, json=excluded.json" }).map_err(sql)?;
           for w in l { n += q.execute(params![w["id"].as_str(), ts(w), ms(w), w.to_string()]).map_err(sql)?; } }
         t.commit().map_err(sql)?; Ok(n)
+    }
+    /// What a recorder sends every few seconds: the rules are told the few new ones instead of reading everything again.
+    fn record(&mut self, l: &[Value]) -> Res<usize> {
+        let v: i64 = self.db.query_row("PRAGMA data_version", [], |r| r.get(0)).map_err(sql)?; let fits = l.len() <= 20 && self.seen == Some((v, self.writes)); let n = self.put(l, false)?;
+        if fits && l.iter().all(|w| serde_json::from_str::<Value>(&self.core.call("put", &json!({ "watch": w }).to_string())).is_ok_and(|r| r["error"].is_null())) { self.seen = Some((v, self.writes)); } Ok(n)
     }
     pub fn remove(&mut self, ids: &[&str]) -> Res<()> {
         self.writes += 1; let t = self.db.transaction().map_err(sql)?;
@@ -59,14 +64,14 @@ impl History {
     fn fresh(&mut self) -> Res<()> {
         let v: i64 = self.db.query_row("PRAGMA data_version", [], |r| r.get(0)).map_err(sql)?; if self.seen == Some((v, self.writes)) { return Ok(()); }
         let all: Vec<Value> = { let mut q = self.db.prepare_cached("SELECT json FROM watches ORDER BY ts, id").map_err(sql)?; let l = q.query_map([], |r| r.get::<_, String>(0)).map_err(sql)?.filter_map(|t| serde_json::from_str(&t.ok()?).ok()).collect(); l };
-        let mut a = json!({ "watches": all }); if let Some(i) = self.meta("imports")? { a["imports"] = i; }
+        let mut a = json!({ "watches": all, "tz": self.tz }); if let Some(i) = self.meta("imports")? { a["imports"] = i; }
         let r: Value = serde_json::from_str(&self.core.call("load", &a.to_string())).unwrap_or_default(); if let Some(e) = r["error"].as_str() { return Err(e.into()); }
         self.seen = Some((v, self.writes)); Ok(())
     }
     /// Asks the rules something and writes down what they changed.
     pub fn ask(&mut self, name: &str, mut a: Value) -> Res<Value> {
         if matches!(name, "load" | "put" | "clear") { return Err("The history is changed through its own calls.".into()); }
-        self.fresh()?; if a.is_null() { a = json!({}); } if a.get("now").is_none() { a["now"] = json!(now()); }
+        if name == "tz" { self.tz = a["tz"].clone(); } self.fresh()?; if a.is_null() { a = json!({}); } if a.get("now").is_none() { a["now"] = json!(now()); }
         let r: Value = serde_json::from_str(&self.core.call(name, &a.to_string())).map_err(|e| e.to_string())?; if let Some(e) = r["error"].as_str() { return Err(e.into()); }
         let l = |k: &str| r[k].as_array().cloned().unwrap_or_default(); let (put, gone) = (l("changed"), l("removed"));
         if !put.is_empty() || !gone.is_empty() || r["imports"].is_array() {
@@ -87,7 +92,7 @@ impl History {
     pub fn call(&mut self, op: &str, a: &Value) -> Res<Value> {
         let list = |v: &Value| v.as_array().cloned().ok_or("A list was expected.".to_string());
         Ok(match op {
-            "putWatches" => json!(self.put(&list(&a[0])?, false)?),
+            "putWatches" => json!(self.record(&list(&a[0])?)?),
             "moveIn" => json!(self.put(&list(&a[0])?, true)?),
             "missing" => json!(self.missing(&list(&a[0])?)?),
             "watchesPage" => self.page(&a[0])?,

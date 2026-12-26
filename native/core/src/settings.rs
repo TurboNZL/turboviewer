@@ -5,7 +5,7 @@ use serde_json::{json, Map, Value};
 use turbo_screens::*;
 
 /// The settings this screen reads, as the host stores them.
-pub const KEYS: [&str; 9] = ["look", "nativeLook", "thumbs", "channelPics", "recordOff", "device", "account", "pairedDevices", "autoUpdate"];
+pub const KEYS: [&str; 11] = ["opens", "look", "nativeLook", "thumbs", "channelPics", "recordOff", "device", "account", "pairedDevices", "autoUpdate", "askOff"];
 
 /// What a backup holds besides the history: every setting but this device's name and the devices it is paired with.
 const SAVED: [&str; 6] = ["look", "nativeLook", "thumbs", "channelPics", "recordOff", "account"];
@@ -27,6 +27,9 @@ pub fn restore(v: &Value, kept: &Value) -> Vec<Deed> {
 }
 
 pub const TABS: [(&str, &str); 4] = [("appearance", "Appearance"), ("youtube", "YouTube"), ("data", "Data"), ("devices", "Devices")];
+/// On a computer Settings also holds the plugins; there the engine draws the page for the looks itself.
+const MORE: (&str, &str) = ("plugins", "Plugins");
+const OPENS: [(&str, &str); 3] = [("youtube", "YouTube"), ("twitch", "Twitch"), ("settings", "Settings")];
 pub const QUALITIES: [(&str, &str); 9] = [("auto", "Auto"), ("hd2160", "4K"), ("hd1440", "1440p"), ("hd1080", "1080p"), ("hd720", "720p"), ("large", "480p"), ("medium", "360p"), ("small", "240p"), ("tiny", "144p")];
 
 pub struct World<'a> { pub kept: &'a Value, pub app: &'a Value, pub watches: &'a [Watch], pub imports: &'a [ImportInfo], pub unread: usize, pub tz: &'a Tz }
@@ -56,15 +59,21 @@ pub fn twitch(app: &Value) -> Screen {
 impl World<'_> {
     fn flag(&self, k: &str, otherwise: bool) -> bool { self.kept[k].as_bool().unwrap_or(otherwise) }
 
+    /// On a computer, where TurboViewer is a page in the browser.
+    fn desk(&self) -> bool { self.app["desk"] == true }
+    fn here(&self) -> &str { if self.desk() { "computer" } else { "phone" } }
+
     pub fn screen(&self, tab: &str) -> Screen {
         let sections = match tab {
+            "youtube" if self.desk() => vec![self.video(), self.captions(), self.pages(), accounts(self.app)],
             "youtube" => vec![self.video(), self.captions(), accounts(self.app)],
+            "plugins" if self.desk() => vec![section("plugins", "", vec![own("plugins")]).bare()],
             "data" => vec![self.bring_in(), self.files(), self.backup(), self.look_up(), self.recording()],
             "devices" => vec![self.pair(), self.peers()],
             _ if self.newer() => vec![self.about(), self.appearance(), self.entries()], // what waits to be done comes first
             _ => vec![self.appearance(), self.entries(), self.about()],
         };
-        Screen { title: "Settings".into(), tabs: TABS.iter().map(|(i, l)| Choice { id: (*i).into(), label: (*l).into() }).collect(), tab: or(tab, "appearance").into(), go: Some(act("tab")), sections, asking: self.asking(), ..Screen::default() }
+        Screen { title: "Settings".into(), tabs: TABS.iter().chain(self.desk().then_some(&MORE)).map(|(i, l)| Choice { id: (*i).into(), label: (*l).into() }).collect(), tab: or(tab, "appearance").into(), go: Some(act("tab")), sections, asking: self.asking(), ..Screen::default() }
     }
 
     /// The palette on screen: the chosen one or, following the phone, whichever of it and its twin matches the phone. With it: following, and dark.
@@ -81,6 +90,7 @@ impl World<'_> {
     }
     /// The engine's appearance panel: how it looks, then the look, then the colours.
     fn appearance(&self) -> Section {
+        if self.desk() { return section("appearance", "Appearance", vec![own("looks"), own("packs")]).wide(); }
         let (worn, follow) = self.worn(); let dark = worn["dark"] == true; let all = self.app["palettes"].as_array().cloned().unwrap_or_default(); let words = |l: &[&str]| l.iter().map(|x| x.to_string()).collect();
         section("appearance", "Appearance", vec![
             Part::LookSample { search: "Search YouTube".into(), button: "Subscribe".into(), title: "Up next".into(), lines: [("How bridges are built", "12:40"), ("A walk in the rain", "1:02:11"), ("Bread in five steps", "8:15")].map(|(a, b)| (a.into(), b.into())).into(), menu: words(&["Watch later", "Play next", "Share"]) },
@@ -92,6 +102,7 @@ impl World<'_> {
         ])
     }
     fn entries(&self) -> Section {
+        if self.desk() { return section("entries", "The button in the toolbar", vec![quiet("What a click on it opens. The others are in its right-click menu."), choices(&OPENS, or(s(self.kept, "opens"), "youtube"), act("opens"))]); }
         let own = |label, name: &str| switch(label, self.app[name] == true, act("switch").of(json!(name)));
         section("entries", "Icons on the home screen", vec![own("YouTube", "entryYouTube"), own("Twitch", "entryTwitch"), quiet("Each opens its own part. While YouTube has its icon, TurboViewer’s own opens these settings. The launcher can take a moment.")])
     }
@@ -103,8 +114,8 @@ impl World<'_> {
         match s(up, "status") {
             "checking" => p.push(Part::Busy { text: "Looking for an update…".into() }),
             "found" => p.extend([text(Tone::Title, format!("TurboViewer {to} is out")), button("Update", act("update").of(json!(true))).tone(Tone::Strong).part()]),
-            "downloading" => p.push(Part::Busy { text: format!("Getting {to}, {}%", up["percent"].as_i64().unwrap_or(0).max(0)) }),
-            "ready" => p.extend([quiet("Android asks you before it installs it. Your history and settings stay."), button(&format!("Install {to}"), act("update").of(json!(true))).tone(Tone::Strong).part()]),
+            "downloading" => p.push(Part::Busy { text: format!("Getting {to}{}", up["percent"].as_i64().filter(|n| *n > 0).map_or(String::new(), |n| format!(", {n}%"))) }),
+            "ready" => p.extend([quiet(if self.desk() { "The page starts again with it. Your history and settings stay." } else { "Android asks you before it installs it. Your history and settings stay." }), button(&format!("Install {to}"), act("update").of(json!(true))).tone(Tone::Strong).part()]),
             "none" => p.extend([quiet(or(s(up, "message"), "This is the newest version.")), look("Look again")]),
             "error" => p.extend([text(Tone::Bad, s(up, "message")), look("Try again")]),
             _ => p.push(look("Look for an update")),
@@ -116,7 +127,12 @@ impl World<'_> {
 
     fn video(&self) -> Section {
         let own = |label, name: &str| switch(label, self.app[name] == true, act("switch").of(json!(name))); let kept = |label, key: &str| switch(label, self.flag(key, true), act("flag").of(json!(key)));
-        section("video", "Video", vec![text(Tone::Title, "Quality"), choices(&QUALITIES, or(s(&self.kept["look"], "quality"), "auto"), act("quality")), own("Block ads", "ads"), own("Picture in picture when you leave the app", "pip"), kept("Thumbnails", "thumbs"), kept("Channel pictures", "channelPics")])
+        section("video", "Video", vec![text(Tone::Title, "Quality"), choices(&QUALITIES, or(s(&self.kept["look"], "quality"), "auto"), act("quality"))].into_iter().chain(if self.desk() { vec![] } else { vec![own("Block ads", "ads"), own("Picture in picture when you leave the app", "pip")] }).chain([kept("Thumbnails", "thumbs"), kept("Channel pictures", "channelPics")]).collect())
+    }
+    /// What becomes of YouTube's own pages in the browser.
+    fn pages(&self) -> Section {
+        let look = &self.kept["look"]; let mine = look["playerChosen"] != true || look["ownPlayer"] != false;
+        section("pages", "YouTube’s own pages", vec![switch("TurboViewer’s player and Shorts", mine, act("ownPlayer")), switch("Your colours on the pages TurboViewer does not replace", look["page"] != "off", act("tint"))])
     }
     /// Each setting has a switch: off leaves it to the video, whose maker may colour captions by speaker.
     fn captions(&self) -> Section {
@@ -163,22 +179,31 @@ impl World<'_> {
         section("backup", "Backup", vec![quiet("Everything in one file: every profile, every import, and the settings. With a password only that password opens it, and nobody can recover it."),
             Part::Field { field: Input { id: "backupPass".into(), label: "Password (leave empty for none)".into(), secret: true, ..Input::default() }, save: None, live: None }, button("Back up", act("backup")).tone(Tone::Strong).when(self.idle()).part()])
     }
+    /// It runs by itself after an import; `askOff` is the person's own Stop. `asking`: "on", "wait" (YouTube wants a pause), "offline" or "".
     fn look_up(&self) -> Section {
-        let now = s(self.app, "checking"); let mut p = vec![quiet("Google’s file does not say which videos are Shorts, and has no channel pictures. This asks YouTube, slowly, and goes on next time from where it stopped.")];
-        if now.is_empty() { p.push(Part::Buttons { buttons: vec![button("Find Shorts", act("lookUp").of(json!("shorts"))), button("Channel pictures", act("lookUp").of(json!("pictures")))] }); } else { p.push(Part::Busy { text: now.into() }); p.push(button("Stop", act("stopLookUp")).part()); }
-        section("lookup", "Ask YouTube what the files do not say", p)
+        let left = books::to_ask(self.watches).len(); let now = s(self.app, "checking"); let off = self.flag("askOff", false);
+        let mut p = vec![quiet(format!("Google’s file does not say what was a Short or a stream, and has no channel pictures. YouTube is asked about each video once, slowly, newest first, while {} is open.", if self.desk() { "the browser" } else { "the app" }))];
+        if left > 0 {
+            let n = if left == 1 { "1 video left".to_string() } else { format!("{} videos left", thousands(left)) };
+            p.push(match (off, s(self.app, "asking")) { (true, _) => quiet(format!("Stopped, {n}")), (_, "on") => Part::Busy { text: n }, (_, "wait") => quiet(format!("YouTube wants a pause. It goes on within the hour, {n}")), (_, "offline") => quiet(format!("YouTube cannot be reached. It tries again by itself, {n}")), _ => quiet(n) });
+        }
+        if !now.is_empty() { p.push(Part::Busy { text: now.into() }); }
+        let mut b = vec![]; if left > 0 { b.push(if off { button("Go on", act("lookUp").of(json!("kinds"))) } else { button("Stop", act("stopLookUp").of(json!("kinds"))) }); }
+        b.push(if now.is_empty() { button("Get channel pictures", act("lookUp").of(json!("pictures"))) } else { button("Stop the pictures", act("stopLookUp").of(json!("pictures"))) }); p.push(Part::Buttons { buttons: b });
+        section("lookup", "What the files do not say", p)
     }
     fn recording(&self) -> Section {
-        let field = |id: &str, label: &str| Part::Field { field: Input { id: id.into(), label: label.into(), text: s(self.kept, id).trim().into(), secret: false }, save: Some(button("Save", act("name").of(json!(id))).tone(Tone::Strong)), live: None };
-        section("recording", "Recording", vec![switch("Keep what I watch here", !self.flag("recordOff", false), act("record")), field("device", "Name of this phone"), field("account", "Profile for new watches"),
-            button("Delete the history on this phone", act("clear").after(Ask { text: "Delete everything in this app’s history? Make a backup first if you may want it back.".into(), yes: "Delete".into(), no: "Cancel".into(), bad: true, icon: Some(Icon::Trash2), ..Ask::default() })).tone(Tone::Bad).part()])
+        let field = |id: &str, label: &str| Part::Field { field: Input { id: id.into(), label: label.into(), text: Some(s(self.kept, id).trim()).filter(|t| !t.is_empty()).unwrap_or(s(self.app, id)).into(), secret: false }, save: Some(button("Save", act("name").of(json!(id))).tone(Tone::Strong)), live: None };
+        section("recording", "Recording", vec![switch("Keep what I watch here", !self.flag("recordOff", false), act("record")), field("device", &format!("Name of this {}", self.here())), field("account", "Profile for new watches"),
+            button(&format!("Delete the history on this {}", self.here()), act("clear").after(Ask { text: "Delete everything in TurboViewer’s history? Make a backup first if you may want it back.".into(), yes: "Delete".into(), no: "Cancel".into(), bad: true, icon: Some(Icon::Trash2), ..Ask::default() })).tone(Tone::Bad).part()])
     }
 
     // ---------- other devices ----------
     fn pair(&self) -> Section {
         let l = &self.app["link"]; let free = s(l, "busy").is_empty(); let (code, at) = (s(l, "code"), s(l, "address"));
-        let mut p = vec![quiet("Both on the same Wi-Fi. After pairing they keep each other up to date by themselves."), button("Scan the code on a computer", act("scan")).tone(Tone::Strong).wide().when(free).part()];
-        if code.is_empty() { p.push(button("Show a code here", act("showCode")).wide().part()); } else {
+        let mut p = vec![quiet("Both on the same Wi-Fi. After pairing they keep each other up to date by themselves.")];
+        if !self.desk() { p.push(button("Scan the code on a computer", act("scan")).tone(Tone::Strong).wide().when(free).part()); }
+        if code.is_empty() { p.push(if self.desk() { button("Show a code for your phone", act("showCode")).tone(Tone::Strong).when(free) } else { button("Show a code here", act("showCode")) }.wide().part()); } else {
             let (h, port) = at.split_once(':').unwrap_or((at, "8765"));
             p.extend([Part::Code { text: format!("turboviewer://sync?h={h}&p={port}&c={code}"), label: "Pairing code".into() }, text(Tone::Big, code), quiet(format!("Address: {at}. It works for ten minutes.")), button("Stop", act("hideCode")).part()]);
         }
@@ -190,6 +215,7 @@ impl World<'_> {
         p.push(Part::Field { field: Input { id: "address".into(), label: "Or type its address".into(), ..Input::default() }, save: Some(button("Ask to pair", act("askDevice")).when(free)), live: None });
         if !free { p.push(Part::Busy { text: format!("{}…", s(l, "busy").trim_end_matches('.')) }); }
         if !s(l, "error").is_empty() { p.push(text(Tone::Bad, s(l, "error"))); }
+        if !s(l, "said").is_empty() { p.push(quiet(s(l, "said"))); }
         section("pair", "Pair a device", p)
     }
     fn peers(&self) -> Section {
@@ -204,7 +230,7 @@ impl World<'_> {
     }
     fn asking(&self) -> Option<Asking> {
         if let Some(who) = self.app["link"]["asking"].as_str() {
-            return Some(Asking { ask: Ask { title: format!("Pair with {who}?"), text: "It gets this phone’s watch history, and this phone gets its history. Only say yes if you asked for this.".into(), yes: "Pair".into(), no: "No".into(), icon: Some(Icon::Link2), ..Ask::default() }, yes: act("answer").of(json!(true)), no: act("answer").of(json!(false)) });
+            return Some(Asking { ask: Ask { title: format!("Pair with {who}?"), text: format!("It gets this {0}’s watch history, and this {0} gets its history. Only say yes if you asked for this.", self.here()), yes: "Pair".into(), no: "No".into(), icon: Some(Icon::Link2), ..Ask::default() }, yes: act("answer").of(json!(true)), no: act("answer").of(json!(false)) });
         }
         (self.app["locked"] == true && self.idle()).then(|| Asking { ask: Ask { title: "This backup has a password".into(), text: s(self.app, "error").into(), yes: "Open".into(), no: "Cancel".into(), icon: Some(Icon::Shield), field: Some(Input { id: "unlock".into(), label: "Password".into(), secret: true, ..Input::default() }), ..Ask::default() }, yes: act("unlock"), no: act("forgetFile") })
     }
@@ -227,6 +253,9 @@ impl World<'_> {
             // the twin of the colour you wear comes along; choosing for yourself stops following the phone
             "tone" => skin(&[("palette", self.twin(&self.worn().0, value != "light")["id"].clone()), ("follow", json!(false))]),
             "follow" => skin(&[("palette", self.worn().0["id"].clone()), ("follow", json!(of == true))]),
+            "opens" => keep("opens", value.clone()),
+            "ownPlayer" => look(&|l| { l.insert("ownPlayer".into(), json!(on)); l.insert("playerChosen".into(), json!(true)); }),
+            "tint" => look(&|l| { l.insert("page".into(), json!(if on { "app" } else { "off" })); }),
             "quality" => look(&|l| { l.insert("quality".into(), value.clone()); }),
             "switch" => vec![Deed::Switch { name: word(of), on }],
             "flag" => keep(of.as_str().filter(|k| KEYS.contains(k)).ok_or("no such setting")?, json!(on)),
@@ -244,8 +273,8 @@ impl World<'_> {
             "assign" => change("assign", of.clone(), "Changing", String::new()),
             "assignNew" => change("assign", json!({ "group": of["group"], "to": field("newProfile").trim() }), "Changing", String::new()),
             "removeFile" => change("removeImport", json!({ "id": of["id"] }), "Removing", format!("Removed {}", s(of, "name"))),
-            "lookUp" => vec![Deed::LookUp { shorts: of == "shorts" }],
-            "stopLookUp" => vec![Deed::StopLookUp {}],
+            "lookUp" => { let kinds = of == "kinds"; let mut d = if kinds { vec![Deed::Keep { key: "askOff".into(), value: json!(false) }] } else { vec![] }; d.push(Deed::LookUp { kinds }); d },
+            "stopLookUp" => { let kinds = of == "kinds"; let mut d = if kinds { vec![Deed::Keep { key: "askOff".into(), value: json!(true) }] } else { vec![] }; d.push(Deed::StopLookUp { kinds }); d },
             "clear" => vec![Deed::Clear {}],
             "scan" => vec![Deed::Scan {}],
             "showCode" => vec![Deed::ShowCode {}],

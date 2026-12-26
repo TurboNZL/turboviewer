@@ -1,5 +1,6 @@
 import { DAY, dayKey, mondayFirst, type Watch } from './model.ts';
 import { isUnknownChannel } from './heal.ts';
+import { knownKind, type Known } from './kinds.ts';
 
 /** `id` is the video id or channel key the row stands for. */
 export interface TopRow { key: string; label: string; sub: string; plays: number; ms: number; videoId: string | null; channelId: string | null; pic?: string }
@@ -39,7 +40,8 @@ export interface Stats {
   /** 'YYYY-MM-DD' -> watches (all watches) */
   playsByDay: Map<string, number>;
   byMonth: { month: string; ms: number; plays: number; newChannels: number }[];
-  kinds: { video: { plays: number; ms: number }; short: { plays: number; ms: number }; live: { plays: number; ms: number } };
+  /** `unchecked`: imported, and nobody asked YouTube yet what it was; `gone`: asked, but the video is no longer there */
+  kinds: Record<Known, { plays: number; ms: number }>;
   devices: { name: string; plays: number }[];
   sessions: { count: number; longestMs: number; avgMs: number };
   onThisDay: { year: number; plays: number; top: string | null; topPlays: number }[];
@@ -65,7 +67,7 @@ export function computeStats(all: Watch[], range: Range = {}, o: { minMs?: numbe
   const clock = Array.from({ length: 7 }, () => Array<number>(24).fill(0));
   const byDay = new Map<string, number>(), playsByDay = new Map<string, number>(), months = new Map<string, { ms: number; plays: number; newChannels: number }>();
   const devices = new Map<string, number>();
-  const kinds = { video: { plays: 0, ms: 0 }, short: { plays: 0, ms: 0 }, live: { plays: 0, ms: 0 } };
+  const kinds = { video: { plays: 0, ms: 0 }, short: { plays: 0, ms: 0 }, live: { plays: 0, ms: 0 }, unchecked: { plays: 0, ms: 0 }, gone: { plays: 0, ms: 0 } };
   // a channel is "new" in a month when no watch before the range (or earlier in it) was of it
   const seenChannel = new Set<string>(all.filter((w) => range.from !== undefined && w.ts < range.from).map(channelKey));
   // a channel's picture from any watch of it (an imported watch has none of its own, a recorded one of the same channel does)
@@ -79,7 +81,7 @@ export function computeStats(all: Watch[], range: Range = {}, o: { minMs?: numbe
     // "Unknown channel" is a gap in the data, not a channel: it is left out of the channel lists and counts
     const ck = channelKey(w), known = !isUnknownChannel(w.channel);
     if (known) { const c = channels.get(ck) ?? { key: ck, label: w.channel, sub: '', plays: 0, ms: 0, videoId: null, channelId: w.channelId }; c.plays++; c.ms += w.ms; if (!c.channelId && w.channelId) c.channelId = w.channelId; const pic = pics.get(ck); if (pic) c.pic = pic; channels.set(ck, c); }
-    kinds[w.kind].plays++; kinds[w.kind].ms += w.ms;
+    const is = knownKind(w); kinds[is].plays++; kinds[is].ms += w.ms;
     if (w.category) { const k = w.category.toLowerCase(), c = cats.get(k) ?? { key: k, label: w.category, sub: '', plays: 0, ms: 0, videoId: null, channelId: null }; c.plays++; c.ms += w.ms; cats.set(k, c); }
     const d = new Date(w.ts), wd = mondayFirst(d), h = d.getHours();
     byHour[h] += w.ms; byWeekday[wd]++; clock[wd][h]++;

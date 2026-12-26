@@ -29,6 +29,11 @@ fn every_action_on_every_tab_is_answered() {
         let mut all = vec![]; acts(&s, &mut all);
         for x in all.iter().filter(|x| x["act"] != "tab") { n += 1; let r = call(&mut c, "act", json!({ "name": "settings", "act": x["act"], "of": x["of"], "value": true, "fields": {}, "kept": kept, "app": a })); assert!(r["deeds"].as_array().is_some_and(|d| !d.is_empty()), "{x} gave {r}"); }
     } }
+    // on a computer: the same, with the browser's own things and without the phone's
+    for a in [&app(), &busy, &got] { let mut a = a.clone(); a["desk"] = json!(true); for tab in ["appearance", "youtube", "data", "devices", "plugins"] {
+        let s = at(&mut c, tab, &kept, &a); for p in parts(&s) { kinds.insert(p["part"].as_str().unwrap().to_string()); } let words = s.to_string(); for no in ["this phone", "Android", "home screen", "Scan the code"] { assert!(!words.contains(no), "{tab} says {no}"); }
+        let mut all = vec![]; acts(&s, &mut all); for x in all.iter().filter(|x| x["act"] != "tab") { let r = call(&mut c, "act", json!({ "name": "settings", "act": x["act"], "of": x["of"], "value": true, "fields": {}, "kept": kept, "app": a })); assert!(r["deeds"].as_array().is_some_and(|d| !d.is_empty()), "{x} gave {r}"); }
+    } }
     // the Twitch side has its own; nothing of Twitch's is left on the YouTube side but the icon and the history
     let s = call(&mut c, "screen", json!({ "name": "twitch", "kept": kept, "app": app() })); let mut all = vec![]; acts(&s, &mut all); assert_eq!(all.len(), 2);
     for x in &all { let r = call(&mut c, "act", json!({ "name": "twitch", "act": x["act"], "of": x["of"], "value": true, "kept": kept, "app": app() })); assert_eq!(r["deeds"].as_array().map(Vec::len), Some(1), "{x} gave {r}"); }
@@ -123,3 +128,17 @@ fn the_graph_shows_watches_and_time() {
     load(&mut c, vec![w("a", 3.0, 0.0, false, "video"), w("b", 1.0, 0.0, false, "video")]);
     let (title, p) = part(&see(&mut c)); assert_eq!(title, "Watches"); assert!(p.get("scales").is_none() && p["bars"][0].get("line").is_none());
 }
+/// What an imported watch was is asked by itself; the screens say how much is left and never call an unchecked one a video.
+#[test]
+fn imported_watches_say_what_is_not_known() {
+    let mut c = core(); let old = |id: &str, n: u64| json!({ "id": format!("tk{n}"), "ts": 1_772_000_000_000u64 + n, "ms": 0, "videoId": id, "title": "T", "channel": "B", "source": "takeout" });
+    call(&mut c, "load", json!({ "watches": [watch("a"), old("bbbbbbbbbbb", 1), old("bbbbbbbbbbb", 2), old("ccccccccccc", 3)] }));
+    let mut asking = app(); asking["asking"] = json!("on"); let s = at(&mut c, "data", &json!({}), &asking).to_string(); assert!(s.contains("\"2 videos left\"") && s.contains("\"Stop\""), "{s}");
+    let r = call(&mut c, "act", json!({ "name": "settings", "act": "stopLookUp", "of": "kinds", "kept": {} })); assert_eq!(r["deeds"], json!([{ "do": "keep", "key": "askOff", "value": true }, { "do": "stopLookUp", "kinds": true }]));
+    let s = at(&mut c, "data", &json!({ "askOff": true }), &app()).to_string(); assert!(s.contains("Stopped, 2 videos left") && s.contains("\"Go on\""), "{s}");
+    let stats = |c: &mut Core| { let s = call(c, "screen", json!({ "name": "stats", "now": 1_772_355_999_000u64, "kept": {} })); (labels(&s), s.to_string()) }; let (l, s) = stats(&mut c); assert_eq!(l, ["Videos 1 · 25%", "Not checked yet 3 · 75%"]); assert!(s.contains("YouTube is asked, newest first"));
+    let how = call(&mut c, "toAsk", json!({})); assert_eq!((how["ids"][0].as_str(), how["left"].as_u64()), (Some("ccccccccccc"), Some(2))); assert!(how["how"]["url"].as_str().unwrap().starts_with("https://www.youtube.com/"));
+    call(&mut c, "said", json!({ "answers": { "bbbbbbbbbbb": { "videoDetails": { "videoId": "bbbbbbbbbbb", "lengthSeconds": "30" }, "microformat": { "playerMicroformatRenderer": { "isShortsEligible": true } } }, "ccccccccccc": { "playabilityStatus": { "status": "ERROR" } } } }));
+    let (l, s) = stats(&mut c); assert_eq!(l, ["Videos 1 · 25%", "Shorts 2 · 50%", "No longer there 1 · 25%"]); assert!(!s.contains("YouTube is asked")); assert!(!at(&mut c, "data", &json!({}), &app()).to_string().contains(" left"));
+}
+fn labels(s: &Value) -> Vec<String> { parts(s).iter().filter(|p| p["part"] == "meter").map(|p| format!("{} {}", p["label"].as_str().unwrap(), p["note"].as_str().unwrap())).collect() }

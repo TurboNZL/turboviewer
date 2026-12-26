@@ -33,6 +33,8 @@ export interface Watch {
   account?: string;
   /** where it was watched; absent = YouTube (every watch before Twitch support), 'twitch' = twitch.tv (ids start with `tw:`, see core/twitch.ts) */
   platform?: 'twitch';
+  /** what YouTube said this video is, when it was asked (core/kinds.ts). An imported "video" without it is not checked yet: the file does not tell a Short or a stream from a video */
+  asked?: 'video' | 'short' | 'live' | 'gone';
   /** Twitch: the stream's category (game) when the page showed it */
   category?: string;
 }

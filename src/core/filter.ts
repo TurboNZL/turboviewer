@@ -1,3 +1,4 @@
+import { knownKind, type Known } from './kinds.ts';
 import { DAY, type Watch } from './model.ts';
 import { matchesAccount } from './accounts.ts';
 import { rangeFor, select, type Range, type RangeId } from './stats.ts';
@@ -12,7 +13,8 @@ export interface Filter {
   to: string;
   /** shortest exact watch that counts, in ms (stats.fm uses 30 s) */
   minMs: number;
-  kind: 'all' | Watch['kind'];
+  /** what it is known to be (core/kinds.ts); `unchecked` and `gone` are imported watches nobody can call a video */
+  kind: 'all' | Known;
   /** YouTube, Twitch or both (a watch with no platform is YouTube's). YouTube alone unless chosen: the two are joined only when asked (owner, 2026-12-15) */
   platform: 'all' | 'youtube' | 'twitch';
   source: 'all' | Watch['source'];
@@ -44,7 +46,7 @@ export function applyFilter(all: Watch[], f: Filter): Watch[] {
   const plat = f.platform ?? 'youtube';
   if (!activeCount(f) && (plat === 'all' || !all.some((w) => w.platform === 'twitch'))) return all;
   return all.filter((w) => {
-    if (f.kind !== 'all' && w.kind !== f.kind) return false;
+    if (f.kind !== 'all' && knownKind(w) !== f.kind) return false;
     if (plat !== 'all' && (w.platform ?? 'youtube') !== plat) return false;
     if (f.source !== 'all' && w.source !== f.source) return false;
     if (!matchesAccount(w, f.account)) return false;
