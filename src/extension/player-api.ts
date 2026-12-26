@@ -57,5 +57,6 @@ export function subscribed(box: ParentNode | null, channelId = ''): boolean | nu
   const old = box?.querySelector<Element & { data?: { subscribed?: unknown; channelId?: unknown } }>('ytd-subscribe-button-renderer');
   if (old?.data && typeof old.data.subscribed === 'boolean') return !channelId || old.data.channelId === channelId ? old.data.subscribed : null;
   const b = box?.querySelector('yt-subscribe-button-view-model button');
+  if (!b && old) return old.hasAttribute('subscribed'); // the extension's scripts cannot see YouTube's own fields on its elements
   return !b ? null : b.className.includes('ShapeNextFilled') ? false : b.className.includes('ShapeNextTonal') ? true : null;
 }

@@ -142,6 +142,23 @@ body.tv-ext .tabs { margin-left: 0; }
   body.tv-ext .tv-tabbar { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; }
   body.tv-ext .tv-pane { padding-bottom: 84px; }
 }
+/* Settings > Appearance > Navigation: the same entries as a pill at the bottom of the window (html[data-tv-nav], desk-nav.ts) */
+body.tv-ext.tv-dock .tv-sidewrap { display: none; }
+body.tv-ext.tv-dock .tv-pane { padding-bottom: 92px; }
+@media (min-width: 768px) {
+  body.tv-ext.tv-dock #tabbar { display: flex; position: fixed; z-index: 20; left: 0; right: 0; bottom: 12px; width: 480px; margin: 0 auto; border-radius: 999px; padding: 5px 7px; box-sizing: border-box; border: var(--bar-border); }
+  /* it floats over pictures: enough of the page's colour under the glass to read its words */
+  body.tv-ext.tv-dock #tabbar { background-color: hsl(var(--bg) / .55); }
+  body.tv-ext.tv-dock #tabbar::after { border-radius: 999px; }
+}
+body.tv-ext.tv-dock .tv-toast { bottom: 100px; }
+/* The video page (#tv-watch-host, app-prep.ts) lies between this page's background and its search bar and navigation. What it covers keeps its place, unseen. */
+html.tv-desk-watch:not(.tv-desk-mini) body.tv-ext :is(header.top, #filters, #view, .foot) { visibility: hidden; }
+@media (max-height: 479.98px) { html.tv-desk-watch:not(.tv-desk-mini) body.tv-ext #tabbar { display: none; } }
+/* the search bar is a piece of the same glass as the rail: the pane lies under the field, which draws nothing itself */
+.tv-search > .tv-glass { position: absolute; inset: 0; border-radius: 999px; background: var(--side-bg); border: var(--bar-border); box-shadow: var(--side-shadow); pointer-events: none; }
+body.tv-ext #tvSearch input { position: relative; z-index: 1; background: transparent; border-color: transparent; box-shadow: none; }
+body.tv-ext #tvSearch:focus-within > .tv-glass { outline: 1.5px solid hsl(var(--accent)); }
 /* Home and You have no header; Home has no footer either (its list is YouTube's, the footer speaks of the history) */
 body[data-tab='you'] header.top, body[data-tab='home'] .foot { display: none; }
 body[data-tab='you'] #view { padding-top: 12px; }
@@ -237,7 +254,6 @@ h2 .btn.small { font-size: .75rem; padding: 2px 10px; margin-left: 8px; vertical
 
 /* (24 Dec) the notifications panel: under the bell on Home and You, and over the player from its top bar */
 .tv-notes { width: min(440px, 94vw); padding: 0; overflow: hidden; display: flex; flex-direction: column; max-height: min(76vh, 640px); }
-.tv-notes-over { position: fixed; z-index: 2147482600; }
 .tv-notes .note-head { margin: 0; padding: 12px 10px 10px 16px; border-bottom: 1px solid hsl(var(--line)); font-size: 1.05rem; }
 .tv-notes .note-head .note-btn { width: 36px; height: 36px; min-height: 0; padding: 0; border-radius: 50%; display: grid; place-items: center; }
 .tv-notes .note-head .note-btn svg { width: 18px; height: 18px; }

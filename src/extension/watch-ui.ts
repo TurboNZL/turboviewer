@@ -24,6 +24,7 @@ import { cardPath, type FeedCard } from '../core/feed.ts';
 import { safePicture } from '../core/comments.ts';
 import { humanDate } from '../core/dates.ts';
 import { deskSide, deskSideLeft, deskPlayer, DESK_GAP } from '../core/watch-layout.ts';
+import { frameNow } from './desk-nav.ts';
 
 const svg = (d: string, s = 24) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const I = {
@@ -157,7 +158,7 @@ function place(top?: number, h?: number, left?: number, wd?: number): void {
   // window, the same numbers desktop-own.ts gives YouTube's hidden player, instead of trusting the size YouTube's own layout reports; full screen is the whole window
   if (desk && mode !== 'mini') {
     if (mode === 'fs') { top = 0; left = 0; wd = innerWidth; h = innerHeight; }
-    else { const b = deskPlayer(innerWidth, innerHeight); top = b.t; left = b.l; wd = b.w; h = b.h; }
+    else { const b = deskPlayer(innerWidth, innerHeight, frameNow()); top = b.t; left = b.l; wd = b.w; h = b.h; }
   } else if (desk && (top === undefined || !wd)) {
     const r = document.documentElement.style, n = (k: string) => parseFloat(r.getPropertyValue(k)) || 0;
     if (n('--tvp-w') > 100) { top = n('--tvp-t'); h = n('--tvp-h'); left = n('--tvp-l'); wd = n('--tvp-w'); }
@@ -309,7 +310,7 @@ const I2 = {
   heart: '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>',
   chat: '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>', share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" x2="15.42" y1="13.51" y2="17.49"/><line x1="15.41" x2="8.59" y1="6.51" y2="10.49"/>',
 };
-export interface Info { id: string; title: string; channel: string; channelId: string; avatar: string; views: string; likes: string; date: string; desc: string; liked: boolean; disliked: boolean; canLike: boolean }
+export interface Info { id: string; title: string; channel: string; channelId: string; avatar: string; views: string; likes: string; date: string; desc: string; liked: boolean; disliked: boolean; canLike: boolean; sub?: boolean | null }
 export interface CommentsMsg { id: string; items: { author: string; text: string; likes: string; when: string; avatar: string; replies: string; pinned?: boolean; hearted?: boolean; creator?: boolean; rt?: string; cid?: string; liked?: boolean; disliked?: boolean }[]; next: string; count: string; more: boolean; state: 'ok' | 'failed' | 'off'; rk?: string }
 const esc = (x: string) => x.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 const compact = (n: string): string => {
@@ -323,6 +324,16 @@ const acts = $('acts');
 // (round 23, owner) a heart and no dislike, as on Shorts
 acts.innerHTML = [['like', '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>', 'Like'], ['comments', I2.chat, 'Comments'], ['share', I2.share, 'Share']]
   .map(([a, icon, label]) => `<button class="btn tw-act" type="button" data-act="${a}" aria-label="${label}">${svg(icon!, 20)}<span data-count="${a}">${a === 'comments' ? label : ''}</span></button>`).join('');
+// Subscribe beside the channel (on a computer): pressed, it changes at once and goes back if YouTube does not take it
+const subB = $<HTMLButtonElement>('subB');
+let subAsked: { id: string; on: boolean; until: number } | null = null; // YouTube's page keeps its own button as it was for a while
+const subscribedTo = (): boolean => (subAsked && subAsked.id === info.channelId && Date.now() < subAsked.until ? subAsked.on : info.sub === true);
+subB.addEventListener('click', () => {
+  const go = (window as unknown as { __tvSubscribe?: (id: string, on: boolean, done: (ok: boolean) => void) => void }).__tvSubscribe, id = info.channelId;
+  if (!go || !id) return;
+  const on = !subscribedTo(); subAsked = { id, on, until: Date.now() + 600_000 }; renderInfo();
+  go(id, on, (ok) => { if (!ok && subAsked?.id === id) { subAsked = null; renderInfo(); } });
+});
 const setText = (id: string, t: string) => { const e = $(id); if (e.textContent !== t) e.textContent = t; };
 function renderInfo(): void {
   setText('title', info.title);
@@ -331,6 +342,8 @@ function renderInfo(): void {
   const img = $<HTMLImageElement>('avatar'), pic = flags.pics ? safePicture(info.avatar || ((window as unknown as { __tvAvatarFor?: (c: string) => string }).__tvAvatarFor?.(info.channelId) ?? '')) : '';
   if (pic && img.getAttribute('src') !== pic) img.src = pic;
   img.hidden = !pic; $('channel').hidden = !info.channel;
+  subB.hidden = !isDesk() || !info.channelId || typeof info.sub !== 'boolean';
+  const sub = subscribedTo(); setText('subB', sub ? 'Subscribed' : 'Subscribe'); subB.setAttribute('aria-pressed', String(sub)); subB.classList.toggle('btn-accent', !sub);
   const b = (a: string) => acts.querySelector<HTMLButtonElement>(`[data-act="${a}"]`)!;
   b('like').setAttribute('aria-pressed', String(info.liked));
   b('like').classList.toggle('btn-accent', info.liked);
@@ -350,7 +363,7 @@ function openD(): void {
   dsheet.hidden = false; sheetScrim.hidden = wide; $('side').classList.toggle('tw-under', wide); /* (owner) Up next showed at the sheet's round corners */ dsheet.classList.remove('tw-closing'); $('dBody').scrollTop = 0;
 }
 function closeD(): void { dsheet.classList.add('tw-closing'); $('side').classList.remove('tw-under'); sheetScrim.hidden = true; setTimeout(() => { if (dsheet.classList.contains('tw-closing')) dsheet.hidden = true; }, 230); }
-$('infoBtn').addEventListener('click', openD); $('dClose').addEventListener('click', closeD);
+$('infoBtn').addEventListener('click', () => { if (wide && !dsheet.hidden && !dsheet.classList.contains('tw-closing')) closeD(); else openD(); }); $('dClose').addEventListener('click', closeD);
 $('dClose').innerHTML = svg(I.x, 22);
 let dY = -1; $('dHead').addEventListener('pointerdown', (e) => { dY = e.clientY; }); $('dHead').addEventListener('pointerup', (e) => { if (dY >= 0 && e.clientY - dY > 60) closeD(); dY = -1; });
 acts.addEventListener('click', (e) => {
@@ -372,7 +385,7 @@ const relEnd = typeof IntersectionObserver === 'function' ? new IntersectionObse
 function renderRelated(): void {
   const list = related.filter((c) => c.id !== info.id);
   // (16 Dec, owner) the Shorts in Up next go in one row you scroll sideways after the third video, so the video cards keep their shape
-  const shorts = list.filter((c) => c.kind === 'short'), vids = list.filter((c) => c.kind !== 'short');
+  const some = list.filter((c) => c.kind === 'short'), shorts = some.length > 1 ? some : [], vids = list.filter((c) => c.kind !== 'short'); // one alone is no row: it waits for others
   const one = (c: FeedCard) => {
     const sub = [c.channel, c.views ? String(compact(c.views)).replace(/\s*views?$/i, '') + ' views' : '', c.age].filter(Boolean).map(esc).join(' · ');
     const pic = flags.thumbs && /^https:\/\/i\d?\.ytimg\.com\//.test(thumbOf(c)) ? `<img src="${esc(thumbOf(c))}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '';
@@ -508,11 +521,11 @@ w2().__tvWatchComments = (json) => {
 // (16 Dec, owner) a wide computer window: Up next in a side bar on the right, the comments under the video (loaded by themselves), the description over the side bar
 let wide = false;
 function layoutWide(): void {
-  const on = isDesk() && deskSide(innerWidth) > 0;
+  const f = frameNow(), on = isDesk() && deskSide(innerWidth, f) > 0;
   const side = $('side'), cw = $('cwrap'), head = ui.root.querySelector<HTMLElement>('#scroll > .tw-h, #side > .tw-h');
   // (17 Dec, owner screenshot on .110: Up next sat at the 70vw/30vw fallback, under the video) set on the elements that use them, not only on the
   // root: something rewrites the root's inline style (place() found the same for --vt/--vh)
-  for (const el of [ui.root, stage, dsheet]) { const r = el.style; r.setProperty('--tvsl', deskSideLeft(innerWidth) + 'px'); r.setProperty('--tvsw', deskSide(innerWidth) + 'px'); r.setProperty('--tvgap', DESK_GAP + 'px'); }
+  for (const el of [ui.root, stage, dsheet]) { const r = el.style; r.setProperty('--tvsl', deskSideLeft(innerWidth, f) + 'px'); r.setProperty('--tvsw', deskSide(innerWidth, f) + 'px'); r.setProperty('--tvgap', DESK_GAP + 'px'); r.setProperty('--tvb', f.b + 'px'); }
   if (on === wide) return;
   wide = on; stage.classList.toggle('tw-wide', on); dsheet.classList.toggle('tw-wide', on); side.hidden = !on; cw.hidden = !on;
   if (on) { if (head) side.appendChild(head); side.appendChild(rel); cw.appendChild(list); if (!sheet.hidden) { sheet.hidden = true; sheetScrim.hidden = true; } shownFor = ''; loadInline(); }
@@ -576,30 +589,3 @@ if (isDesk()) {
   window.addEventListener('click', (e) => { if (!ui.active()) return; const b = ((e.composedPath?.()[0] ?? e.target) as HTMLElement | null)?.closest?.('button'); if (b) b.blur(); if (!ui.hosted) window.focus(); });
 }
 
-// On a computer (youtube.com): a way back to TurboViewer in the bar above the video (YouTube's own top bar is under this page)
-if (isDesk()) {
-  const top = $('top'); top.removeAttribute('aria-hidden');
-  const b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-ghost tw-home'; b.setAttribute('aria-label', 'TurboViewer Home'); b.title = 'Home';
-  const logo = document.createElement('img'); logo.src = ui.url('icons/symbol.svg'); logo.alt = ''; logo.className = 'tw-logo'; // owner: the logo at the top takes you to Home
-  const name = document.createElement('span'); name.textContent = 'TurboViewer';
-  b.append(logo, name);
-  b.addEventListener('click', () => cmd({ a: 'home' }));
-  top.appendChild(b);
-  // (17 Dec, owner) the search field up here too: the video goes to the corner player and the results show on TurboViewer's page
-  const f = document.createElement('form'); f.className = 'tw-search'; f.setAttribute('role', 'search');
-  const inp = document.createElement('input'); inp.type = 'search'; inp.name = 'q'; inp.autocomplete = 'off'; inp.placeholder = 'Search YouTube'; inp.setAttribute('aria-label', 'Search YouTube');
-  f.appendChild(inp); top.appendChild(f);
-  inp.addEventListener('keydown', (e) => e.stopPropagation()); // typing must not reach the player's keys
-  // (24 Dec, owner) the notifications up here too: the same panel as on Home (stats.ts), under this button
-  const bell = document.createElement('button'); bell.type = 'button'; bell.id = 'bell'; bell.className = 'btn btn-ghost tw-bell'; bell.setAttribute('aria-label', 'Notifications'); bell.title = 'Notifications';
-  bell.innerHTML = svg('<path d="M10.27 21a2 2 0 0 0 3.46 0"/><path d="M3.26 15.33A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.67C19.41 13.96 18 12.5 18 8A6 6 0 0 0 6 8c0 4.5-1.41 5.96-2.74 7.33"/>', 22) + '<span class="tw-bell-n" hidden></span>';
-  const nw = window as unknown as { __tvNotes?: (r: DOMRect) => void; __tvNotesCount?: (n: number) => void };
-  bell.addEventListener('click', () => setTimeout(() => nw.__tvNotes?.(bell.getBoundingClientRect()), 0)); // after this click has passed the page, which closes an open panel
-  nw.__tvNotesCount = (n) => { const c = bell.querySelector('span')!; c.hidden = !n; c.textContent = n > 9 ? '9+' : String(n); };
-  top.appendChild(bell);
-  f.addEventListener('submit', (e) => {
-    e.preventDefault(); const q = inp.value.trim().slice(0, 200); if (!q) return;
-    const go = (window as unknown as { __tvSearch?: (q: string) => void }).__tvSearch; if (!go) return;
-    inp.blur(); inp.value = ''; cmd({ a: 'mini' }); setTimeout(() => go(q), 350);
-  });
-}

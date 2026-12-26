@@ -119,8 +119,6 @@ html.tw-desk .tw-scroll { left: var(--vl); right: auto; width: var(--vw); }
    scheme on this page; youtube.com's frame element is "normal": so the video hole was a grey sheet over the video (owner's screenshot, the player stuck at 0:00
    on a dark grey area). Same scheme on both sides keeps the frame see-through. */
 html.tw-desk, html.tw-desk body { color-scheme: normal !important; }
-html.tw-desk .tw-top { display: flex; align-items: center; padding: 0 16px; }
-html.tw-desk .tw-home { appearance: none; border: 0; padding: 8px 14px; border-radius: 999px; background: hsl(var(--fg) / .08); color: hsl(var(--fg)); font-weight: 600; cursor: pointer; }
 /* round 23: the like is a heart, filled when liked */
 .tw-act[data-act="like"][aria-pressed="true"] svg path { fill: currentColor; }
 
@@ -132,8 +130,6 @@ html.tw-desk .tw-stage.tw-idle .tw-video, html.tw-desk .tw-stage.tw-idle .tw-vid
 html:has(.tw-fs-mode), html:has(.tw-fs-mode) body { background: transparent !important; }
 html:not(.tw-desk) .tw-sheet { top: var(--vbot, 28%); height: auto; } /* on a phone the sheets start where the video ends */
 html.tw-desk .tw-stage.tw-mini-mode .tw-video { left: 0 !important; width: 100% !important; box-shadow: none !important; }
-html.tw-desk .tw-home { display: inline-flex; align-items: center; gap: 8px; }
-html.tw-desk .tw-home .tw-logo { width: 26px; height: 26px; display: block; }
 /* (round 23) pinned, creator, creator heart, replies under their comment */
 .tw-c-pin { font-size: 12px; color: hsl(var(--muted, var(--fg) / .65)); display: flex; align-items: center; gap: 4px; margin-bottom: 2px; }
 .tw-c-meta b.tw-c-creator { background: hsl(var(--fg) / .12); padding: 1px 8px; border-radius: 999px; }
@@ -175,7 +171,7 @@ html.tw-desk .tw-home .tw-logo { width: 26px; height: 26px; display: block; }
 .tw-cwrap > .tw-h { margin: 14px 0 4px; }
 .tw-cwrap .tw-list { padding: 0; overflow: visible; }
 .tw-card { cursor: pointer; } .tw-card:hover .tw-ct b { text-decoration: underline; text-underline-offset: 3px; }
-#dsheet.tw-wide { left: var(--tvsl); width: var(--tvsw); right: auto; top: var(--vt, 56px); bottom: 0; height: auto; border-radius: var(--radius-lg, 22px); box-shadow: 0 10px 40px rgb(0 0 0 / .35); }
+#dsheet.tw-wide { left: var(--tvsl); width: var(--tvsw); right: auto; top: var(--vt, 72px); bottom: 0; height: auto; border-radius: var(--radius-lg, 22px); box-shadow: 0 10px 40px rgb(0 0 0 / .35); }
 #dsheet.tw-wide.tw-closing { transform: translateX(110%); }
 /* (16 Dec, owner) phone controls: the bar at the very bottom of the video, a large play/pause in the middle with next beside it, the other buttons in a row
    above the bar; skipping is a double tap on a side (no skip buttons). A computer keeps its row of buttons. */
@@ -199,9 +195,6 @@ html:not(.tw-desk) .tw-stage.tw-mini-mode .tw-play, html:not(.tw-desk) .tw-stage
 .tw-srow > .tw-card .tw-thumb { width: 100%; aspect-ratio: 9 / 16; }
 .tw-srow > .tw-card .tw-ct b { -webkit-line-clamp: 2; font-size: 12.5px; }
 .tw-srow > .tw-card .tw-ct span { display: none; }
-/* (16 Dec, second look) the video's 100vmax background shadow painted over the bar above it, so the TurboViewer button was there to click but not seen
-   (owner): the bar sits above the video */
-html.tw-desk .tw-top { z-index: 3; }
 /* YouTube's captions (moved in with the video, z-index 1 in the video region) were drawn over the controls and YouTube's caption boxes took the mouse
    where they crossed the seek bar: the controls sit above them, and nothing of the captions takes a click */
 .tw-shade, .tw-ctl, .tw-mini, .tw-badge { z-index: 2; }
@@ -216,10 +209,6 @@ html.tw-desk .tw-top { z-index: 3; }
 .tw-stage.tw-wide:not(.tw-mini-mode):not(.tw-fs-mode) .tw-cwrap { min-height: calc(100vh - var(--vt)); }
 .tw-stage.tw-wide:not(.tw-mini-mode):not(.tw-fs-mode) .tw-scroll { top: var(--vt); padding-top: var(--vh); background: transparent; }
 
-/* (17 Dec) the search field in the bar above the video, like Home's */
-.tw-search { flex: 0 1 560px; margin: 0 auto; display: flex; }
-.tw-search input { flex: 1; min-width: 0; height: 38px; padding: 0 16px; border-radius: 999px; border: 1px solid hsl(var(--line, var(--fg) / .2)); background: hsl(var(--raised, var(--bg))); color: hsl(var(--fg)); font: inherit; outline: none; }
-.tw-search input:focus { border-color: hsl(var(--accent)); }
 .tw-relend { display: block; width: 100%; height: 1px; }
 /* (24 Dec) the video following the finger on a phone: what it uncovers is ours (nothing of the views under this page shows), turning black on the way to full screen */
 .tw-stage.tw-drag { overflow: hidden; --pull: 0; }
@@ -240,9 +229,6 @@ html:not([data-ui="expressive"]) .tw-ld svg.animate-spin { animation: tw-spin .9
 .tw-stage.tw-mini-mode .tw-ld { transform: scale(.7); } .tw-stage.tw-mini-mode .tw-busy-t { display: none; }
 html:not(.tw-desk) .tw-stage.tw-busy-on .tw-play { visibility: hidden; } /* on a phone the big play button is in the same place */
 .tw-side.tw-under { visibility: hidden; }
-.tw-bell { position: relative; flex: none; width: 42px; height: 42px; min-height: 0; padding: 0; border-radius: 50%; display: grid; place-items: center; margin-left: 8px; }
-.tw-bell-n { position: absolute; top: 2px; right: 0; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 999px; background: hsl(var(--accent)); color: hsl(var(--accent-fg, 0 0% 100%)); font-size: 10.5px; font-weight: 700; line-height: 17px; text-align: center; }
-.tw-bell-n[hidden] { display: none; }
 .tw-len { background: rgb(0 0 0 / .75) !important; color: #fff !important; } /* the time was grey on the picture in light looks */
 /* the bar above the video is the page's colour, not the video: its buttons take the page's text colour (they were white on a light look) */
 .tw-top .btn { color: hsl(var(--fg)) !important; text-shadow: none !important; }
@@ -258,3 +244,26 @@ html:not(.tw-desk) .tw-stage.tw-busy-on .tw-play { visibility: hidden; } /* on a
 .tw-c-write textarea:focus { border-color: hsl(var(--accent)); }
 .tw-c-wb { display: flex; justify-content: flex-end; gap: 8px; } .tw-c-wb[hidden] { display: none; }
 .tw-c-say { font-size: 12.5px; color: hsl(var(--accent)); padding: 4px 0; }
+
+/* (26 Dec) On a computer the page's own search bar and navigation stay over this screen (stats.css), and its background shows through: this screen draws the video, the
+   column under it and Up next, and nothing under the dock (--tvb is the strip the dock floats in, 0 beside the rail). */
+html.tw-desk .tw-top { display: none; }
+html.tw-desk .tw-stage:not(.tw-fs-mode):not(.tw-mini-mode) .tw-video { box-shadow: none; border-radius: var(--radius-lg, 18px); }
+html.tw-desk .tw-stage.tw-wide:not(.tw-mini-mode):not(.tw-fs-mode), html.tw-desk .tw-scroll { background: transparent; }
+html.tw-desk :is(.tw-scroll, .tw-side) { bottom: var(--tvb, 0px); scrollbar-width: none; }
+html.tw-desk #dsheet.tw-wide { bottom: calc(var(--tvb, 0px) + 12px); animation: tw-over .22s ease; }
+@keyframes tw-over { from { transform: translateX(110%); } }
+/* what reaches the strip fades out instead of being cut */
+html.tw-desk :is(.tw-scroll, .tw-side) { -webkit-mask-image: linear-gradient(#000 calc(100% - min(28px, var(--tvb, 0px))), transparent); mask-image: linear-gradient(#000 calc(100% - min(28px, var(--tvb, 0px))), transparent); }
+html.tw-desk .tw-stat b { font-size: 16px; white-space: nowrap; line-height: 1.5; }
+html.tw-desk .tw-info { padding: 14px 2px 0; }
+html.tw-desk .tw-title { font-size: 1.35rem !important; }
+html.tw-desk .tw-meta { display: inline; font-size: .86rem; }
+html.tw-desk .tw-line { display: flex; align-items: center; gap: 12px; padding: 10px 2px 4px; }
+html.tw-desk .tw-line > .tw-chan { display: flex; align-items: center; gap: 14px; flex: 1; min-width: 0; padding: 0; }
+html.tw-desk .tw-channel { min-width: 0; } html.tw-desk .tw-channel img { width: 42px; height: 42px; }
+html.tw-desk .tw-line > .tw-acts { flex: none; padding: 0; overflow: visible; }
+.tw-sub { min-width: 118px; justify-content: center; } .tw-sub[hidden] { display: none; }
+html.tw-desk .tw-stage.tw-wide [data-act="comments"] { display: none; } /* they are right below */
+html.tw-desk :is(.tw-cwrap, .tw-rel) { padding-inline: 2px; } html.tw-desk .tw-scroll > .tw-h { margin-inline: 2px; }
+@media (prefers-reduced-motion: reduce) { html.tw-desk #dsheet.tw-wide { animation: none; transition: none; } }

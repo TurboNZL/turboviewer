@@ -74,7 +74,9 @@ hostCss.id = 'tv-ui-host-css';
 hostCss.textContent = ''
   // (16 Dec) the engine's --bg is three numbers for hsl(), not a colour: `background:var(--bg)` drew nothing (owner: Home showed behind the Shorts screen)
   + 'body#tv-body>.tv-ui-host{position:fixed;inset:0;z-index:2147482000;display:block;background:hsl(var(--bg,0 0% 6%));color:hsl(var(--fg,0 0% 93%));contain:strict}'
-  + 'body#tv-body>.tv-ui-host[hidden]{display:none}'
+  // (26 Dec) the video page lies under TurboViewer's own search bar and navigation, over the page's background (stats.css)
+  + 'body#tv-body>#tv-watch-host:not(.tv-corner):not(:fullscreen){z-index:3;background:transparent}'
+  + 'body#tv-body>.tv-ui-host[hidden]{display:none!important}'
   // the real video, moved in from YouTube's player (desktop-own.ts): it fills its slot whatever YouTube writes on it
   + '.tv-ui-host>video{position:absolute!important;inset:0!important;left:0!important;top:0!important;width:100%!important;height:100%!important;transform:none!important;object-fit:contain!important;margin:0!important;max-width:none!important;max-height:none!important;display:block!important;visibility:visible!important;opacity:1!important;background:#000}'
   + '#tv-shorts-host>video{object-fit:cover!important}'

@@ -10,7 +10,8 @@ import type { Look } from '../core/look.ts';
 import { activeVideo } from './active-video.ts';
 import { startShortsPage } from './shorts-page.ts';
 import { goTo } from './yt-nav.ts';
-import { deskPlayer } from '../core/watch-layout.ts';
+import { deskCorner, deskPlayer } from '../core/watch-layout.ts';
+import { frameNow } from './desk-nav.ts';
 
 type Rt = { runtime: { getURL: (p: string) => string; sendMessage?: (m: unknown) => unknown } };
 const rt = (): Rt['runtime'] => ((globalThis as unknown as { browser?: Rt }).browser ?? (globalThis as unknown as { chrome: Rt }).chrome).runtime;
@@ -183,7 +184,7 @@ function placeShorts(): void {
 const LAYOUT_CSS = 'html.tv-desk-watch ytd-watch-flexy #secondary,html.tv-desk-watch ytd-watch-flexy ytd-comments,html.tv-desk-watch ytd-watch-flexy #chat-container{display:none!important}'
   // a transformed or contained parent would turn the player's fixed place into one relative to that parent
   + 'html.tv-desk-watch :has(#movie_player){transform:none!important;filter:none!important;contain:none!important;perspective:none!important;will-change:auto!important}'
-  + 'html.tv-desk-watch #movie_player{position:fixed!important;left:var(--tvp-l,0)!important;top:var(--tvp-t,56px)!important;'
+  + 'html.tv-desk-watch #movie_player{position:fixed!important;left:var(--tvp-l,0)!important;top:var(--tvp-t,72px)!important;'
   + 'width:var(--tvp-w,100vw)!important;height:var(--tvp-h,56.25vw)!important;max-width:none!important;max-height:none!important;margin:0!important;transform:none!important}'
   // YouTube's own mini player (its i key) is never used: ours is the corner player
   + 'ytd-miniplayer,.ytp-miniplayer-ui{display:none!important}'
@@ -202,7 +203,7 @@ function setBox(l: number, t: number, wd: number, ht: number): void {
 }
 /** Where the video goes on a computer: left of the Up next side bar on a wide window, centred otherwise (core/watch-layout.ts, shared with watch-ui.ts). */
 function layoutPlayer(): void {
-  const b = deskPlayer(innerWidth, innerHeight);
+  const b = deskPlayer(innerWidth, innerHeight, frameNow());
   setBox(b.l, b.t, b.w, b.h);
 }
 addEventListener('resize', () => { if (mounted === 'watch' && !mini && !document.fullscreenElement) layoutPlayer(); else if (mini) placeMini(); });
@@ -210,14 +211,10 @@ addEventListener('resize', () => { if (mounted === 'watch' && !mini && !document
 // The corner player: our watch screen, with the video still in it, shrinks to a box in the bottom right; TurboViewer's Home shows under it.
 // YouTube's page stays on the video (so it keeps playing); the address stays /watch.
 let mini = false;
-function miniBox(): { l: number; t: number; wd: number; ht: number } {
-  const wd = Math.round(Math.min(400, Math.max(260, innerWidth * 0.28))), ht = Math.round(wd * 9 / 16);
-  return { l: innerWidth - wd - 20, t: innerHeight - ht - 20, wd, ht };
-}
 function placeMini(): void {
-  const b = miniBox(), r = document.documentElement.style;
-  r.setProperty('--tvm-l', b.l + 'px'); r.setProperty('--tvm-t', b.t + 'px'); r.setProperty('--tvm-w', b.wd + 'px'); r.setProperty('--tvm-h', b.ht + 'px');
-  setBox(b.l, b.t, b.wd, b.ht);
+  const b = deskCorner(innerWidth, innerHeight, frameNow()), r = document.documentElement.style;
+  r.setProperty('--tvm-l', b.l + 'px'); r.setProperty('--tvm-t', b.t + 'px'); r.setProperty('--tvm-w', b.w + 'px'); r.setProperty('--tvm-h', b.h + 'px');
+  setBox(b.l, b.t, b.w, b.h);
 }
 function enterMini(): void {
   if (mounted !== 'watch' || mini) return;

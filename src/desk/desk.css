@@ -90,7 +90,7 @@ body.tv-ext :is(#feedShortsTitle, main > h2) { font-size: 1.25rem; margin: 1.8re
 .dk-packed { grid-auto-flow: dense; grid-auto-rows: 1px; row-gap: 0; } .dk-packed > * { align-self: start; }
 .dk-card { padding: 1.15rem 1.25rem 1.25rem; display: grid; gap: .7rem; align-content: start; min-width: 0; } :is(.dk-card, .dk-bare, .dk-home, .dk-sheet) h2 { margin: 0; font-size: 1.12rem; text-transform: none; letter-spacing: 0; color: hsl(var(--fg)); font-weight: 600; }
 .dk-bare { display: grid; gap: .8rem; }
-.dk-text { margin: 0; line-height: 1.5; } .dk-quiet { color: hsl(var(--muted)); } .dk-bad { color: hsl(var(--danger, 0 80% 65%)); }
+.dk-text { margin: 0; line-height: 1.5; } .dk-text.dk-title { display: block; font-weight: 600; margin: .4rem 0 0; } .dk-quiet { color: hsl(var(--muted)); } .dk-bad { color: hsl(var(--danger, 0 80% 65%)); }
 .dk-row { display: flex; align-items: center; gap: .7rem; border-radius: .8rem; padding: .3rem .4rem; margin: 0 -.4rem; }
 .dk-media { display: flex; flex: 1; min-width: 0; align-items: center; gap: .85rem; border: 0; background: none; padding: .15rem 0; font: inherit; color: inherit; } button.dk-media { cursor: pointer; }
 .dk-rank { width: 1.5rem; text-align: center; color: hsl(var(--muted)); font-variant-numeric: tabular-nums; }

@@ -142,3 +142,13 @@ fn imported_watches_say_what_is_not_known() {
     let (l, s) = stats(&mut c); assert_eq!(l, ["Videos 1 · 25%", "Shorts 2 · 50%", "No longer there 1 · 25%"]); assert!(!s.contains("YouTube is asked")); assert!(!at(&mut c, "data", &json!({}), &app()).to_string().contains(" left"));
 }
 fn labels(s: &Value) -> Vec<String> { parts(s).iter().filter(|p| p["part"] == "meter").map(|p| format!("{} {}", p["label"].as_str().unwrap(), p["note"].as_str().unwrap())).collect() }
+/// The rail or the bottom dock: a choice on a computer only, the rail until something else is chosen.
+#[test]
+fn a_computer_chooses_where_the_navigation_is() {
+    let mut c = core(); let mut desk = app(); desk["desk"] = json!(true);
+    let nav = |s: &Value| parts(s).into_iter().find(|p| p["act"]["act"] == "nav" || p["act"]["name"] == "nav").map(|p| p["on"].as_str().unwrap().to_string());
+    assert_eq!(nav(&at(&mut c, "appearance", &json!({}), &desk)).as_deref(), Some("rail"));
+    assert_eq!(nav(&at(&mut c, "appearance", &json!({ "nav": "dock" }), &desk)).as_deref(), Some("dock"));
+    assert_eq!(nav(&at(&mut c, "appearance", &json!({}), &app())), None);
+    let r = call(&mut c, "act", json!({ "name": "settings", "act": "nav", "value": "dock", "kept": {} })); assert_eq!(r["deeds"], json!([{ "do": "keep", "key": "nav", "value": "dock" }]));
+}

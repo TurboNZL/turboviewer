@@ -5,7 +5,7 @@ use serde_json::{json, Map, Value};
 use turbo_screens::*;
 
 /// The settings this screen reads, as the host stores them.
-pub const KEYS: [&str; 11] = ["opens", "look", "nativeLook", "thumbs", "channelPics", "recordOff", "device", "account", "pairedDevices", "autoUpdate", "askOff"];
+pub const KEYS: [&str; 12] = ["opens", "nav", "look", "nativeLook", "thumbs", "channelPics", "recordOff", "device", "account", "pairedDevices", "autoUpdate", "askOff"];
 
 /// What a backup holds besides the history: every setting but this device's name and the devices it is paired with.
 const SAVED: [&str; 6] = ["look", "nativeLook", "thumbs", "channelPics", "recordOff", "account"];
@@ -29,6 +29,8 @@ pub fn restore(v: &Value, kept: &Value) -> Vec<Deed> {
 pub const TABS: [(&str, &str); 4] = [("appearance", "Appearance"), ("youtube", "YouTube"), ("data", "Data"), ("devices", "Devices")];
 /// On a computer Settings also holds the plugins; there the engine draws the page for the looks itself.
 const MORE: (&str, &str) = ("plugins", "Plugins");
+/// Where the computer's page has its navigation: the same entries either way.
+const NAVS: [(&str, &str); 2] = [("rail", "Side rail"), ("dock", "Bottom dock")];
 const OPENS: [(&str, &str); 3] = [("youtube", "YouTube"), ("twitch", "Twitch"), ("settings", "Settings")];
 pub const QUALITIES: [(&str, &str); 9] = [("auto", "Auto"), ("hd2160", "4K"), ("hd1440", "1440p"), ("hd1080", "1080p"), ("hd720", "720p"), ("large", "480p"), ("medium", "360p"), ("small", "240p"), ("tiny", "144p")];
 
@@ -90,7 +92,7 @@ impl World<'_> {
     }
     /// The engine's appearance panel: how it looks, then the look, then the colours.
     fn appearance(&self) -> Section {
-        if self.desk() { return section("appearance", "Appearance", vec![own("looks"), own("packs")]).wide(); }
+        if self.desk() { return section("appearance", "Appearance", vec![own("looks"), text(Tone::Title, "Navigation"), choices(&NAVS, or(s(self.kept, "nav"), "rail"), act("nav")), own("packs")]).wide(); }
         let (worn, follow) = self.worn(); let dark = worn["dark"] == true; let all = self.app["palettes"].as_array().cloned().unwrap_or_default(); let words = |l: &[&str]| l.iter().map(|x| x.to_string()).collect();
         section("appearance", "Appearance", vec![
             Part::LookSample { search: "Search YouTube".into(), button: "Subscribe".into(), title: "Up next".into(), lines: [("How bridges are built", "12:40"), ("A walk in the rain", "1:02:11"), ("Bread in five steps", "8:15")].map(|(a, b)| (a.into(), b.into())).into(), menu: words(&["Watch later", "Play next", "Share"]) },
@@ -254,6 +256,7 @@ impl World<'_> {
             "tone" => skin(&[("palette", self.twin(&self.worn().0, value != "light")["id"].clone()), ("follow", json!(false))]),
             "follow" => skin(&[("palette", self.worn().0["id"].clone()), ("follow", json!(of == true))]),
             "opens" => keep("opens", value.clone()),
+            "nav" => keep("nav", value.clone()),
             "ownPlayer" => look(&|l| { l.insert("ownPlayer".into(), json!(on)); l.insert("playerChosen".into(), json!(true)); }),
             "tint" => look(&|l| { l.insert("page".into(), json!(if on { "app" } else { "off" })); }),
             "quality" => look(&|l| { l.insert("quality".into(), value.clone()); }),
