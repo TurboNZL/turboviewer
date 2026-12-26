@@ -65,6 +65,8 @@ interface TubeEvents {
     fun folded(f: Float)
     fun shortsGlow(json: String)
     fun external(url: String)
+    /** Whose page the list in the background is of: its name, its picture and whether it is followed. */
+    fun channel(json: String)
 }
 
 /**
@@ -82,14 +84,16 @@ class Tube(private val act: ComponentActivity, private val data: Data, private v
     val feed = WebView(act)
     /** The box the main page sits in. While it is small or on its way, touches are not YouTube's. */
     private val host = object : FrameLayout(act) { override fun dispatchTouchEvent(e: MotionEvent) = place == Place.SIGNIN && super.dispatchTouchEvent(e) }
+    /** What the Shorts page is seen through: it stays where it is while the Shorts go by under it. */
+    private val pane = FrameLayout(act)
     private val paths = HashMap<WebView, String>()
     private val urls = HashMap<WebView, String>()
     private val density get() = act.resources.displayMetrics.density
 
     var place = Place.NONE; private set
     var mini = false; private set
-    /** A video that gave way to the Shorts: it is back in its corner, paused, when they are left. */
-    private var parked = false
+    /** A video that gave way to the Shorts, where it was, and whether it played: the core says what becomes of it when they are left. */
+    private var parked = false; private var was = "none"; private var played = false
     /** The corner the little player sits in: 0 and 1 at the top, 2 and 3 at the bottom, odd ones on the right. */
     var corner = Prefs.sp(act).getInt("corner", 3).coerceIn(0, 3); private set
     var full = false; private set
@@ -117,12 +121,13 @@ class Tube(private val act: ComponentActivity, private val data: Data, private v
     init {
         root.addView(feed, FrameLayout.LayoutParams(-1, -1))
         shorts.visibility = View.GONE
-        root.addView(shorts, FrameLayout.LayoutParams(-1, -1))
+        pane.addView(shorts, FrameLayout.LayoutParams(-1, -1))
+        root.addView(pane, FrameLayout.LayoutParams(-1, -1)); pane.outlineProvider = null
         host.addView(main, FrameLayout.LayoutParams(-1, -1))
         root.addView(host, FrameLayout.LayoutParams(-1, -1))
         host.outlineAmbientShadowColor = Color.TRANSPARENT; host.outlineSpotShadowColor = Color.TRANSPARENT
         for (v in listOf(main, shorts, feed)) v.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-        feed.translationZ = -2f; shorts.translationZ = -1f
+        feed.translationZ = -2f; pane.translationZ = -1f
         for (v in listOf(main, shorts, feed)) setUp(v)
         feed.settings.mediaPlaybackRequiresUserGesture = true
         scripts()
@@ -151,10 +156,10 @@ class Tube(private val act: ComponentActivity, private val data: Data, private v
         go(main, path); arrange(); foldTo(0f)
     }
 
-    /** "/shorts" carries on with the Short that was there. They come in from the right when `side` is 1, from the left when it is -1. */
-    fun openShorts(path: String, side: Int = 0) {
+    /** "/shorts" carries on with the Short that was there. They come in from the right when `side` is 1, from the left when it is -1. `playing`: a video is playing that they take the place of. */
+    fun openShorts(path: String, side: Int = 0, playing: Boolean = false) {
         if (main.isShown) pause(main)
-        if (place != Place.SHORTS) parked = mini || place == Place.WATCH
+        if (place != Place.SHORTS) { was = if (place == Place.WATCH) "page" else if (mini) "corner" else "none"; parked = was != "none"; played = playing }
         preloading = false; shorts.js("window.__tvPreload=false")
         place = Place.SHORTS; mini = false; full = false; foldNow(1f)
         shorts.animate().cancel(); shorts.translationY = 0f; shorts.alpha = 1f
@@ -166,9 +171,18 @@ class Tube(private val act: ComponentActivity, private val data: Data, private v
         ui.removeCallbacks(shortsSeen); ui.postDelayed(shortsSeen, 4000)
     }
 
-    /** Back to our own screens. A playing video goes to the corner when `keep`, else it stops. */
-    fun leave(keep: Boolean) {
-        if (place == Place.SHORTS) { leaveShorts(); mini = parked; parked = false; endSignIn(); foldNow(1f); arrange(); return }
+    /** Back to our own screens. A playing video goes to the corner when `keep`, else it stops. `back`: by going back, which from Shorts leads to the video they covered. */
+    fun leave(keep: Boolean, back: Boolean = false) {
+        if (place == Place.SHORTS) {
+            leaveShorts(); endSignIn()
+            val r = JSONObject(Rust.core("rule.afterShorts", json("was" to was, "playing" to played, "back" to back).toString()))
+            parked = false; was = "none"; mini = r.optString("at") == "corner"
+            if (r.optString("at") == "page") { place = Place.WATCH; fresh = false; foldNow(0f) } else foldNow(1f)
+            arrange()
+            // a page that was not on screen is let play only once it is again
+            if (r.optBoolean("play")) { main.js("window.__tvHold=false"); ui.postDelayed({ if (place == Place.WATCH || mini) watchCmd(json("a" to "play")) }, 60) }
+            return
+        }
         else if (place == Place.WATCH) { if (keep) { mini = true } else { pause(main); mini = false } }
         val wide = full
         endSignIn(); place = Place.NONE; if (wide) { full = false; main.js("window.__tvFull&&__tvFull(false)") }
@@ -277,8 +291,9 @@ class Tube(private val act: ComponentActivity, private val data: Data, private v
         put()
         // the Shorts page
         shorts.visibility = if (place == Place.SHORTS || preloading) View.VISIBLE else View.GONE
-        shorts.translationZ = if (place == Place.SHORTS) 1f else -1f
-        if (pip && place == Place.SHORTS) { shorts.translationY = 0f; fit(shorts, w, h) } else { shorts.zoom(1f); shorts.at(0, if (place == Place.SHORTS) top else 0, w, max(1, h - top - bottom)) } // above the dock, which stays
+        pane.translationZ = if (place == Place.SHORTS) 1f else -1f
+        if (pip && place == Place.SHORTS) { shorts.translationY = 0f; pane.at(0, 0, w, h); pane.zoom(1f); pane.translationY = 0f; fit(shorts, w, h) }
+        else { val (y, high) = stand(w, h, top, bottom); pane.at(0, y, w, high); shorts.zoom(1f); shorts.at(0, 0, w, high); shrink(shrunk, lifted) }
         host.alpha = if (place == Place.SHORTS) 0f else 1f
         only()
     }
@@ -404,6 +419,9 @@ class Tube(private val act: ComponentActivity, private val data: Data, private v
     }
 
     /** The finger, or what comes after it, moving the Short: it goes along with our screen. */
+    private var shrunk = 1f; private var lifted = 0f
+    /** The Short makes room for a panel: drawn `k` times as big, `y` pixels from its place. */
+    fun shrink(k: Float, y: Float) { shrunk = k; lifted = y; if (pip) return; pane.pivotX = root.width / 2f; pane.pivotY = 0f; pane.scaleX = k; pane.scaleY = k; pane.translationY = y }
     fun moveShort(y: Float) { shorts.animate().cancel(); shorts.translationX = 0f; shorts.translationY = y }
 
     private val shortsSeen = Runnable {
@@ -532,6 +550,7 @@ class Tube(private val act: ComponentActivity, private val data: Data, private v
             if (preloading && readyAt == 0L && JSONObject(it).optDouble("d", 0.0) > 0) { readyAt = SystemClock.elapsedRealtime(); Log.event("shorts-ready", "true") }
             if (showing || preloading) on.short(it)
         }
+        @JavascriptInterface fun channel(json: String?) = ui(json, 2000) { if (owner === feed) on.channel(it) }
         @JavascriptInterface fun actDone(json: String?) = ui(json, 2_000_000, on::actDone)
         @JavascriptInterface fun mini(what: String?) = ui(what, 12) { if (showing) on.miniTapped(it) }
         @JavascriptInterface fun playback(now: Boolean, w: Int, h: Int) { ui.post { sizes[owner] = intArrayOf(w, h); if (showing) { playing = now; (act as? MainActivity)?.pipChanged() } } }
@@ -549,7 +568,10 @@ class Tube(private val act: ComponentActivity, private val data: Data, private v
         }
     }
 
-    companion object { const val BASE = "https://www.youtube.com"; const val HOME = "$BASE/"; private const val OVER = 40f; /** the search bar, which the corner player stays clear of (dp) */ const val BAR = 62; private const val CORNER = 14f; /** where our own screens are */ const val SCREENS = 20f }
+    companion object { const val BASE = "https://www.youtube.com"; const val HOME = "$BASE/"; private const val OVER = 40f; /** the search bar, which the corner player stays clear of (dp) */ const val BAR = 62; /** how round the corner player is (dp) */ const val CORNER = 14f; /** where our own screens are */ const val SCREENS = 20f
+        /** Where a Short stands between the clock (`top`) and the dock (`low`): as tall as its width asks for, nearer the dock when there is room left. Its top and its height. */
+        fun stand(w: Int, h: Int, top: Int, low: Int): IntArray { val room = max(1, h - top - low); val high = min(room, (w * 16f / 9).roundToInt()).coerceAtLeast(1); return intArrayOf(top + ((room - high) * 0.75f).roundToInt(), high) }
+    }
 }
 
 /** A spring that starts from the finger's own speed and can be taken over at any moment. */

@@ -34,22 +34,22 @@ data class Playing(
     }
 }
 
-data class About(val id: String, val title: String, val channel: String, val channelId: String, val avatar: String, val views: String, val likes: String, val date: String, val desc: String, val liked: Boolean, val disliked: Boolean, val canLike: Boolean) {
+data class About(val id: String, val title: String, val channel: String, val channelId: String, val avatar: String, val views: String, val likes: String, val date: String, val desc: String, val liked: Boolean, val disliked: Boolean, val canLike: Boolean, /** whether this channel is followed; null while the page does not say */ val sub: Boolean? = null) {
     companion object {
-        fun of(o: JSONObject) = About(o.text("id"), o.text("title"), o.text("channel"), o.text("channelId"), o.text("avatar"), o.text("views"), o.text("likes"), o.text("date"), o.text("desc"), o.optBoolean("liked"), o.optBoolean("disliked"), o.optBoolean("canLike"))
+        fun of(o: JSONObject) = About(o.text("id"), o.text("title"), o.text("channel"), o.text("channelId"), o.text("avatar"), o.text("views"), o.text("likes"), o.text("date"), o.text("desc"), o.optBoolean("liked"), o.optBoolean("disliked"), o.optBoolean("canLike"), o.opt("sub") as? Boolean)
     }
 }
 
-data class Short(val about: About, val t: Double, val d: Double, val paused: Boolean, val muted: Boolean, val vol: Int, val waiting: Boolean, val comments: String, val canComment: Boolean, /** the ones YouTube has lined up */ val next: List<String>, val prev: String, val rate: Double, val q: String, val qs: List<String>, val cc: Boolean) {
-    companion object { fun of(o: JSONObject) = Short(About.of(o), o.optDouble("t", 0.0), o.optDouble("d", 0.0), o.optBoolean("paused"), o.optBoolean("muted"), o.optInt("vol", 100), o.optBoolean("waiting"), o.text("comments"), o.optBoolean("canComment"), o.optJSONArray("next").words(), o.text("prev"), o.optDouble("rate", 1.0), o.text("q"), o.optJSONArray("qs").words(), o.optBoolean("cc")) }
+data class Short(val about: About, val t: Double, val d: Double, val paused: Boolean, val muted: Boolean, val vol: Int, val waiting: Boolean, val comments: String, val canComment: Boolean, /** the ones YouTube has lined up */ val next: List<String>, /** and those seen before this one, the last one first */ val back: List<String>, val rate: Double, val q: String, val qs: List<String>, val cc: Boolean) {
+    companion object { fun of(o: JSONObject) = Short(About.of(o), o.optDouble("t", 0.0), o.optDouble("d", 0.0), o.optBoolean("paused"), o.optBoolean("muted"), o.optInt("vol", 100), o.optBoolean("waiting"), o.text("comments"), o.optBoolean("canComment"), o.optJSONArray("next").words(), o.optJSONArray("back").words(), o.optDouble("rate", 1.0), o.text("q"), o.optJSONArray("qs").words(), o.optBoolean("cc")) }
 }
 
 data class Comment(val author: String, val text: String, val likes: String, val `when`: String, val avatar: String, val replies: String, val pinned: Boolean, val hearted: Boolean, val creator: Boolean, val rt: String, val cid: String, val liked: Boolean, val disliked: Boolean) {
     companion object { fun of(o: JSONObject) = Comment(o.text("author"), o.text("text"), o.text("likes"), o.text("when"), o.text("avatar"), o.text("replies").takeIf { it != "0" } ?: "", o.optBoolean("pinned"), o.optBoolean("hearted"), o.optBoolean("creator"), o.text("rt"), o.text("cid"), o.optBoolean("liked"), o.optBoolean("disliked")) }
 }
 
-/** The colours of the Short on screen, as a tiny picture, and where its video lies in YouTube's page (left, top, width, height in dp). */
-class Glow(val pic: androidx.compose.ui.graphics.ImageBitmap, val at: List<Float>)
+/** The colours of a Short, as a tiny picture, and where its video lies in YouTube's page (left, top, width, height in dp). */
+class Glow(val id: String, val pic: android.graphics.Bitmap, val at: List<Float>)
 
 /** A video's comments as far as they are loaded; `replies` by the comment they belong to. */
 data class Talk(val id: String = "", val state: String = "", val items: List<Comment> = emptyList(), val next: String = "", val count: String = "", val replies: Map<String, Talk> = emptyMap(), val busy: Boolean = false) {

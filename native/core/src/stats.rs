@@ -8,7 +8,7 @@ pub struct Range { pub from: Option<f64>, pub to: Option<f64> }
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct TopRow { pub key: String, pub label: String, pub sub: String, pub plays: u32, pub ms: N, pub video_id: Option<String>, pub channel_id: Option<String>, #[serde(skip_serializing_if = "Option::is_none")] pub pic: Option<String> }
+pub struct TopRow { pub key: String, pub label: String, pub sub: String, pub plays: u32, pub ms: N, pub video_id: Option<String>, pub channel_id: Option<String>, #[serde(skip_serializing_if = "Option::is_none")] pub pic: Option<String>, /** video, short or live, for a video */ #[serde(skip)] pub kind: String }
 #[derive(Clone, Debug, Serialize)]
 pub struct Streak { pub days: i64, pub from: String, pub to: String, pub running: bool }
 #[derive(Debug, Serialize)]
@@ -52,7 +52,7 @@ impl Tally {
     }
     fn top(mut self, n: usize) -> Vec<TopRow> { self.rows.sort_by(|a, b| b.plays.cmp(&a.plays).then(b.ms.0.total_cmp(&a.ms.0))); self.rows.truncate(n); self.rows }
 }
-fn row(key: &str, label: &str, sub: &str) -> TopRow { TopRow { key: key.into(), label: label.into(), sub: sub.into(), plays: 0, ms: N(0.0), video_id: None, channel_id: None, pic: None } }
+fn row(key: &str, label: &str, sub: &str) -> TopRow { TopRow { key: key.into(), label: label.into(), sub: sub.into(), plays: 0, ms: N(0.0), video_id: None, channel_id: None, pic: None, kind: String::new() } }
 
 /// Exact watches need at least `min_ms`; imported ones always count. Inside `range`.
 pub fn select<'a>(all: &[&'a Watch], r: Range, min_ms: f64) -> Vec<&'a Watch> {
@@ -76,7 +76,8 @@ pub fn compute(all: &[&Watch], range: Range, min_ms: f64, now: f64, top_n: usize
     let (mut ms, mut exact) = (0.0, 0);
     for w in &rows {
         ms += w.ms.0; exact += usize::from(w.exact);
-        videos.hit(&w.video_id, w.ms.0, || TopRow { video_id: Some(w.video_id.clone()), channel_id: w.channel_id.clone(), ..row(&w.video_id, &w.title, &w.channel) });
+        let v = videos.hit(&w.video_id, w.ms.0, || TopRow { video_id: Some(w.video_id.clone()), channel_id: w.channel_id.clone(), kind: w.kind.clone(), ..row(&w.video_id, &w.title, &w.channel) });
+        if v.kind == "video" && w.kind != "video" { v.kind = w.kind.clone(); } // an imported Short says "video" until one was watched here
         let key = w.channel_key(); let known = !unknown_channel(&w.channel); // "Unknown channel" is a gap in the data, not a channel
         if known {
             let r = channels.hit(&key, w.ms.0, || TopRow { channel_id: w.channel_id.clone(), ..row(&key, &w.channel, "") });

@@ -7,10 +7,11 @@ import { parseNotifications } from '../core/notifications.ts';
 import { signedCall, signedJson } from './yt-call.ts';
 
 /** An ask, checked before it goes to YouTube's page; null when it is not one of ours. A new kind has to be listed here too. */
-export function cleanAct(a: { a?: unknown; id?: unknown; n?: unknown; token?: unknown; q?: unknown } | null | undefined): Record<string, unknown> | null {
+export function cleanAct(a: { on?: unknown; a?: unknown; id?: unknown; n?: unknown; token?: unknown; q?: unknown } | null | undefined): Record<string, unknown> | null {
   if (!a) return null;
   const n = Number(a.n) || 0, id = typeof a.id === 'string' ? a.id : '', token = typeof a.token === 'string' ? a.token : '';
   if ((a.a === 'wl' || a.a === 'dislike') && /^[\w-]{6,20}$/.test(id)) return { a: a.a, id, n };
+  if (a.a === 'sub' && /^UC[\w-]{22}$/.test(id)) return { a: 'sub', id, on: a.on === true, n };
   if (a.a === 'search' && typeof a.q === 'string' && a.q.trim() && a.q.length <= 200) return { a: 'search', q: a.q, n };
   if (a.a === 'notes' || a.a === 'yhist') return { a: a.a, n };
   if (a.a === 'noteRead' && /^[A-Za-z0-9_\-=%+/]{20,4000}$/.test(token)) return { a: 'noteRead', token, n };
@@ -28,11 +29,12 @@ export function startActs(fire: (type: string, detail: string) => void): void {
   // A card's "Save to Watch later" on TurboViewer's Home (round 20, owner: "videos don't have their ellipse button context menus"): the same call YouTube's own
   // menu makes, signed the way YouTube's page signs its calls (SAPISIDHASH from the page's own cookie), from this page only, for one video id at a time.
   document.addEventListener('tv-act', (e) => {
-    let m: { a?: string; id?: string; n?: number; token?: string; q?: string } = {};
+    let m: { a?: string; id?: string; n?: number; token?: string; q?: string; on?: boolean } = {};
     try { m = JSON.parse(String((e as CustomEvent).detail || '{}')) as typeof m; } catch { return; }
     const n = Number(m.n) || 0, done = (why: string) => fire('tv-act-done', JSON.stringify({ n, ok: !why, why }));
     const okId = typeof m.id === 'string' && /^[\w-]{6,20}$/.test(m.id);
     if (m.a === 'wl' && okId) void signedCall('/youtubei/v1/browse/edit_playlist', { playlistId: 'WL', actions: [{ addedVideoId: m.id, action: 'ACTION_ADD_VIDEO' }] }).then(done);
+    else if (m.a === 'sub' && /^UC[\w-]{22}$/.test(String(m.id))) void signedCall(`/youtubei/v1/subscription/${m.on === true ? 'subscribe' : 'unsubscribe'}`, { channelIds: [m.id] }).then(done);
     // round 23: "Not interested" on a video is a dislike (owner); on a Short, and "Don't recommend channel", YouTube's own feedback token from the card
     else if (m.a === 'dislike' && okId) void signedCall('/youtubei/v1/like/dislike', { target: { videoId: m.id } }).then(done);
     // round 23: Watch later, Liked videos or another list as TurboViewer's own screen: the first page of its videos

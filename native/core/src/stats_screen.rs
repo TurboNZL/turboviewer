@@ -41,7 +41,16 @@ pub fn go(u: &Value) -> Result<Vec<Deed>, String> {
     }])
 }
 
-fn amount(v: f64, by_ms: bool) -> String { if by_ms { duration(v) } else { watches(v as usize) } }
+/// How often as a bar and how long as the line over it. Imported watches have no time: where nothing was measured the line stops, it does not fall to nothing.
+fn both(label: &str, name: &str, plays: f64, ms: f64) -> Bar {
+    let time = if ms > 0.0 { format!(", {}", duration(ms)) } else { String::new() };
+    Bar { label: label.into(), said: format!("{name}: {}{time}", watches(plays as usize)), value: plays, line: (ms > 0.0 || plays == 0.0).then_some(ms) }
+}
+fn over_time(all: Vec<Bar>) -> Part {
+    let most = |f: fn(&Bar) -> f64| all.iter().map(f).fold(0.0, f64::max); let (n, t) = (most(|b| b.value), most(|b| b.line.unwrap_or(0.0)));
+    let scales = if t > 0.0 { vec![Scale { name: "Watches".into(), most: thousands(n as usize) }, Scale { name: "Time watched".into(), most: duration(t) }] } else { vec![] };
+    let bars_ = if t > 0.0 { all } else { all.into_iter().map(|b| Bar { line: None, ..b }).collect() }; let Part::Bars { bars, most, .. } = bars(bars_) else { unreachable!() }; Part::Bars { bars, most, scales }
+}
 fn number(big: String, small: &str) -> Number { Number { big, small: small.into() } }
 fn full_day(said: &str) -> String { let p: Vec<&str> = said.split(' ').collect(); if p.len() == 4 { format!("{} {} {}", p[2].trim_start_matches('0'), p[1], p[3]) } else { said.into() } }
 
@@ -49,7 +58,8 @@ impl World<'_> {
     fn flag(&self, k: &str) -> bool { self.kept[k].as_bool().unwrap_or(true) }
     fn compute(&self, f: &Filter, rows: &[&Watch], top: usize) -> (Stats, bool, Vec<Bar>) {
         let r = f.range(self.now, self.tz); let st = stats::compute(rows, r, f.min_ms.0, self.now, top, self.tz); let by = st.ms.0 > 0.0;
-        let line = stats::series(&st, r, self.now, by, self.tz).points.into_iter().map(|p| Bar { said: format!("{}: {}", full_day(&p.full), amount(p.value.0, by)), label: p.label, value: p.value.0 }).collect(); (st, by, line)
+        let points = |by_ms| stats::series(&st, r, self.now, by_ms, self.tz).points;
+        let line = points(false).into_iter().zip(points(true)).map(|(n, t)| both(&n.label, &full_day(&n.full), n.value.0, t.value.0)).collect(); (st, by, line)
     }
 
     pub fn screen(&self, st: &State) -> Screen {
@@ -65,7 +75,7 @@ impl World<'_> {
         let none = |text: &str| vec![section("none", "", vec![Part::Blank { icon: Icon::ChartColumn, text: text.into() }]).bare()];
         out.sections = if self.watches.is_empty() { none("What you watch here is counted from now on. Older history comes in under Settings > Data.") } else if x.plays == 0 { none("Nothing was watched in this time with this filter.") } else { match tab {
             "top" => { let mut l = vec![self.top("channels", "Channels", &x.top_channels, by, true), self.top("videos", "Videos", &x.top_videos, by, false)]; if !x.top_categories.is_empty() { l.push(self.top("categories", "Twitch categories", &x.top_categories, by, false)); } l }
-            "when" => self.when(&x, by),
+            "when" => self.when(&x),
             "insights" => { let l = insights::compute(&rows, f.range(self.now, self.tz), 0.0, self.now, self.tz); if l.is_empty() { none("Nothing stands out yet.") } else { l.into_iter().map(|i| section(i.id, i.title, vec![text(Tone::Figure, i.value), text(Tone::Plain, i.text)])).collect() } }
             _ => self.overview(&x, by, line),
         } };
@@ -78,19 +88,19 @@ impl World<'_> {
         if x.avg_ms_per_day.0 > 0.0 { t.push(number(duration(x.avg_ms_per_day.0), "a day")); }
         t.extend([number(n(x.current_streak as usize), "days in a row now"), number(n(x.longest_streak.days as usize), "days in a row at most")]);
         let mut l = vec![section("numbers", "", vec![Part::Numbers { numbers: t, tiles: true }]).bare()];
-        if line.len() > 1 { l.push(section("time", if by { "Time watched" } else { "Watches" }, vec![bars(line)]).wide()); }
+        if line.len() > 1 { l.push(section("time", if line.iter().any(|b| b.line.unwrap_or(0.0) > 0.0) { "Watches and time" } else { "Watches" }, vec![over_time(line)]).wide()); }
         l.push(self.top("channels", "Top channels", &x.top_channels[..x.top_channels.len().min(5)], by, true)); l.push(self.top("videos", "Top videos", &x.top_videos[..x.top_videos.len().min(5)], by, false));
         l.push(section("kinds", "What you open", [("Videos", x.kinds.video), ("Shorts", x.kinds.short), ("Live", x.kinds.live)].iter().filter(|k| k.1.plays > 0).map(|(name, k)| { let p = f64::from(k.plays) / x.plays as f64; Part::Meter { label: (*name).into(), note: format!("{} · {}%", n(k.plays as usize), round(p * 100.0)), share: p } }).collect()));
         if !x.on_this_day.is_empty() { l.push(section("day", "On this day", x.on_this_day.iter().map(|d| Part::Row { title: format!("{}: {}", d.year, watches(d.plays as usize)), note: d.top.clone().unwrap_or_default(), buttons: vec![], menu: vec![] }).collect())); }
         l
     }
-    fn when(&self, x: &Stats, by: bool) -> Vec<Section> {
+    fn when(&self, x: &Stats) -> Vec<Section> {
         let top = x.clock.iter().flatten().copied().max().unwrap_or(1).max(1); let at = highest(x.clock.iter().flatten().map(|v| f64::from(*v))); let said = |d: usize, h: usize| format!("{} {h}:00, {}", WEEKDAYS[d], watches(x.clock[d][h] as usize));
         let mut l = vec![section("week", "Week by hour", vec![Part::Heat { rows: WEEKDAYS.iter().map(|d| d[..3].to_string()).collect(), columns: [0, 6, 12, 18].map(|h| format!("{h}:00")).to_vec(), cells: x.clock.iter().map(|r| r.iter().map(|v| f64::from(*v) / f64::from(top)).collect()).collect(), said: (0..7).map(|d| (0..24).map(|h| said(d, h)).collect()).collect(), most: (at / 24, at % 24) }]).wide(),
-            section("days", "Days of the week", vec![bars(x.by_weekday.iter().enumerate().map(|(i, v)| Bar { label: WEEKDAYS[i][..3].into(), said: format!("{}: {}", WEEKDAYS[i], watches(*v as usize)), value: f64::from(*v) }).collect())]),
-            section("hours", "Hours of the day", vec![bars((0..24).map(|h| { let v: u32 = x.clock.iter().map(|d| d[h]).sum(); Bar { label: h.to_string(), said: format!("{h}:00: {}", watches(v as usize)), value: f64::from(v) } }).collect())])];
+            section("days", "Days of the week", vec![bars(x.by_weekday.iter().enumerate().map(|(i, v)| Bar { label: WEEKDAYS[i][..3].into(), said: format!("{}: {}", WEEKDAYS[i], watches(*v as usize)), value: f64::from(*v), line: None }).collect())]),
+            section("hours", "Hours of the day", vec![bars((0..24).map(|h| { let v: u32 = x.clock.iter().map(|d| d[h]).sum(); Bar { label: h.to_string(), said: format!("{h}:00: {}", watches(v as usize)), value: f64::from(v), line: None } }).collect())])];
         let m = &x.by_month[x.by_month.len().saturating_sub(36)..];
-        if m.len() > 1 { l.push(section("months", "Months", vec![bars(m.iter().map(|m| { let v = if by { m.ms.0 } else { f64::from(m.plays) }; let name = month_label(&m.month); Bar { label: name[..3].into(), said: format!("{name}: {}", amount(v, by)), value: v } }).collect())]).wide()); }
+        if m.len() > 1 { l.push(section("months", "Months", vec![over_time(m.iter().map(|m| { let name = month_label(&m.month); both(&name[..3], &name, f64::from(m.plays), m.ms.0) }).collect())]).wide()); }
         let mut n = vec![number(thousands(x.sessions.count as usize), "sittings")]; if x.sessions.longest_ms.0 > 0.0 { n.push(number(duration(x.sessions.longest_ms.0), "longest")); }
         l.push(section("sittings", "Sittings", vec![Part::Numbers { numbers: n, tiles: false }])); l
     }
@@ -100,7 +110,7 @@ impl World<'_> {
             title: t.label.clone(), rank: (i + 1).to_string(), share: Some((size(t) / most).clamp(0.01, 1.0)), menu: vec![],
             note: [if videos { t.sub.clone() } else { String::new() }, watches(t.plays as usize), if t.ms.0 > 0.0 { duration(t.ms.0) } else { String::new() }].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" · "),
             picture: if channels { Some(Picture { url: t.pic.clone().filter(|_| self.flag("channelPics")).unwrap_or_default(), name: t.label.clone(), round: true }) } else if videos { Some(Picture { url: if self.flag("thumbs") { thumb(&t.key) } else { String::new() }, ..Picture::default() }) } else { None },
-            act: if channels { Some(act("channelStats").of(json!({ "key": t.key, "name": t.label }))) } else { open_video(&t.key, "video").filter(|_| videos).map(|p| act("play").of(p)) },
+            act: if channels { Some(act("channelStats").of(json!({ "key": t.key, "name": t.label }))) } else { open_video(&t.key, &t.kind).filter(|_| videos).map(|p| act("play").of(p)) },
         }).collect::<Vec<_>>();
         section(id, title, if parts.is_empty() { vec![quiet("Nothing yet.")] } else { parts })
     }
@@ -138,7 +148,7 @@ impl World<'_> {
         let Some(t) = x.top_channels.first() else { return Screen { sections: vec![section("none", "", vec![Part::Blank { icon: Icon::ChartColumn, text: "Nothing was watched in this time with this filter.".into() }]).bare()], ..Screen::default() } };
         let mut n = vec![]; if x.ms.0 > 0.0 { n.push(number(duration(x.ms.0), "watched")); } n.extend([number(thousands(x.plays), if x.plays == 1 { "watch" } else { "watches" }), number(thousands(x.distinct_videos), "different videos"), number(thousands(x.days_active), "days with a watch")]);
         let mut l = vec![section("who", "", vec![Part::Media { title: t.label.clone(), note: x.first_ts.map_or(String::new(), |f| { let m = moment(f.0, self.tz); format!("Since {}", m.split(',').next().unwrap_or("")) }), rank: String::new(), share: None, menu: vec![], picture: Some(Picture { url: t.pic.clone().filter(|_| self.flag("channelPics")).unwrap_or_default(), name: t.label.clone(), round: true }), act: t.channel_id.as_ref().map(|c| act("channel").of(json!({ "id": c, "name": t.label, "pic": t.pic }))) }, Part::Numbers { numbers: n, tiles: true }]).bare()];
-        if line.len() > 1 { l.push(section("time", if by { "Time watched" } else { "Watches" }, vec![bars(line)]).wide()); }
+        if line.len() > 1 { l.push(section("time", if line.iter().any(|b| b.line.unwrap_or(0.0) > 0.0) { "Watches and time" } else { "Watches" }, vec![over_time(line)]).wide()); }
         l.push(self.top("videos", "Videos", &x.top_videos, by, false).wide()); Screen { sections: l, ..Screen::default() }
     }
 }

@@ -35,6 +35,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -56,6 +57,7 @@ import app.turboviewer.Card
 import app.turboviewer.Model
 import app.turboviewer.Page
 import app.turboviewer.R
+import app.turboviewer.text
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.flow.distinctUntilChanged
 import turbonzl.kit.*
@@ -63,13 +65,27 @@ import turbonzl.kit.*
 @Composable
 fun Picture(url: String, modifier: Modifier = Modifier, fit: ContentScale = ContentScale.Crop) = AsyncImage(url.ifEmpty { null }, null, modifier.background(LocalPalette.current.fg.copy(alpha = 0.08f)), contentScale = fit)
 
-/** A channel's picture, or its first letter. */
+/** The last picture that was really there, by name: YouTube gives the same face new addresses, and none at all for a moment, and the letter must not come back for that. */
+val LocalFaces = staticCompositionLocalOf { true } // false: the person switched them off
+private val faces = android.util.LruCache<String, String>(500)
+
+/** Follows a channel, or stops. The same size both ways. Faint until YouTube has said which it is. */
 @Composable
-fun Face(url: String, name: String, size: Dp, modifier: Modifier = Modifier) {
-    val p = LocalPalette.current
+fun SubscribeKey(m: Model, channelId: String, name: String, said: Boolean?, over: Boolean = false) {
+    val on = m.follows(channelId, said); val word = if (on == true) "Subscribed" else "Subscribe"; val run = { m.follow(channelId, name, on != true) }
+    val look = Modifier.graphicsLayer { alpha = if (on == null && m.signedIn) 0.55f else 1f }
+    if (!over) KButton(word, look.widthIn(min = 132.dp), strong = on != true, onClick = run)
+    else { val source = remember { MutableInteractionSource() }; Box(look.squeeze(source, 0.93f).then(overVideo(CircleShape, source, on != true)).clickable(source, null, role = Role.Button, onClick = run).widthIn(min = 104.dp).height(34.dp).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) { Text(word, color = overInk(on != true), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 1) } }
+}
+
+/** A channel's picture, or its first letter. No address at all: pictures are switched off. */
+@Composable
+fun Face(url: String?, name: String, size: Dp, modifier: Modifier = Modifier) {
+    val p = LocalPalette.current; val who = name.removePrefix("@").lowercase(); val old = if (url == null || !LocalFaces.current) null else faces[who]
     Box(modifier.size(size).clip(CircleShape).background(p.accent.copy(alpha = 0.28f)), contentAlignment = Alignment.Center) {
         Text(name.trim().take(1).uppercase(), style = MaterialTheme.typography.labelLarge, color = p.fg)
-        if (url.isNotEmpty()) AsyncImage(url, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        if (old != null && old != url) AsyncImage(old, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        if (!url.isNullOrEmpty()) AsyncImage(url, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, onSuccess = { faces.put(who, url) })
     }
 }
 
@@ -137,7 +153,7 @@ fun VideoCard(m: Model, c: Card, menu: (Card, Rect) -> Unit, modifier: Modifier 
             if (c.kind == "playlist") Glyph(R.drawable.ic_l_list_video, null, Modifier.align(Alignment.Center).size(38.dp), Color.White)
         }
         Row(Modifier.padding(start = 6.dp, top = 10.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (c.channel.isNotEmpty()) Face(if (m.flag("channelPics", true)) c.avatar else "", c.channel, 36.dp, Modifier.clip(CircleShape).then(if (c.channelId.isEmpty()) Modifier else Modifier.combinedClickableOnce { m.openChannel("/channel/${c.channelId}", c.channel, c.avatar) }))
+            if (c.channel.isNotEmpty()) Face(if (m.flag("channelPics", true)) c.avatar else null, c.channel, 36.dp, Modifier.clip(CircleShape).then(if (c.channelId.isEmpty()) Modifier else Modifier.combinedClickableOnce { m.openChannel("/channel/${c.channelId}", c.channel, c.avatar) }))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(c.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Facts(c.channel, c.views, c.age)
@@ -259,15 +275,17 @@ fun ListingPage(m: Model, l: Page.Listing, room: PaddingValues) {
 
 @Composable
 private fun ChannelHead(m: Model, l: Page.Listing) {
-    val id = l.channelId.ifEmpty { l.cards?.firstOrNull { it.channelId.isNotEmpty() }?.channelId.orEmpty() }
+    val id = l.channelId.ifEmpty { l.said?.text("id").orEmpty() }.ifEmpty { l.cards?.firstOrNull { it.channelId.isNotEmpty() }?.channelId.orEmpty() }
     var mine by remember(id) { mutableStateOf<app.turboviewer.Stats?>(null) }
     LaunchedEffect(id) { if (id.isNotEmpty()) mine = m.history.statsOf(l.title) }
     Row(Modifier.fillMaxWidth().card().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        Face(l.pic, l.title, 60.dp)
+        val name = l.said?.text("name").orEmpty().ifEmpty { l.title }
+        Face(if (m.flag("channelPics", true)) l.pic.ifEmpty { l.said?.text("pic").orEmpty() } else null, name, 60.dp)
         Column(Modifier.weight(1f)) {
-            Text(l.title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(name, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
             mine?.topChannels?.firstOrNull { it.channelId == id }?.let { Small("You watched ${app.turboviewer.many(it.plays, "video")}" + if (it.ms > 0) ", ${app.turboviewer.span(it.ms)}" else "") }
         }
+        if (id.isNotEmpty()) SubscribeKey(m, id, name, l.said?.opt("sub") as? Boolean)
     }
 }
 

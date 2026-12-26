@@ -5,6 +5,7 @@ pub mod books;
 pub mod filter;
 pub mod insights;
 pub mod model;
+pub mod rules;
 pub mod screens;
 pub mod settings;
 pub mod share;

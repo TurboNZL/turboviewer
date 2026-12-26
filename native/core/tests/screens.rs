@@ -105,3 +105,21 @@ fn an_update_comes_first_and_is_only_fetched_when_asked() {
     let s = at(&mut c, "appearance", &none, &a); assert_eq!(s["sections"][0]["id"], "about"); assert!(s.to_string().contains("TurboViewer 2026.12.200 is out"));
     let r = call(&mut c, "act", json!({ "name": "settings", "act": "update", "of": true, "kept": {}, "app": a })); assert_eq!(r["deeds"], json!([{ "do": "update", "get": true }]));
 }
+
+/// Watches as bars and the time as a line, each with its own scale; where nothing was measured the line stops.
+#[test]
+fn the_graph_shows_watches_and_time() {
+    let mut c = Core::default(); let now = 1_790_000_000_000.0; let day = 86_400_000.0;
+    let w = |id: &str, ago: f64, ms: f64, exact: bool, kind: &str| json!({ "id": id, "videoId": "aqz-KE-bpKQ", "title": "A", "channel": "B", "ts": now - ago * day, "ms": ms, "exact": exact, "kind": kind, "source": if exact { "extension" } else { "takeout" }, "device": "x" });
+    let load = |c: &mut Core, l: Vec<Value>| { let r = c.call("load", &json!({ "watches": l }).to_string()); assert!(r.contains("\"unread\":0"), "{r}"); };
+    let see = |c: &mut Core| -> Value { serde_json::from_str(&c.call("screen", &json!({ "name": "stats", "now": now, "kept": {}, "app": {} }).to_string())).unwrap() };
+    let part = |v: &Value| -> (Value, Value) { let s = v["sections"].as_array().unwrap().iter().find(|s| s["id"] == "time").unwrap().clone(); (s["title"].clone(), s["parts"][0].clone()) };
+    load(&mut c, vec![w("a", 3.0, 0.0, false, "video"), w("b", 1.0, 600_000.0, true, "short"), w("c", 1.0, 1_200_000.0, true, "short")]);
+    let (title, p) = part(&see(&mut c)); assert_eq!(title, "Watches and time");
+    assert_eq!(p["scales"], json!([{ "name": "Watches", "most": "2" }, { "name": "Time watched", "most": "30 min" }]));
+    let b = p["bars"].as_array().unwrap(); assert_eq!((b[0]["value"].clone(), b[0].get("line")), (json!(1.0), None), "nothing was measured"); assert_eq!(b[1]["line"], 0.0); assert_eq!(b[2]["line"], 1_800_000.0);
+    assert!(b[2]["said"].as_str().unwrap().ends_with("2 watches, 30 min"), "{}", b[2]["said"]);
+    assert!(see(&mut c).to_string().contains("/shorts/aqz-KE-bpKQ"), "a video once watched as a Short opens as one");
+    load(&mut c, vec![w("a", 3.0, 0.0, false, "video"), w("b", 1.0, 0.0, false, "video")]);
+    let (title, p) = part(&see(&mut c)); assert_eq!(title, "Watches"); assert!(p.get("scales").is_none() && p["bars"][0].get("line").is_none());
+}

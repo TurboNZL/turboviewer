@@ -7,6 +7,8 @@ import { startShorts } from './shorts.ts';
 import { startFeeds } from './feed-collect.ts';
 import { startShortsPage } from './shorts-page.ts';
 import { startActs } from './yt-acts.ts';
+import { safePicture } from '../core/comments.ts';
+import { subscribed } from './player-api.ts';
 import type { Watch } from '../core/model.ts';
 
 /**
@@ -16,7 +18,7 @@ import type { Watch } from '../core/model.ts';
  * It also puts the app's look on the page (`__tvLook`) and smooths out Shorts (shorts.ts), reporting what it did through `TVBridge.event`,
  * and collects the feed pages' cards for the app's own Home (feed-collect.ts, `TVBridge.feed`).
  */
-declare global { interface Window { TVBridge?: { post(json: string): void; event?(json: string): void; feed?(page: string, json: string): void; actDone?(json: string): void }; __TV_DEVICE?: string; __TV_ACCOUNT?: string; __TV_LOOK?: unknown; __tvStarted?: boolean; __tvLook?: (l: unknown) => void; __tvLookInfo?: () => Record<string, number | boolean> } }
+declare global { interface Window { TVBridge?: { post(json: string): void; event?(json: string): void; feed?(page: string, json: string): void; actDone?(json: string): void; channel?(json: string): void }; __TV_DEVICE?: string; __TV_ACCOUNT?: string; __TV_LOOK?: unknown; __tvStarted?: boolean; __tvLook?: (l: unknown) => void; __tvLookInfo?: () => Record<string, number | boolean> } }
 
 if (!window.__tvStarted) {
   window.__tvStarted = true;
@@ -82,5 +84,14 @@ function deskPage(): void {
   put(); document.addEventListener('DOMContentLoaded', put);
   // YouTube now and then replaces its page's head while it starts, and the style went with it: the Short then sat below a gap, laid out by YouTube
   setInterval(put, 300);
+  // a channel's page in the background view: whose it is, its picture, and whether this person follows it
+  let told = '';
+  setInterval(() => {
+    if (!/^\/(@|channel\/|c\/|user\/)/.test(location.pathname)) return;
+    const c = ((window as unknown as { ytInitialData?: { metadata?: { channelMetadataRenderer?: { externalId?: unknown; title?: unknown; avatar?: { thumbnails?: { url?: unknown }[] } } } } }).ytInitialData)?.metadata?.channelMetadataRenderer;
+    if (typeof c?.externalId !== 'string' || !/^UC[\w-]{22}$/.test(c.externalId)) return;
+    const j = JSON.stringify({ path: location.pathname, id: c.externalId, name: String(c.title ?? '').slice(0, 100), pic: safePicture(String(c.avatar?.thumbnails?.[0]?.url ?? '')), sub: subscribed(document.querySelector('ytd-tabbed-page-header, #page-header')) });
+    if (j !== told) { told = j; try { window.TVBridge?.channel?.(j); } catch { /* the app is gone */ } }
+  }, 500);
   startActs((type, detail) => { if (type === 'tv-act-done') try { window.TVBridge?.actDone?.(detail); } catch { /* the app is gone */ } });
 }

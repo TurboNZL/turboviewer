@@ -102,19 +102,17 @@ private fun Modifier.folded(m: Model, from: Int, fade: (Float) -> Float) = graph
 /** What lies under the video: about it, and what is next. The video itself shows through the gap above. */
 @Composable
 fun WatchPage(m: Model, high: Dp, low: Dp) {
-    var sheet by remember { mutableStateOf("") }
     val list = rememberLazyListState()
     val menu = rememberCardMenu(m)
     val top = WindowInsets.statusBars.getTop(LocalDensity.current); val here = m.place == Place.WATCH
-    LaunchedEffect(m.opening) { if (m.opening.isNotEmpty()) { list.scrollToItem(0); sheet = "" } }
-    LaunchedEffect(here) { if (!here) sheet = "" }
+    LaunchedEffect(m.opening) { if (m.opening.isNotEmpty()) list.scrollToItem(0) }
     LaunchedEffect(list, m.related.size) { snapshotFlow { (list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= list.layoutInfo.totalItemsCount - 4 }.collect { if (it && m.related.isNotEmpty()) m.moreRelated() } }
     Box(Modifier.fillMaxSize().then(if (here) Modifier.pointerInput(Unit) {} else Modifier.clearAndSetSemantics {}).graphicsLayer { alpha = if (m.full) 0f else 1f }) {
         Box(Modifier.graphicsLayer { alpha = 1f - m.fold.coerceIn(0f, 0.2f) * 5f }.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(Color.Black))
         Box(Modifier.fillMaxSize().folded(m, top) { 1f - (it - 0.12f) / 0.6f }.statusBarsPadding().padding(top = high)) {
             Box(Modifier.fillMaxSize().clipToBounds().wash()) {
                 LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = low + 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    item("about") { AboutVideo(m) { sheet = it } }
+                    item("about") { AboutVideo(m) }
                     if (m.queue.isNotEmpty()) { item("queue") { Head("Playing next") }; items(m.queue.toList(), { "q" + it.id }) { VideoRow(m, it) { _, _ -> m.queue.remove(it) } } }
                     val shorts = m.related.filter { it.short }; val videos = m.related.filter { !it.short }
                     if (videos.isNotEmpty()) item("next") { Head("Up next") }
@@ -126,31 +124,27 @@ fun WatchPage(m: Model, high: Dp, low: Dp) {
             }
         }
     }
-    val room = (LocalConfiguration.current.screenHeightDp - high.value).dp
-    when (sheet) {
-        "comments" -> Sheet({ sheet = "" }, "Comments" + m.thread.count.let { if (it.isEmpty()) "" else "  $it" }) { Column(Modifier.fillMaxWidth().height((room - 156.dp).coerceAtLeast(240.dp))) { Comments(m, short = false) } }
-        "about" -> Sheet({ sheet = "" }, "About this video") { Column(Modifier.fillMaxWidth().heightIn(max = (room - 156.dp).coerceAtLeast(240.dp))) { Description(m.about) { link -> sheet = ""; m.openPath(link) } } }
-    }
 }
 
 @Composable
 private fun Head(text: String) = Text(text, Modifier.padding(start = 6.dp, top = 8.dp), style = MaterialTheme.typography.titleMedium)
 
 @Composable
-private fun AboutVideo(m: Model, sheet: (String) -> Unit) {
+private fun AboutVideo(m: Model) {
     val a = m.about; val card = m.shown
     val channel = a?.channel ?: card?.channel.orEmpty(); val channelId = a?.channelId ?: card?.channelId.orEmpty(); val face = a?.avatar?.ifEmpty { null } ?: card?.avatar.orEmpty()
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Column(Modifier.fillMaxWidth().clickable(remember { MutableInteractionSource() }, null) { sheet("about") }.padding(horizontal = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.fillMaxWidth().clickable(remember { MutableInteractionSource() }, null) { m.show("about") }.padding(horizontal = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(a?.title?.ifEmpty { null } ?: card?.title.orEmpty(), style = MaterialTheme.typography.titleLarge, maxLines = 3, overflow = TextOverflow.Ellipsis)
             Facts("", a?.views ?: card?.views.orEmpty(), listOf(a?.date ?: card?.age.orEmpty(), "more").filter { it.isNotEmpty() }.joinToString(" · "))
         }
         if (channel.isNotEmpty()) Row(Modifier.fillMaxWidth().clickable(remember { MutableInteractionSource() }, null, enabled = channelId.isNotEmpty()) { m.openChannel("/channel/$channelId", channel, face) }.padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Face(if (m.flag("channelPics", true)) face else "", channel, 40.dp); Text(channel, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Face(if (m.flag("channelPics", true)) face else null, channel, 40.dp); Text(channel, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (channelId.isNotEmpty()) SubscribeKey(m, channelId, channel, a?.sub)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Chip(a?.likes?.ifEmpty { null } ?: "Like", a?.liked == true, leading = { if (a?.liked == true) Glyph(R.drawable.ic_heart_full, null, Modifier.size(18.dp), LocalLook.current.strongInk(LocalPalette.current)) else Glyph(R.drawable.ic_l_heart, null, Modifier.size(18.dp)) }) { if (a?.canLike == false) m.say("Sign in to YouTube to like videos") else m.cmd("like") }
-            Chip("Comments" + m.thread.count.ifEmpty { null }?.let { " $it" }.orEmpty(), false, leading = { Glyph(R.drawable.ic_l_message_circle, null, Modifier.size(18.dp)) }) { sheet("comments") }
+            Chip("Comments" + m.thread.count.ifEmpty { null }?.let { " $it" }.orEmpty(), m.panel == "comments", leading = { Glyph(R.drawable.ic_l_message_circle, null, Modifier.size(18.dp), if (m.panel == "comments") LocalLook.current.strongInk(LocalPalette.current) else LocalPalette.current.fg) }) { m.show("comments") }
             Chip("Share", false, leading = { Glyph(R.drawable.ic_l_share_2, null, Modifier.size(18.dp)) }) { m.share("https://youtu.be/" + m.watching.id.ifEmpty { m.opening }) }
         }
     }
@@ -272,7 +266,7 @@ private fun Controls(m: Model, menus: Menus, busy: Boolean, stir: () -> Unit) {
         Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OnVideo(R.drawable.ic_l_chevron_down, if (m.full) "Leave full screen" else "To the corner") { if (m.full) m.fullScreen(false) else m.toCorner() }
             Spacer(Modifier.weight(1f))
-            if (w.cc || w.d > 0) OnVideo(R.drawable.ic_l_captions, if (w.cc) "Captions off" else "Captions on", on = w.cc) { stir(); m.cmd("cc") }
+            if (w.cc || w.d > 0) OnVideo(if (w.cc) R.drawable.ic_captions_full else R.drawable.ic_l_captions, if (w.cc) "Captions off" else "Captions on", on = w.cc) { stir(); m.cmd("cc") }
             VolumeKey(if (w.muted) 0 else w.vol, 44) { stir(); m.cmd("vol", "v" to it) }
             Box(Modifier.spot(spot)) { OnVideo(R.drawable.ic_l_settings, "Speed and quality") { stir(); playerMenu(menus, spot.rect, w.rate, w.q, w.qs, null, { a, p -> if (p == null) m.cmd(a) else m.cmd(a, p) }) { m.act.enterPip() } } }
         }
@@ -284,7 +278,7 @@ private fun Controls(m: Model, menus: Menus, busy: Boolean, stir: () -> Unit) {
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val t = seeking?.let { it * w.d } ?: w.t
-                Text(if (w.err.isNotEmpty()) "" else if (w.live) "Live" else if (w.ad) "Ad" else "${clock(t)} / ${clock(w.d)}", Modifier.weight(1f), color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                Text(if (w.err.isNotEmpty()) "" else if (w.live) "Live" else if (w.ad) "Ad" else if (w.d <= 0) "" else "${clock(t)} / ${clock(w.d)}", Modifier.weight(1f), color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                 // only the sign, no disc: it lies in the corner of the video, where a big one covers the picture (owner, 25 Dec)
                 IconKey(if (m.full) R.drawable.ic_l_minimize else R.drawable.ic_l_maximize, if (m.full) "Leave full screen" else "Full screen", size = 40.dp, bare = true, ink = Color.White) { m.fullScreen(!m.full) }
             }
@@ -333,9 +327,9 @@ fun VolumeKey(vol: Int, size: Int, set: (Float) -> Unit) {
     val now = mine ?: (vol / 100f); val at by rememberUpdatedState(now); val put by rememberUpdatedState(set)
     fun choose(v: Float) { mine = v; touched++; put(v) }
     val wide by animateDpAsState(if (held) 128.dp else 0.dp, spring(dampingRatio = 0.85f, stiffness = 700f), label = "volume")
-    val l = LocalLook.current; val ink = overInk()
+    val off = now <= 0f && !held; val l = LocalLook.current; val ink = overInk(off)
     val shape = androidx.compose.foundation.shape.RoundedCornerShape(if (l.glass || held) (size / 2).dp else if (l.expressive) (size * 0.34f).dp else minOf(l.control, (size / 2).dp))
-    Row(overVideo(shape, null), verticalAlignment = Alignment.CenterVertically) {
+    Row(overVideo(shape, null, off), verticalAlignment = Alignment.CenterVertically) {
         if (wide > 1.dp) Box(Modifier.width(wide).height(size.dp), contentAlignment = Alignment.CenterStart) { Canvas(Modifier.fillMaxWidth().padding(start = 18.dp).height(6.dp)) {
             val r = CornerRadius(this.size.height / 2); drawRoundRect(ink.copy(alpha = 0.3f), cornerRadius = r); drawRoundRect(p.accent, size = Size(this.size.width * now, this.size.height), cornerRadius = r)
         } }
@@ -351,6 +345,6 @@ fun VolumeKey(vol: Int, size: Int, set: (Float) -> Unit) {
                 if (up && !moved) { if (at > 0) { loud = at; choose(0f) } else choose(loud) } else if (sent > 0) loud = sent
                 held = false
             }
-        }, contentAlignment = Alignment.Center) { Glyph(if (now <= 0f) R.drawable.ic_l_volume_x else if (now < 0.5f) R.drawable.ic_l_volume_1 else R.drawable.ic_l_volume_2, null, Modifier.size((size / 2).dp), ink) }
+        }, contentAlignment = Alignment.Center) { Glyph(if (now <= 0f) R.drawable.ic_volume_x_full else if (now < 0.5f) R.drawable.ic_l_volume_1 else R.drawable.ic_l_volume_2, null, Modifier.size((size / 2).dp), ink) }
     }
 }

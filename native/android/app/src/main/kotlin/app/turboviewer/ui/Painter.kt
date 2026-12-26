@@ -31,6 +31,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -216,20 +219,42 @@ private fun Media(p: JSONObject, desk: Desk, bare: Boolean) {
     }
 }
 
-/** Bars over time. A touch says what one holds. */
+/** Bars over time, and with `scales` a line over them with a scale of its own. A touch says what one holds. */
 @Composable
 private fun Bars(part: JSONObject) {
-    val p = LocalPalette.current; val all = remember(part.toString()) { part.optJSONArray("bars").objects().map { Triple(it.text("label"), it.text("said"), it.optDouble("value", 0.0)) } }
+    class One(val label: String, val said: String, val value: Double, val line: Double?)
+    val p = LocalPalette.current; val all = remember(part.toString()) { part.optJSONArray("bars").objects().map { One(it.text("label"), it.text("said"), it.optDouble("value", 0.0), if (it.has("line")) it.optDouble("line") else null) } }
     if (all.isEmpty()) return
-    val top = all.maxOf { it.third }.coerceAtLeast(1.0); var at by remember(all) { mutableIntStateOf(-1) }
+    val scales = part.optJSONArray("scales").objects(); val top = all.maxOf { it.value }.coerceAtLeast(1.0); val high = all.maxOf { it.line ?: 0.0 }.coerceAtLeast(1.0); var at by remember(all) { mutableIntStateOf(-1) }
+    // the bars step back a little for the line that crosses them
+    val bar = if (scales.isEmpty()) p.accent else p.accent.copy(alpha = 0.62f)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Words((if (at < 0) "Most: " else "") + all[if (at < 0) part.optInt("most") else at].second, Tone.quiet)
-        Canvas(Modifier.fillMaxWidth().height(150.dp).semantics { contentDescription = all.joinToString { it.second }.take(600) }.pointerInput(all) { detectTapGestures { o -> at = (o.x / size.width * all.size).toInt().coerceIn(0, all.lastIndex) } }) {
+        Words((if (at < 0) "Most: " else "") + all[if (at < 0) part.optInt("most") else at].said, Tone.quiet)
+        if (scales.size == 2) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            for ((i, s) in scales.withIndex()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (i == 0) Box(Modifier.size(10.dp, 12.dp).clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp)).background(bar)) else Box(Modifier.size(16.dp, 3.dp).clip(RoundedCornerShape(2.dp)).background(p.fg))
+                Text("${s.text("name")}, up to ${s.text("most")}", style = MaterialTheme.typography.labelSmall, color = p.fg)
+            }
+        }
+        Canvas(Modifier.fillMaxWidth().height(150.dp).semantics { contentDescription = all.joinToString { it.said }.take(600) }.pointerInput(all) { detectTapGestures { o -> at = (o.x / size.width * all.size).toInt().coerceIn(0, all.lastIndex) } }) {
             val each = size.width / all.size; val gap = if (each > 7.dp.toPx()) 2.dp.toPx() else if (each > 3) 1f else 0f; val r = minOf(4.dp.toPx(), (each - gap) / 2)
             drawLine(p.fg.copy(alpha = 0.18f), Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx())
-            all.forEachIndexed { i, b -> if (b.third > 0) { val high = (size.height * b.third / top).toFloat().coerceAtLeast(2f); drawPath(Path().apply { addRoundRect(RoundRect(Rect(Offset(i * each + gap / 2, size.height - high), Size(each - gap, high)), topLeft = CornerRadius(r), topRight = CornerRadius(r))) }, if (at < 0 || at == i) p.accent else p.accent.copy(alpha = 0.4f)) } }
+            all.forEachIndexed { i, b -> if (b.value > 0) { val tall = (size.height * b.value / top).toFloat().coerceAtLeast(2f); drawPath(Path().apply { addRoundRect(RoundRect(Rect(Offset(i * each + gap / 2, size.height - tall), Size(each - gap, tall)), topLeft = CornerRadius(r), topRight = CornerRadius(r))) }, if (at < 0) bar else if (at == i) p.accent else p.accent.copy(alpha = 0.3f)) } }
+            if (scales.size == 2) {
+                fun spot(i: Int) = Offset((i + 0.5f) * each, size.height - 2.dp.toPx() - ((size.height - 5.dp.toPx()) * (all[i].line ?: 0.0) / high).toFloat())
+                val way = Path(); var on = false
+                all.forEachIndexed { i, b ->
+                    if (b.line == null) { on = false; return@forEachIndexed }
+                    val o = spot(i); if (on) way.lineTo(o.x, o.y) else way.moveTo(o.x, o.y)
+                    // alone between two that were not measured there is no line to draw
+                    if (!on && all.getOrNull(i + 1)?.line == null) drawCircle(p.fg, 2.5.dp.toPx(), o); on = true
+                }
+                drawPath(way, p.bg.copy(alpha = 0.7f), style = Stroke(5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)) // a rim, so that it stands off the bars
+                drawPath(way, p.fg, style = Stroke(2.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                if (at >= 0 && all[at].line != null) { drawCircle(p.bg, 5.5.dp.toPx(), spot(at)); drawCircle(p.fg, 4.dp.toPx(), spot(at)) }
+            }
         }
-        Row(Modifier.fillMaxWidth()) { all.chunked((all.size / 6).coerceAtLeast(1)).forEach { some -> Text(some.first().first, Modifier.weight(some.size.toFloat()), style = MaterialTheme.typography.labelSmall, color = p.muted, maxLines = 1) } }
+        Row(Modifier.fillMaxWidth()) { all.chunked((all.size / 6).coerceAtLeast(1)).forEach { some -> Text(some.first().label, Modifier.weight(some.size.toFloat()), style = MaterialTheme.typography.labelSmall, color = p.muted, maxLines = 1) } }
     }
 }
 /** A table of strengths: the stronger the colour, the more. */

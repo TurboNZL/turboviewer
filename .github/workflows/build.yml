@@ -79,30 +79,13 @@ jobs:
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - name: The scripts for YouTube's page
         run: TV_VERSION="${{ steps.ver.outputs.version }}" node scripts/build.mjs && node scripts/native-assets.mjs
-      - name: Signing key (the TurboSuite key from turboengine, else this repository's own, else the public debug key)
-        env:
-          SUITE_PASS: ${{ secrets.TURBOSUITE_SIGNING_PASS }}
-          KS: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KS_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          KS_KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          # TurboSuite rule: one engine signing key (TurboNZL/turboengine signing/README.md). The keystore is committed there encrypted;
-          # this repository holds only its passphrase (secret TURBOSUITE_SIGNING_PASS).
-          if [ -n "$SUITE_PASS" ] && curl -fsSL https://raw.githubusercontent.com/TurboNZL/turboengine/main/signing/turbosuite-android.jks.enc -o "$RUNNER_TEMP/suite.enc" \
-             && openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in "$RUNNER_TEMP/suite.enc" -out "$RUNNER_TEMP/release.jks" -pass env:SUITE_PASS; then
-            { echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.jks"; echo "ANDROID_KEYSTORE_PASSWORD=$SUITE_PASS"; echo "ANDROID_KEY_ALIAS=turbosuite"; echo "ANDROID_KEY_PASSWORD=$SUITE_PASS"; } >> "$GITHUB_ENV"
-            echo "Signing with the TurboSuite engine key"
-          elif [ -n "$KS" ]; then
-            printf '%s' "$KS" | base64 -d > "$RUNNER_TEMP/release.jks"
-            { echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.jks"; echo "ANDROID_KEYSTORE_PASSWORD=$KS_PASS"; echo "ANDROID_KEY_ALIAS=$KS_ALIAS"; echo "ANDROID_KEY_PASSWORD=$KS_KEY_PASS"; } >> "$GITHUB_ENV"
-            echo "Signing with this repository's release key"
-          else
-            echo "::warning::No TURBOSUITE_SIGNING_PASS or ANDROID_KEYSTORE_BASE64 secret: signing with the public debug key (Play Protect flags this)"
-          fi
+      - name: Signing key
+        env: { SUITE_PASS: "${{ secrets.TURBOSUITE_SIGNING_PASS }}" }
+        run: scripts/signing-key.sh
       - name: Unit tests and the APK
         run: gradle -p native/android :kit:testDebugUnitTest :app:assembleRelease -PappVersion="${{ steps.ver.outputs.version }}" --no-daemon
       - name: Attach the APK to the release
+        if: env.SIGNED_WITH == 'suite'
         run: |
           v="${{ steps.ver.outputs.version }}"
           cp native/android/app/build/outputs/apk/release/app-release.apk "turboviewer-$v-android.apk"

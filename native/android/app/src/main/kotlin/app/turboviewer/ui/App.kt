@@ -67,7 +67,7 @@ fun App(m: Model) = KitTheme(m.style, m.palette, m.follow, m.palettes, m::wear) 
     val view = LocalView.current; val night = LocalPalette.current.dark; val dark = night || m.place == Place.WATCH || m.place == Place.SHORTS
     val edge = LocalLook.current.let { !it.glass && !it.grouped } // the dock runs under the phone's own bar
     SideEffect { WindowCompat.getInsetsController(m.act.window, view).apply { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !night && (m.place != Place.SHORTS || edge) } }
-    CompositionLocalProvider(LocalMenus provides menus, LocalLayers provides layers) {
+    CompositionLocalProvider(LocalMenus provides menus, LocalLayers provides layers, LocalFaces provides m.flag("channelPics", true)) {
         when {
             m.twitching -> TwitchSide(m)
             m.place == Place.SIGNIN -> SignIn(m)
@@ -113,6 +113,7 @@ private fun Shell(m: Model) {
     val shorts = m.tab == Tab.SHORTS
     // Shorts show through the page: it fades off them, and is whole again at once when they are left
     val veil by animateFloatAsState(if (shorts) 0f else 1f, if (shorts) tween(240) else snap(), label = "veil")
+    val panel = remember { PanelState() }
     val dock = remember { Tab.entries.map { DockItem(it.icon, it.label) } }
     // the video page lies over all of this, and what is under it is only drawn while it is folded away
     val video = m.place == Place.WATCH; val high = if (m.open) videoHeight(m) else 0.dp
@@ -120,7 +121,7 @@ private fun Shell(m: Model) {
     Box(Modifier.fillMaxSize()) {
         // clearing the focus would only give it to the first field on the screen: it goes here instead
         Box(Modifier.size(0.dp).focusRequester(nowhere).focusable())
-        val over = if (shorts) rememberGlowBehind(m) else if (m.full) rememberPageBehind() else behind
+        val over = if (shorts) rememberGlowBehind(m, low) else if (m.full) rememberPageBehind() else behind
         Box(Modifier.fillMaxSize().layerBackdrop(behind)) { Box(Modifier.fillMaxSize().then(under)) {
             if (veil > 0f) Box(Modifier.fillMaxSize().graphicsLayer { alpha = veil }.wash())
             AnimatedContent(m.tab to m.page, label = "page", transitionSpec = {
@@ -141,7 +142,7 @@ private fun Shell(m: Model) {
             }
         }; if (m.open) WatchPage(m, high, low) }
         val right = slideInHorizontally(spring(dampingRatio = 0.9f, stiffness = 500f)) { it / 5 } + fadeIn()
-        AnimatedVisibility(shorts, Modifier.fillMaxSize(), enter = right, exit = fadeOut(tween(90))) { ShortsScreen(m, low) }
+        AnimatedVisibility(shorts, Modifier.fillMaxSize(), enter = right, exit = fadeOut(tween(90))) { ShortsScreen(m, low, panel) }
         // what scrolls under the clock fades out
         val bg = LocalPalette.current.bg
         if (!shorts) {
@@ -151,6 +152,7 @@ private fun Shell(m: Model) {
         AnimatedContent(m.tab to m.page, Modifier.align(Alignment.TopCenter).graphicsLayer { alpha = if (video) m.fold.coerceIn(0f, 1f) else 1f }.then(if (video) Modifier.clearAndSetSemantics {} else Modifier), contentKey = { (tab, page) -> if (tab == Tab.SHORTS || !barred(m, tab, page)) 0 else page?.let { System.identityHashCode(it) } ?: 1 }, contentAlignment = Alignment.TopCenter, label = "bar",
             transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(90)) using null }) { (tab, page) -> if (tab != Tab.SHORTS && barred(m, tab, page)) TopBar(m, page, behind, nowhere) else Spacer(Modifier.fillMaxWidth()) }
         if (video) VideoTouch(m, high)
+        Panel(m, panel, if (shorts) shortsPanelTop(clock, low) else clock + high, low, over)
         val sides = if (attached) 0.dp else if (look.grouped) 8.dp else 12.dp
         Column(Modifier.align(Alignment.BottomCenter).imePadding()) {
             Box(Modifier.padding(horizontal = sides.coerceAtLeast(8.dp)).padding(bottom = if (attached || typing) 8.dp else 0.dp)) { NoticeBar(m, over) }

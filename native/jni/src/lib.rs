@@ -18,6 +18,8 @@ fn failed(why: impl std::fmt::Display) -> String { json!({ "error": why.to_strin
 #[no_mangle]
 pub extern "system" fn Java_app_turboviewer_Rust_core(mut env: JNIEnv, _: JClass, name: JString, args: JString) -> jstring {
     let (n, a) = (text(&mut env, &name), text(&mut env, &args));
+    // what needs no history does not wait for it: the screen's thread asks these
+    if n.starts_with("rule.") { let out = catch_unwind(|| tv_core::rules::call(&n, &a)).unwrap_or_else(|_| failed("a rule stopped")); return give(&mut env, &out); }
     let out = catch_unwind(AssertUnwindSafe(|| CORE.lock().unwrap_or_else(|e| e.into_inner()).call(&n, &a))).unwrap_or_else(|_| failed(format!("the core stopped at {n}")));
     give(&mut env, &out)
 }
