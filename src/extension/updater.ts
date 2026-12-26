@@ -161,17 +161,14 @@ export function listenForPhone(sealed: string, onReceived: (json: string) => voi
     try { port = api.runtime.connectNative!(NATIVE_HOST); } catch (e) { reject(e as Error); return; }
     const stop = () => { try { port.postMessage({ type: 'unlisten' }); port.disconnect(); } catch { /* gone */ } };
     const t = setTimeout(() => { stop(); reject(new Error('The helper did not answer.')); }, 8000);
-    const parts: string[] = [];
     port.onMessage.addListener((m) => {
-      let msg = m as Record<string, unknown>;
-      // a browser takes 1 MB in one message at most, and a phone's history is larger: helper 7 sends it in parts
-      if (msg.type === 'part') { parts[Number(msg.i)] = String(msg.data); if (Number(msg.i) + 1 < Number(msg.of)) return; msg = JSON.parse(parts.splice(0).join('')) as Record<string, unknown>; }
+      const msg = m as Record<string, unknown>;
       if (msg.type === 'listening') { clearTimeout(t); resolve({ address: String(msg.address), port: Number(msg.port), stop, answer: (yes, code) => { try { port.postMessage({ type: 'answer', yes, code }); } catch { /* gone */ } } }); }
       else if (msg.type === 'asking') onAsk(String(msg.name ?? 'A phone').slice(0, 40));
       else if (msg.type === 'received') onReceived(String(msg.json ?? ''));
       else if (msg.type === 'error') { clearTimeout(t); stop(); reject(new Error(String(msg.msg ?? 'The helper failed.'))); }
     });
     port.onDisconnect.addListener(() => { clearTimeout(t); reject(new Error(api.runtime.lastError?.message || 'The helper stopped.')); });
-    port.postMessage({ type: 'listen', sealed, name, parts: true });
+    port.postMessage({ type: 'listen', sealed, name });
   });
 }

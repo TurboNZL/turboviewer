@@ -3,7 +3,7 @@ import { makeBackup, mergeImports, mergeWatches, parseBackup, seal, unseal, type
 import type { ImportInfo } from '../core/imports.ts';
 import { LINK_PATH, newDeviceId, newKey, readLink, recentWatches, withPeer, due, type LinkInfo, type LinkKind, type LinkedBackup, type Peer } from '../core/link.ts';
 import { normalizeAddress } from '../core/sync.ts';
-import { allWatches, getMeta, homeAddress, putWatches, setMeta } from './db.ts';
+import { allWatches, getMeta, putWatches, setMeta } from './db.ts';
 
 export const getPeers = (): Promise<Peer[]> => getMeta<Peer[]>('pairedDevices', []);
 export const setPeers = (l: Peer[]): Promise<void> => setMeta('pairedDevices', l) as Promise<void>;
@@ -17,7 +17,7 @@ export async function selfId(): Promise<string> {
   return id;
 }
 async function self(key?: string): Promise<LinkInfo> {
-  return { id: await selfId(), name: await getMeta('device', kind === 'phone' ? 'This phone' : 'This browser'), kind, address: kind === 'computer' ? await homeAddress() : ownAddress(), ...(key ? { key } : {}) };
+  return { id: await selfId(), name: await getMeta('device', kind === 'phone' ? 'This phone' : 'This browser'), kind, address: ownAddress(), ...(key ? { key } : {}) };
 }
 /** This history as a sealed text, with this device's own details in it; `since` 0 is everything. `newLink` adds the lasting key (the side that shows the code). */
 export async function sealed(pass: string, since = 0, newLink?: string): Promise<string> {

@@ -1,6 +1,5 @@
 import type { Watch } from '../core/model.ts';
 import { embed } from './embed.ts';
-import { SHARED, type Helper, type Local } from './helper-line.ts';
 
 /**
  * In the Android app the stats page runs in a WebView and the app keeps the history in its own SQLite database, because the watches
@@ -10,12 +9,7 @@ import { SHARED, type Helper, type Local } from './helper-line.ts';
 interface Native { getWatches(): string; putWatches(json: string): void; removeWatches(json: string): void; clearWatches(): void; getMeta(key: string): string; setMeta(key: string, json: string): void }
 const native = (): Native | null => (globalThis as unknown as { TVNative?: Native }).TVNative ?? null;
 
-/** The helper on this computer (helper-line.ts), given by the background, the only place that talks to it: once the history has moved into its file, every call goes there. */
-let helper: Helper | null = null;
-export function useHelper(h: Helper): void { helper = h; }
-const away = async (): Promise<Helper | null> => (helper && (await helper.moved()) ? helper : null);
-
-/** The extension's own IndexedDB: where the history was before the helper kept it, and still is without one. The settings of this browser stay here. */
+/** The extension's own IndexedDB. The background script writes watches; the stats page reads and imports. Same origin, same database. */
 const NAME = 'turboviewer', VERSION = 2;
 /** Twitch watches are kept in a store of their own (owner, 2026-12-15: YouTube and Twitch stats are joined only on screen, never in storage); the list the
  *  page works with is both stores together. */
@@ -47,12 +41,12 @@ function open(): Promise<IDBDatabase> {
  * When the page is shown inside youtube.com (the extension's takeover of youtube.com's Home, round 12), the browser may give the framed
  * page its own partitioned storage, an empty history. So a framed page asks the background, which owns the real database.
  */
-type Op = 'address' | 'putWatches' | 'allWatches' | 'watchesPage' | 'removeWatches' | 'clearWatches' | 'getMeta' | 'setMeta';
+type Op = 'putWatches' | 'allWatches' | 'watchesPage' | 'removeWatches' | 'clearWatches' | 'getMeta' | 'setMeta';
 type Rt = { runtime?: { id?: string; sendMessage: (m: unknown, cb: (r: unknown) => void) => void; lastError?: unknown } };
 function remote(): (<T>(op: Op, args: unknown[]) => Promise<T>) | null {
   if (native() || typeof window === 'undefined') return null;
   // (2026-12-15) TurboViewer's page now runs inside youtube.com's own document (host.ts): there IndexedDB is youtube.com's, so it asks too
-  let framed = false; try { framed = window.top !== window || location.hostname === 'www.youtube.com' || location.protocol === 'chrome-extension:'; } catch { framed = true; }
+  let framed = false; try { framed = window.top !== window || location.hostname === 'www.youtube.com'; } catch { framed = true; }
   const rt = ((globalThis as unknown as { chrome?: Rt }).chrome ?? (globalThis as unknown as { browser?: Rt }).browser)?.runtime;
   if (!framed || !rt?.id) return null;
   return <T>(op: Op, args: unknown[]) => new Promise<T>((res, rej) => {
@@ -76,7 +70,6 @@ export async function putWatches(ws: Watch[]): Promise<void> { if (embed) return
   const r = remote(); if (r) return r('putWatches', [ws]);
   if (!ws.length) return;
   const n = native(); if (n) { n.putWatches(JSON.stringify(ws)); return; }
-  const h = await away(); if (h) return h.put(ws);
   const db = await open(), t = db.transaction(['watches', TW], 'readwrite'), s = t.objectStore('watches'), tw = t.objectStore(TW);
   for (const w of ws) (twitchOne(w) ? tw : s).put(w);
   await done(t); db.close();
@@ -96,9 +89,6 @@ export async function allWatches(): Promise<Watch[]> {
     return out;
   }
   const n = native(); if (n) return (JSON.parse(n.getWatches() || '[]') as Watch[]).sort((a, b) => a.ts - b.ts);
-  const h = await away(); return h ? h.all() : idbAll();
-}
-async function idbAll(): Promise<Watch[]> {
   const db = await open(), t = db.transaction(['watches', TW]);
   const yt = await req(t.objectStore('watches').index('ts').getAll() as IDBRequest<Watch[]>);
   const tw = await req(t.objectStore(TW).index('ts').getAll() as IDBRequest<Watch[]>);
@@ -109,9 +99,6 @@ async function idbAll(): Promise<Watch[]> {
 export async function removeWatches(ids: string[]): Promise<void> { if (embed) return;
   const r = remote(); if (r) return r('removeWatches', [ids]);
   const n = native(); if (n) { n.removeWatches(JSON.stringify(ids)); return; }
-  const h = await away(); return h ? h.remove(ids) : idbRemove(ids);
-}
-async function idbRemove(ids: string[]): Promise<void> {
   const db = await open(), t = db.transaction(['watches', TW], 'readwrite');
   for (const id of ids) { t.objectStore('watches').delete(id); t.objectStore(TW).delete(id); }
   await done(t); db.close();
@@ -120,9 +107,6 @@ async function idbRemove(ids: string[]): Promise<void> {
 export async function clearWatches(): Promise<void> { if (embed) return;
   const r = remote(); if (r) return r('clearWatches', []);
   const n = native(); if (n) { n.clearWatches(); return; }
-  const h = await away(); return h ? h.clear() : idbClear();
-}
-async function idbClear(): Promise<void> {
   const db = await open(), t = db.transaction(['watches', TW], 'readwrite');
   t.objectStore('watches').clear(); t.objectStore(TW).clear();
   await done(t); db.close();
@@ -131,9 +115,6 @@ async function idbClear(): Promise<void> {
 export async function getMeta<T>(key: string, fallback: T): Promise<T> {
   const r = remote(); if (r) return r('getMeta', [key, fallback]);
   const n = native(); if (n) { const v = n.getMeta(key); return v === '' ? fallback : (JSON.parse(v) as T); }
-  const h = SHARED.includes(key) ? await away() : null; return h ? h.get(key, fallback) : idbGet(key, fallback);
-}
-async function idbGet<T>(key: string, fallback: T): Promise<T> {
   const db = await open();
   const v = await req(db.transaction('meta').objectStore('meta').get(key));
   db.close();
@@ -143,15 +124,10 @@ async function idbGet<T>(key: string, fallback: T): Promise<T> {
 export async function setMeta(key: string, value: unknown): Promise<void> { if (embed) return;
   const r = remote(); if (r) return r('setMeta', [key, value]);
   const n = native(); if (n) { n.setMeta(key, JSON.stringify(value) ?? 'null'); return; }
-  const h = SHARED.includes(key) ? await away() : null; return h ? h.set(key, value) : idbSet(key, value);
-}
-async function idbSet(key: string, value: unknown): Promise<void> {
   const db = await open(), t = db.transaction('meta', 'readwrite');
   t.objectStore('meta').put(value, key);
   await done(t); db.close();
 }
-
-export const local: Local = { all: idbAll, get: idbGet, set: idbSet, remove: idbRemove, clear: idbClear };
 
 /** The background's side of `remote()`: runs one database call for a framed page. */
 let pageCache: { at: number; all: Watch[] } | null = null;
@@ -169,10 +145,6 @@ export async function serveDb(op: string, args: unknown[]): Promise<unknown> {
     case 'clearWatches': return clearWatches();
     case 'getMeta': return getMeta(String(args[0]), args[1]);
     case 'setMeta': return setMeta(String(args[0]), args[1]);
-    // where a linked phone finds this computer, once the helper listens
-    case 'address': { const h = await away(); return h ? h.address() : ''; }
     default: throw new Error('unknown call');
   }
 }
-/** This computer's address on the home network when its helper listens there, else ''. */
-export async function homeAddress(): Promise<string> { const r = remote(); return (r ? r<string>('address', []) : serveDb('address', []) as Promise<string>).catch(() => ''); }

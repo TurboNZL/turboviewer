@@ -1,5 +1,4 @@
-import { allWatches, putWatches, getMeta, setMeta, serveDb, local, useHelper } from './db.ts';
-import { helperLine, type Helper, type Line } from './helper-line.ts';
+import { allWatches, putWatches, getMeta, setMeta, serveDb } from './db.ts';
 import { makeBackup } from '../core/backup.ts';
 import { autoCheckOn, checkInstalled, checkNow, lastState, setBadge, writeSafetyCopy, canUseHelper, findPhones } from './updater.ts';
 import { getPeers, linkSetup, linkTick, syncPeer, type Request } from './link-sync.ts';
@@ -18,7 +17,6 @@ const api = ((globalThis as unknown as { browser?: Api }).browser ?? (globalThis
  */
 const soon = () => { api.alarms?.create('mirror', { delayInMinutes: 1 }); };
 async function mirrorNow(): Promise<void> {
-  if (await helper?.moved()) return; // the helper writes the copy itself, from its own file
   if (!(await getMeta('safetyCopy', true))) return;
   const watches = await allWatches();
   if (!watches.length) return; // an emptied history is never allowed to replace the copy
@@ -72,9 +70,6 @@ async function coverTab(tab: number, on: boolean): Promise<void> {
 // native:<host>, the background opens the real one and passes messages both ways. Only our own page, only our helper.
 type NPort = { name: string; sender?: { id?: string; url?: string; frameId?: number }; postMessage: (m: unknown) => void; disconnect: () => void; onMessage: { addListener: (f: (m: unknown) => void) => void }; onDisconnect: { addListener: (f: () => void) => void } };
 const rx = (globalThis as unknown as { chrome: { runtime: { onConnect?: { addListener: (f: (p: NPort) => void) => void }; connectNative?: (h: string) => NPort; lastError?: { message?: string } } } }).chrome.runtime;
-// the lasting line to the helper: the history is in its file, and it listens for the phone while this browser runs (an open line keeps this script alive)
-const helper: Helper | null = rx.connectNative ? helperLine(() => rx.connectNative!('com.turbonzl.turboviewer') as unknown as Line, local, { changed: () => changed(), error: () => rx.lastError?.message }) : null;
-if (helper) { useHelper(helper); void helper.moved(); api.alarms?.create('helper', { periodInMinutes: 1, delayInMinutes: 1 }); }
 rx.onConnect?.addListener((page) => {
   if (page.name !== 'native:com.turbonzl.turboviewer' || !page.sender || !ownPage(page.sender) || !rx.connectNative) return;
   let helper: NPort;
@@ -140,8 +135,7 @@ api.runtime.onMessage.addListener((m, _sender, send) => {
   if (msg?.type === 'link-sync' || msg?.type === 'link-changed') {
     if (!ownPage(_sender as { id?: string; url?: string; frameId?: number })) { send({ ok: false, error: 'not allowed' }); return false; }
     if (msg.type === 'link-changed') { void linkAlarm(); return false; }
-    const id = String((m as { id?: unknown }).id ?? '');
-    void (async () => ((await helper?.moved()) ? helper!.sync(id) : syncPeer(lanRequest, id, findAll)))().then((r) => { if (r.added) { soon(); changed(); } send({ ok: true, ...r }); }, (e) => send({ ok: false, error: (e as Error).message }));
+    syncPeer(lanRequest, String((m as { id?: unknown }).id ?? ''), findAll).then((r) => { if (r.added) { soon(); changed(); } send({ ok: true, ...r }); }, (e) => send({ ok: false, error: (e as Error).message }));
     return true;
   }
   if (msg?.type === 'look') { getMeta('look', null).then((l) => send(l)); return true; }
@@ -259,6 +253,6 @@ if (menus) {
 // Updates: a check every 12 hours (when switched on in Data > Updates) puts an arrow on the toolbar button when a newer release exists.
 api.alarms?.create('update-check', { periodInMinutes: 720, delayInMinutes: 5 });
 // Installing is always your choice: the Update now button in "This extension" (no automatic installs).
-api.alarms?.onAlarm.addListener(async (a) => { if (a.name === 'update-check' && (await autoCheckOn())) await checkNow(); if (a.name === 'helper' && (await helper?.moved())) await helper!.address().catch(() => undefined); /* opens the line again after the helper stopped */ if (a.name === 'link' && !(await helper?.moved())) { const r = await linkTick(lanRequest, findAll).catch(() => null); if (r?.synced) { if (r.added) soon(); changed(); } } if (a.name === 'mirror' || a.name === 'mirror-hourly') await mirrorNow().catch(() => undefined); if (a.name === 'tw-live') await twitchAlertsNow().catch(() => undefined); });
+api.alarms?.onAlarm.addListener(async (a) => { if (a.name === 'update-check' && (await autoCheckOn())) await checkNow(); if (a.name === 'link') { const r = await linkTick(lanRequest, findAll).catch(() => null); if (r?.synced) { if (r.added) soon(); changed(); } } if (a.name === 'mirror' || a.name === 'mirror-hourly') await mirrorNow().catch(() => undefined); if (a.name === 'tw-live') await twitchAlertsNow().catch(() => undefined); });
 void checkInstalled();
 lastState().then(setBadge);
