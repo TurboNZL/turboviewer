@@ -183,6 +183,7 @@ class Tube(private val act: ComponentActivity, private val data: Data, private v
 
     fun watchCmd(o: JSONObject) = main.js("window.__tvWatchCmd&&__tvWatchCmd(${o.toString().q()})")
     fun shortsCmd(o: JSONObject) {
+        android.util.Log.i("TurboViewer", "shorts: ${o.optString("a")}")
         shorts.js("window.__tvShortsCmd&&__tvShortsCmd(${o.toString().q()})")
     }
     /** The buttons of picture in picture. */

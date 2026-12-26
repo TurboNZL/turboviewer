@@ -46,6 +46,8 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -162,6 +164,9 @@ fun ColumnScope.Description(a: app.turboviewer.About?, open: (String) -> Unit) =
     for (link in LINK.findAll(a.desc).map { it.value.trimEnd('.', ',', ')') }.distinct().take(12)) Row(Modifier.fillMaxWidth().clickable { open(link) }.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) { Glyph(R.drawable.ic_l_external_link, null, Modifier.size(16.dp), LocalPalette.current.accent); Text(link, color = LocalPalette.current.accent, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium) }
 }
 
+/** The finger's next step, or null when it stays where it is for `ms`. After a slow frame the timer runs out before a step that already waits is handed over: one more look, or a swipe is taken for a hold. */
+suspend fun AwaitPointerEventScope.nextOrStill(ms: Long): PointerEvent? = withTimeoutOrNull(ms) { awaitPointerEvent() } ?: withTimeoutOrNull(48L) { awaitPointerEvent() }
+
 /** The glass over YouTube's player: taps, swipes and holds, and the controls. Nothing here is opaque, so the video shows. It stays where it is while the video under it follows the finger. */
 @Composable
 fun VideoTouch(m: Model, high: Dp) {
@@ -185,7 +190,7 @@ fun VideoTouch(m: Model, high: Dp) {
             var up = false
             while (!up) {
                 val left = if (!dragging && !held) (400 - ((currentEvent.changes.firstOrNull()?.uptimeMillis ?: began) - began)).coerceAtLeast(1) else 3_600_000L
-                val e = withTimeoutOrNull(left) { awaitPointerEvent() }
+                val e = nextOrStill(left)
                 if (e == null) { held = true; if (!m.watching.paused) { fast = true; m.cmd("rate", "r" to 2) }; continue }
                 val c = e.changes.firstOrNull { it.id == down.id } ?: break
                 speed.addPosition(c.uptimeMillis, c.position)
@@ -198,7 +203,7 @@ fun VideoTouch(m: Model, high: Dp) {
             else if (dragging) {
                 val v = if (up) speed.calculateVelocity().y else 0f
                 if (full) { if (m.tube.let(v)) m.fullScreen(false) }
-                else if (up && m.fold < 0f && (v < -900 || m.fold < -0.12f)) m.fullScreen(true)
+                else if (up && m.fold < 0f && (v < -900 || m.fold < -0.06f)) m.fullScreen(true)
                 else if (m.tube.let(v)) m.toCorner()
             } else if (up && !held) {
                 val side = when { down.position.x < size.width * 0.35f -> -1; down.position.x > size.width * 0.65f -> 1; else -> 0 }

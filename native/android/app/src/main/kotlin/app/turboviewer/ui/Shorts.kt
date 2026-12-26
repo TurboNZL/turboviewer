@@ -152,7 +152,7 @@ fun ShortsScreen(m: Model, low: Dp) {
             val down = awaitFirstDown(); val speed = VelocityTracker(); speed.addPosition(down.uptimeMillis, down.position)
             var from = 0f; var dragging = false; var held = false; var up = false; val rate = m.short?.rate ?: 1.0
             while (!up) {
-                val e = withTimeoutOrNull(if (dragging || held) 3_600_000L else 380L) { awaitPointerEvent() }
+                val e = nextOrStill(if (dragging || held) 3_600_000L else 380L)
                 if (e == null) { held = true; if (down.position.x > size.width * 0.7f || down.position.x < size.width * 0.3f) { fast = true; m.shortsCmd("rate", "r" to 2) } else m.shortsCmd("pause"); continue }
                 val c = e.changes.firstOrNull { it.id == down.id } ?: break
                 speed.addPosition(c.uptimeMillis, c.position)
