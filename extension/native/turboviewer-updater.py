@@ -575,7 +575,27 @@ def serve():
             send({'type': 'error', 'msg': 'Unknown request.'})
 
 
+def hand_over(argv, ext=None, data=None):
+    """Since helper 7 the work is done by a Rust program that comes with the release (native/turboviewer-helper). Browsers that were told to start this file
+    get that one through here. When it is not there or cannot run on this computer, this file does the work as before."""
+    import subprocess
+    ext, data = ext or EXT_DIR, data or DATA_DIR
+    new, mine = os.path.join(ext, 'native', 'turboviewer-helper'), os.path.join(data, 'turboviewer-helper')
+    if not sys.platform.startswith('linux') or '--python' in argv:
+        return
+    for again in (False, True):
+        try:
+            if again or not os.path.exists(mine):  # the first time, or the one there does not run: the release's
+                with open(new, 'rb') as f:
+                    write_atomic(mine, f.read(), 0o755)
+            if subprocess.run([mine, '--status'], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10).returncode == 0:
+                os.execv(mine, [mine, *argv])
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+
 def main(argv):
+    hand_over(argv)
     if '--update' in argv:
         try:
             version, done = install(EXT_DIR, print)

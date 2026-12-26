@@ -141,6 +141,19 @@ function Get-FolderVersion([string]$folder) {
 }
 function Update-Self([string]$folder) {
   # a release can carry a newer copy of this helper; it replaces the installed one (PowerShell has already read this file)
+  # since helper 7 a Rust program comes with the release and does all of this and more: the browser is told to start that one from now on
+  $exe = Join-Path $folder 'native\turboviewer-helper.exe'; $mine = Join-Path $DataDir 'turboviewer-helper.exe'; $hostJson = Join-Path $DataDir 'com.turbonzl.turboviewer.json'
+  if ((Test-Path -LiteralPath $exe) -and (Test-Path -LiteralPath $hostJson)) {
+    try {
+      Write-Atomic $mine ([IO.File]::ReadAllBytes($exe))
+      & $mine --status | Out-Null
+      if ($LASTEXITCODE -eq 0) {
+        $h = From-Json ([IO.File]::ReadAllText($hostJson, $Utf8))
+        Write-Atomic $hostJson ($Utf8.GetBytes((ConvertTo-Json ([ordered]@{ name = $h['name']; description = $h['description']; path = $mine; type = 'stdio'; allowed_origins = @($h['allowed_origins']) }))))
+        return
+      }
+    } catch { }
+  }
   $new = Join-Path $folder 'native\turboviewer-updater.ps1'
   $me = $PSCommandPath
   if (-not (Test-Path -LiteralPath $new) -or -not $me -or ((Resolve-Path -LiteralPath $new).Path -eq $me)) { return }
