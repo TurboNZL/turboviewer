@@ -11,11 +11,9 @@
 <!-- The engine's app shell (modules/appearance Layout): .bt-side with .bt-nav on a wide window, .bt-tabbar with .bt-tab on a narrow one.
      The Android app has its own dock and hides both (body.tv-app). -->
 <div class="tv-frame">
-  <div class="tv-sidewrap"><aside id="side" class="bt-side bt-shell tv-side" aria-label="TurboViewer">
-    <div class="tv-brand"><img src="icons/icon-128.png" width="28" height="28" alt=""><b>TurboViewer</b></div>
-    <nav id="sideNav" class="tv-sidenav"><span class="bt-ind" aria-hidden="true"></span></nav>
-  </aside></div>
+  <div class="tv-sidewrap"><nav id="sideNav" class="bt-side bt-shell dk-side" aria-label="TurboViewer"><span class="bt-ind" aria-hidden="true"></span></nav></div>
   <div class="tv-pane">
+    <div id="deskBar" class="dk-bar" hidden></div>
     <header class="top bt-top">
       <nav id="tabs" class="tabs" role="tablist"></nav>
     </header>

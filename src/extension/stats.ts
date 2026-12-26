@@ -823,7 +823,8 @@ function feedCardHtml(c: FeedCard, cls = ''): string {
   const chPath = c.kind !== 'short' && /^UC[\w-]{20,24}$/.test(c.channelId) ? `/channel/${c.channelId}` : '';
   const chAttr = chPath ? ` data-yt="${esc(chPath)}" data-ch="${esc(c.channelId)}" title="${esc(c.channel || 'Channel')}"` : '';
   const chName = c.kind === 'short' || !c.channel ? '' : chPath ? `<span class="feed-ch"${chAttr}>${esc(c.channel)}</span>` : esc(c.channel);
-  const sub = [chName, ...(c.kind === 'short' ? [views] : [views, c.age]).filter(Boolean).map(esc)].filter(Boolean).join(' · ');
+  // a line for the channel and one for the figures: in one line the figures were cut off
+  const sub = [chName, (c.kind === 'short' ? [views] : [views, c.age]).filter(Boolean).map(esc).join(' · ')].filter(Boolean).map((x) => `<span class="feed-l">${x}</span>`).join('');
   return `<button class="card bt-tile feed-card${c.kind === 'short' ? ' feed-short' : ''}${cls}" data-yt="${esc(cardPath(c))}" data-key="${esc(c.id)}"><span class="bt-cover feed-cover">${pic}${badge}</span><span class="bt-cap feed-cap">${c.kind !== 'short' && state.channelPics && c.avatar ? `<img class="feed-av${chPath ? ' feed-ch-pic' : ''}" loading="lazy" referrerpolicy="no-referrer" src="${esc(c.avatar)}" alt=""${chAttr}>` : ''}<span class="feed-text"><span class="bt-cap-t feed-t">${esc(c.title || (c.kind === 'short' ? 'Short' : 'Untitled'))}</span>${sub ? `<span class="feed-s muted">${sub}</span>` : ''}</span>${(!nativeApp() || canAct) && (c.kind === 'video' || c.kind === 'short' || c.kind === 'live') ? `<span class="feed-more" role="button" tabindex="0" aria-label="More actions" title="More actions" data-more="${esc(c.id)}" data-mk="${esc(c.kind)}">${icon(MORE_ICON)}</span>` : ''}</span></button>`;
 }
 /** How many cards fit in one row of the Home grid (the grid's own rule: columns of at least 260 px with 14 px gaps). */
@@ -867,7 +868,9 @@ function feedLists(cards: FeedCard[]): { top: FeedCard[]; shorts: FeedCard[]; re
 const BELL_ICON = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></svg>';
 const ACCT_ICON = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="10" r="3"/><path d="M7 20.662V19a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v1.662"/></svg>';
 const bellCount = (): string => { const n = notes.items.filter((x) => !x.read).length; return `<span class="tv-bell-n"${n ? '' : ' hidden'}>${n > 9 ? '9+' : n}</span>`; };
-const searchBar = () => `<form class="tv-search" role="search" id="tvSearch"><input type="search" name="q" enterkeyhint="search" autocomplete="off" placeholder="Search YouTube" aria-label="Search YouTube">${canAct ? `<button type="button" class="btn btn-ghost tv-acct" data-acct aria-haspopup="dialog" aria-expanded="false" aria-label="Notifications" title="Notifications">${BELL_ICON}${bellCount()}</button>` : canSignIn() ? `<button type="button" class="btn btn-ghost tv-acct" data-acct aria-haspopup="dialog" aria-expanded="false" aria-label="Accounts" title="Accounts">${ACCT_ICON}</button>` : ''}</form>`;
+/** On a computer the search field and the bell are always there, over every screen (#deskBar). */
+const searchBar = () => (inExtension() ? '' : searchForm());
+const searchForm = () => `<form class="tv-search" role="search" id="tvSearch"><input type="search" name="q" enterkeyhint="search" autocomplete="off" placeholder="Search YouTube" aria-label="Search YouTube">${canAct ? `<button type="button" class="btn btn-ghost tv-acct" data-acct aria-haspopup="dialog" aria-expanded="false" aria-label="Notifications" title="Notifications">${BELL_ICON}${bellCount()}</button>` : canSignIn() ? `<button type="button" class="btn btn-ghost tv-acct" data-acct aria-haspopup="dialog" aria-expanded="false" aria-label="Accounts" title="Accounts">${ACCT_ICON}</button>` : ''}</form>`;
 // no page header: like TurboMusic, Home starts with the cards (and the search field) (tapping Home in the dock again loads new suggestions)
 const feedWaiting = () => `<div class="card tk-swap feed-wait"><p>Loading YouTube’s suggestions…</p>${inExtension() ? '' : '<p class="muted">If nothing appears, tap Home again.</p>'}</div>`;
 /** Fill one list in place: when the old cards are the start of the new list (Load more), only the new ones are added, with the engine's arrive motion, so the cards already
@@ -2261,7 +2264,7 @@ function wire(): void {
   sendProbe('start');
   window.addEventListener('error', (e) => tell(`error: ${String(e.message).slice(0, 160)}`));
   window.addEventListener('unhandledrejection', (e) => tell(`error: ${String((e as PromiseRejectionEvent).reason).slice(0, 160)}`));
-  if (inExtension()) document.body.classList.add('tv-ext');
+  if (inExtension()) { document.body.classList.add('tv-ext'); const bar = $('deskBar'); bar.innerHTML = searchForm(); bar.hidden = false; }
   if (framed) document.body.classList.add('tv-framed');
   // Home needs no history: draw it (and take taps) before the history loads, which takes seconds with tens of thousands of watches on a phone.
   // The app opens straight to Home since round 13 and showed a blank page until then (owner: "nothing is loading").

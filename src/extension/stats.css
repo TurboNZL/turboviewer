@@ -101,7 +101,7 @@ details.more > summary { cursor: pointer; padding: 6px 0; font-weight: 600; }
 .feed-pic { width: 100%; height: 100%; object-fit: cover; display: block; }
 .feed-nopic { display: grid; place-items: center; font-size: 2rem; font-weight: 700; color: hsl(var(--accent)); }
 .feed-len { position: absolute; right: 8px; bottom: 8px; font-variant-numeric: tabular-nums; }
-.feed-cap { display: flex; flex-direction: row; align-items: center; /* round 23: the picture sits centred beside a one-line title too */ gap: 10px; padding: 0 4px 4px; min-width: 0; }
+.feed-cap { display: flex; flex-direction: row; align-items: center; gap: 10px; padding: 0 4px 4px; min-width: 0; }
 .feed-t { font-weight: 600; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .feed-s { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .feed-shorts-wrap { position: relative; margin-bottom: 14px; }
@@ -128,11 +128,9 @@ body[data-tab='home'] #view { padding-top: 12px; }
 .tv-frame { display: flex; align-items: flex-start; }
 .tv-pane { flex: 1; min-width: 0; }
 .tv-sidewrap, .tv-tabbar { display: none; }
-body.tv-ext .tv-sidewrap { display: flex; flex-direction: column; position: sticky; top: 0; height: 100vh; width: 15rem; flex: none; z-index: 6; }
-.tv-side { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 4px; padding: 14px 10px; overflow-y: auto; }
-.tv-brand { display: flex; align-items: center; gap: 10px; padding: 4px 10px 14px; font-size: 16px; }
-.tv-brand img { border-radius: 8px; }
-.tv-sidenav { position: relative; display: flex; flex-direction: column; gap: 2px; }
+body.tv-ext .tv-sidewrap { display: block; position: sticky; top: 0; height: 100vh; width: 6rem; flex: none; z-index: 6; }
+body.tv-ext :is(main, .tabs) { max-width: 1800px; }
+body.tv-ext .foot { display: none; }
 .tv-nav { appearance: none; background: none; border: 0; font: inherit; font-weight: 500; position: relative; z-index: 1; display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 12px; text-align: left; }
 .tv-tab { appearance: none; background: none; border: 0; font: inherit; position: relative; z-index: 1; flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 2px; font-size: 11px; font-weight: 500; }
 .tv-tab span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
