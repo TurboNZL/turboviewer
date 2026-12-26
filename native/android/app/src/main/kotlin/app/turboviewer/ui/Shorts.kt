@@ -55,6 +55,7 @@ import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlin.math.abs
+import kotlin.math.sign
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
@@ -150,19 +151,19 @@ fun ShortsScreen(m: Model, low: Dp) {
         var lastTap = 0L; var tap: Job? = null
         awaitEachGesture {
             val down = awaitFirstDown(); val speed = VelocityTracker(); speed.addPosition(down.uptimeMillis, down.position)
-            var from = 0f; var dragging = false; var held = false; var up = false; val rate = m.short?.rate ?: 1.0
+            var from = 0f; var dragging = false; var held = false; var up = false; var ended = down; val rate = m.short?.rate ?: 1.0
             while (!up) {
                 val e = nextOrStill(if (dragging || held) 3_600_000L else 380L)
                 if (e == null) { held = true; if (down.position.x > size.width * 0.7f || down.position.x < size.width * 0.3f) { fast = true; m.shortsCmd("rate", "r" to 2) } else m.shortsCmd("pause"); continue }
                 val c = e.changes.firstOrNull { it.id == down.id } ?: break
-                speed.addPosition(c.uptimeMillis, c.position)
-                if (!c.pressed) { up = true; break }
+                speed.step(c)
                 val d = c.position - down.position
-                if (!dragging && !held && abs(d.y) > viewConfiguration.touchSlop && abs(d.y) > abs(d.x)) { dragging = true; from = c.position.y; reel.hold() }
+                if (!dragging && !held && abs(d.y) > viewConfiguration.touchSlop && abs(d.y) > abs(d.x)) { dragging = true; from = down.position.y + viewConfiguration.touchSlop * sign(d.y); reel.hold() }
                 if (dragging) { c.consume(); reel.drag(c.position.y - from) }
+                if (!c.pressed) { up = true; ended = c }
             }
             if (fast) { fast = false; m.shortsCmd("rate", "r" to rate) } else if (held) m.shortsCmd("play")
-            else if (dragging) reel.let(if (up) speed.calculateVelocity().y else 0f)
+            else if (dragging) reel.let(if (up) speed.thrown(down, ended) else 0f)
             else if (up) {
                 if (down.uptimeMillis - lastTap < 300) {
                     tap?.cancel(); val a = m.short?.about

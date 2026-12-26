@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -75,6 +76,7 @@ import app.turboviewer.clock
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlin.math.abs
+import kotlin.math.sign
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import turbonzl.kit.*
@@ -164,6 +166,13 @@ fun ColumnScope.Description(a: app.turboviewer.About?, open: (String) -> Unit) =
     for (link in LINK.findAll(a.desc).map { it.value.trimEnd('.', ',', ')') }.distinct().take(12)) Row(Modifier.fillMaxWidth().clickable { open(link) }.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) { Glyph(R.drawable.ic_l_external_link, null, Modifier.size(16.dp), LocalPalette.current.accent); Text(link, color = LocalPalette.current.accent, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium) }
 }
 
+/** Every place the finger was since the last frame, not only the newest. */
+fun VelocityTracker.step(c: PointerInputChange) { for (h in c.historical) addPosition(h.uptimeMillis, h.position); addPosition(c.uptimeMillis, c.position) }
+/** How fast it was going when let go, pixels a second down. A swipe that was over within a frame or two is too short to measure at its end: its whole way counts. */
+fun VelocityTracker.thrown(down: PointerInputChange, up: PointerInputChange): Float {
+    val end = calculateVelocity().y; val ms = up.uptimeMillis - down.uptimeMillis; if (ms !in 1..250) return end
+    val whole = (up.position.y - down.position.y) * 1000f / ms; return if (abs(whole) > abs(end)) whole else end
+}
 /** The finger's next step, or null when it stays where it is for `ms`. After a slow frame the timer runs out before a step that already waits is handed over: one more look, or a swipe is taken for a hold. */
 suspend fun AwaitPointerEventScope.nextOrStill(ms: Long): PointerEvent? = withTimeoutOrNull(ms) { awaitPointerEvent() } ?: withTimeoutOrNull(48L) { awaitPointerEvent() }
 
@@ -187,21 +196,21 @@ fun VideoTouch(m: Model, high: Dp) {
             val down = awaitFirstDown() // the buttons take theirs first
             val speed = VelocityTracker(); speed.addPosition(down.uptimeMillis, down.position)
             val slop = viewConfiguration.touchSlop; var from = 0f; var dragging = false; var held = false; val began = down.uptimeMillis; val rate = m.watching.rate
-            var up = false
+            var up = false; var ended = down
             while (!up) {
                 val left = if (!dragging && !held) (400 - ((currentEvent.changes.firstOrNull()?.uptimeMillis ?: began) - began)).coerceAtLeast(1) else 3_600_000L
                 val e = nextOrStill(left)
                 if (e == null) { held = true; if (!m.watching.paused) { fast = true; m.cmd("rate", "r" to 2) }; continue }
                 val c = e.changes.firstOrNull { it.id == down.id } ?: break
-                speed.addPosition(c.uptimeMillis, c.position)
-                if (!c.pressed) { up = true; break }
+                speed.step(c)
                 val d = c.position - down.position
-                if (!dragging && !held && abs(d.y) > slop && abs(d.y) > abs(d.x)) { dragging = true; from = c.position.y; if (!full) m.tube.hold() }
+                if (!dragging && !held && abs(d.y) > slop && abs(d.y) > abs(d.x)) { dragging = true; from = down.position.y + slop * sign(d.y); if (!full) m.tube.hold() }
                 if (dragging) { c.consume(); m.tube.drag(c.position.y - from) }
+                if (!c.pressed) { up = true; ended = c }
             }
             if (fast) { fast = false; m.cmd("rate", "r" to rate) }
             else if (dragging) {
-                val v = if (up) speed.calculateVelocity().y else 0f
+                val v = if (up) speed.thrown(down, ended) else 0f
                 if (full) { if (m.tube.let(v)) m.fullScreen(false) }
                 else if (up && m.fold < 0f && (v < -900 || m.fold < -0.06f)) m.fullScreen(true)
                 else if (m.tube.let(v)) m.toCorner()
