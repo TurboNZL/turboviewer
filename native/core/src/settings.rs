@@ -26,16 +26,31 @@ pub fn restore(v: &Value, kept: &Value) -> Vec<Deed> {
     d
 }
 
-pub const TABS: [(&str, &str); 5] = [("appearance", "Appearance"), ("youtube", "YouTube"), ("twitch", "Twitch"), ("data", "Data"), ("devices", "Devices")];
+pub const TABS: [(&str, &str); 4] = [("appearance", "Appearance"), ("youtube", "YouTube"), ("data", "Data"), ("devices", "Devices")];
 pub const QUALITIES: [(&str, &str); 9] = [("auto", "Auto"), ("hd2160", "4K"), ("hd1440", "1440p"), ("hd1080", "1080p"), ("hd720", "720p"), ("large", "480p"), ("medium", "360p"), ("small", "240p"), ("tiny", "144p")];
 
 pub struct World<'a> { pub kept: &'a Value, pub app: &'a Value, pub watches: &'a [Watch], pub imports: &'a [ImportInfo], pub unread: usize, pub tz: &'a Tz }
 
+fn account(name: &str, on: bool, yes: (&str, &str), no: (&str, &str)) -> Part {
+    let (l, p) = if on { yes } else { no };
+    Part::Row { title: name.into(), note: if on { "Signed in" } else { "Not signed in" }.into(), buttons: vec![button(l, act("visit").of(json!(p))).tone(if on { Tone::Plain } else { Tone::Strong })], menu: vec![] }
+}
+/// YouTube's; Twitch has its own on its own side of the app.
 pub fn accounts(app: &Value) -> Section {
-    let row = |name: &str, on: bool, yes: (&str, &str), no: (&str, &str)| { let (l, p) = if on { yes } else { no }; Part::Row { title: name.into(), note: if on { "Signed in" } else { "Not signed in" }.into(), buttons: vec![button(l, act("visit").of(json!(p))).tone(if on { Tone::Plain } else { Tone::Strong })], menu: vec![] } };
-    let mut all = vec![row("YouTube", app["signedIn"] == true, ("Switch account", "switchAccount"), ("Sign in", "signIn"))];
+    let mut all = vec![account("YouTube", app["signedIn"] == true, ("Switch account", "switchAccount"), ("Sign in", "signIn"))];
     if app["signedIn"] == true { all.push(Part::Row { title: "Channel".into(), note: "A brand account, or another channel of yours".into(), buttons: vec![button("Switch channel", act("visit").of(json!("switchChannel")))], menu: vec![] }); }
-    all.push(row("Twitch", app["twitchIn"] == true, ("Open Twitch", "twitchSite"), ("Sign in", "twitchSignIn"))); section("accounts", "Accounts", all)
+    section("accounts", "Account", all)
+}
+/// The settings of the Twitch side, which only the Twitch icon opens (owner, 25 Dec: Twitch is not to be inside the YouTube app).
+pub fn twitch(app: &Value) -> Screen {
+    Screen { title: "Settings".into(), sections: vec![
+        section("alerts", "Alerts", vec![
+            switch("Tell me when a channel I watch goes live", app["alerts"] == true, act("switch").of(json!("alerts"))),
+            quiet("Twitch is asked every 15 minutes, about the channels you watched most and, when you are signed in, the ones you follow."),
+        ]),
+        section("accounts", "Account", vec![account("Twitch", app["twitchIn"] == true, ("Open Twitch", "twitchSite"), ("Sign in", "twitchSignIn"))]),
+        section("rest", "", vec![quiet("Colours, your history and paired devices are in TurboViewer’s own settings.")]).bare(),
+    ], ..Screen::default() }
 }
 
 impl World<'_> {
@@ -44,11 +59,6 @@ impl World<'_> {
     pub fn screen(&self, tab: &str) -> Screen {
         let sections = match tab {
             "youtube" => vec![self.video(), self.captions(), accounts(self.app)],
-            "twitch" => vec![section("twitch", "Twitch", vec![
-                switch("Tell me when a channel I watch goes live", self.app["alerts"] == true, act("switch").of(json!("alerts"))),
-                quiet("Twitch is asked every 15 minutes, about the channels you watched most and, when you are signed in, the ones you follow."),
-                button("Who is live", act("visit").of(json!("twitch"))).part(),
-            ])],
             "data" => vec![self.bring_in(), self.files(), self.backup(), self.look_up(), self.recording()],
             "devices" => vec![self.pair(), self.peers()],
             _ if self.newer() => vec![self.about(), self.appearance(), self.entries()], // what waits to be done comes first

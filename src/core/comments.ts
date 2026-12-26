@@ -133,3 +133,6 @@ export function parseComments(resp: unknown): CommentPage {
   if (!items.length) for (const c of entities.values()) { const x = fromEntity(c); if (x) items.push(x); }
   return { items, next, count };
 }
+
+/** Which comment the replies belong to, in the asker's own words: a short name (the extension) or the token itself (the app). It only comes back with them. */
+export const replyKey = (k: unknown): string => (typeof k === 'string' && /^[\w%=.-]{1,6000}$/.test(k) ? k : '');

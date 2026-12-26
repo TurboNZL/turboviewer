@@ -8,7 +8,8 @@ export type PlayerInfo = { api: boolean; q: string; qs: string[]; cc: boolean };
 type Fn = (...a: unknown[]) => unknown;
 type Api = HTMLElement & Record<string, unknown>;
 
-export const playerEl = (doc: Document): Api | null => (doc.querySelector('#movie_player') ?? doc.querySelector('.html5-video-player')) as Api | null;
+// a Shorts page can hold the watch page's player too, empty
+export const playerEl = (doc: Document): Api | null => ((doc.location?.pathname.startsWith('/shorts') ? doc.querySelector('#shorts-player') : null) ?? doc.querySelector('#movie_player') ?? doc.querySelector('.html5-video-player')) as Api | null;
 const direct = (a: Api | null): boolean => !!a && typeof a.getAvailableQualityLevels === 'function';
 
 function askMain(doc: Document, c: Record<string, unknown>): Record<string, unknown> {

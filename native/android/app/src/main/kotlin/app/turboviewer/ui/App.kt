@@ -37,6 +37,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -67,10 +68,10 @@ fun App(m: Model) = KitTheme(m.style, m.palette, m.follow, m.palettes, m::wear) 
     val edge = LocalLook.current.let { !it.glass && !it.grouped } // the dock runs under the phone's own bar
     SideEffect { WindowCompat.getInsetsController(m.act.window, view).apply { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !night && (m.place != Place.SHORTS || edge) } }
     CompositionLocalProvider(LocalMenus provides menus, LocalLayers provides layers) {
-        when (m.place) {
-            Place.NONE, Place.SHORTS -> keep.SaveableStateProvider("shell") { Shell(m, menus) }
-            Place.WATCH -> WatchScreen(m, menus)
-            Place.SIGNIN -> SignIn(m)
+        when {
+            m.twitching -> TwitchSide(m)
+            m.place == Place.SIGNIN -> SignIn(m)
+            else -> keep.SaveableStateProvider("shell") { Shell(m) }
         }
     }
 }
@@ -98,7 +99,7 @@ private fun SignIn(m: Model) = Row(Modifier.fillMaxWidth().background(LocalPalet
 private fun barred(m: Model, tab: Tab, page: Page?) = page != null || (tab != Tab.STATS && tab != Tab.SETTINGS)
 
 @Composable
-private fun Shell(m: Model, menus: Menus) {
+private fun Shell(m: Model) {
     val behind = rememberLayerBackdrop()
     val look = LocalLook.current
     val attached = !look.glass && !look.grouped
@@ -111,48 +112,50 @@ private fun Shell(m: Model, menus: Menus) {
     val pages = rememberSaveableStateHolder()
     val shorts = m.tab == Tab.SHORTS
     // Shorts show through the page: it fades off them, and is whole again at once when they are left
-    val bar = barred(m, m.tab, m.page); LaunchedEffect(bar) { m.tube.barred = bar }
     val veil by animateFloatAsState(if (shorts) 0f else 1f, if (shorts) tween(240) else snap(), label = "veil")
     val dock = remember { Tab.entries.map { DockItem(it.icon, it.label) } }
+    // the video page lies over all of this, and what is under it is only drawn while it is folded away
+    val video = m.place == Place.WATCH; val high = if (m.open) videoHeight(m) else 0.dp
+    val under = Modifier.graphicsLayer { alpha = if (video && m.fold <= 0f) 0f else 1f }.then(if (video) Modifier.clearAndSetSemantics {} else Modifier)
     Box(Modifier.fillMaxSize()) {
         // clearing the focus would only give it to the first field on the screen: it goes here instead
         Box(Modifier.size(0.dp).focusRequester(nowhere).focusable())
-        val over = if (shorts) rememberPageBehind() else behind
-        Box(Modifier.fillMaxSize().layerBackdrop(behind)) {
+        val over = if (shorts) rememberGlowBehind(m) else if (m.full) rememberPageBehind() else behind
+        Box(Modifier.fillMaxSize().layerBackdrop(behind)) { Box(Modifier.fillMaxSize().then(under)) {
             if (veil > 0f) Box(Modifier.fillMaxSize().graphicsLayer { alpha = veil }.wash())
             AnimatedContent(m.tab to m.page, label = "page", transitionSpec = {
                 val right = if (targetState.first != initialState.first) targetState.first > initialState.first else targetState.second != null
                 (slideInHorizontally(spring(dampingRatio = 0.9f, stiffness = 500f)) { if (right) it / 5 else -it / 5 } + fadeIn()) togetherWith fadeOut(spring(stiffness = 1500f))
             }) { (tab, page) ->
-                val corner = if (m.mini) 144.dp else 0.dp // what the corner player covers can be scrolled out from under it
-                val room = PaddingValues(start = 12.dp, end = 12.dp, top = clock + 8.dp + (if (barred(m, tab, page)) Tube.BAR.dp else 6.dp) + (if (m.corner < 2) corner else 0.dp), bottom = low + 12.dp + (if (m.corner >= 2) corner else 0.dp))
+                val corner = if (m.mini) 144.dp else 0.dp // what the corner player covers at the end can be scrolled out from under it; nothing is ever pushed down by it
+                val room = PaddingValues(start = 12.dp, end = 12.dp, top = clock + 8.dp + (if (barred(m, tab, page)) Tube.BAR.dp else 6.dp), bottom = low + 12.dp + (if (m.corner >= 2) corner else 0.dp))
                 if (tab == Tab.SHORTS) Box(Modifier.fillMaxSize())
                 else pages.SaveableStateProvider(page?.let { System.identityHashCode(it) } ?: tab.name) {
                     when (page) {
                         is Page.Listing -> ListingPage(m, page, room)
                         is Page.Bell -> BellPage(m, room)
-                        is Page.Twitch -> TwitchPage(m, page, room)
                         is Page.Told -> DescribedPage(m, page.name, room, page.id)
                         null -> when (tab) { Tab.HOME, Tab.SHORTS -> HomePage(m, room); Tab.YOU -> DescribedPage(m, "you", room); Tab.STATS -> DescribedPage(m, "stats", room); Tab.SETTINGS -> DescribedPage(m, "settings", room) }
                     }
                 }
             }
-        }
+        }; if (m.open) WatchPage(m, high, low) }
         val right = slideInHorizontally(spring(dampingRatio = 0.9f, stiffness = 500f)) { it / 5 } + fadeIn()
         AnimatedVisibility(shorts, Modifier.fillMaxSize(), enter = right, exit = fadeOut(tween(90))) { ShortsScreen(m, low) }
         // what scrolls under the clock fades out
         val bg = LocalPalette.current.bg
         if (!shorts) {
-            Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars.add(WindowInsets(top = 14.dp))).background(Brush.verticalGradient(0f to bg.copy(alpha = 0.92f), 0.6f to bg.copy(alpha = 0.75f), 1f to bg.copy(alpha = 0f))))
+            Box(Modifier.graphicsLayer { alpha = if (video) m.fold.coerceIn(0f, 1f) else 1f }.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars.add(WindowInsets(top = 14.dp))).background(Brush.verticalGradient(0f to bg.copy(alpha = 0.92f), 0.6f to bg.copy(alpha = 0.75f), 1f to bg.copy(alpha = 0f))))
             if (look.grouped) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(low + 18.dp).background(Brush.verticalGradient(0f to bg.copy(alpha = 0f), 0.22f to bg, 1f to bg)))
         }
-        AnimatedContent(m.tab to m.page, Modifier.align(Alignment.TopCenter), contentKey = { (tab, page) -> if (tab == Tab.SHORTS || !barred(m, tab, page)) 0 else page?.let { System.identityHashCode(it) } ?: 1 }, contentAlignment = Alignment.TopCenter, label = "bar",
+        AnimatedContent(m.tab to m.page, Modifier.align(Alignment.TopCenter).graphicsLayer { alpha = if (video) m.fold.coerceIn(0f, 1f) else 1f }.then(if (video) Modifier.clearAndSetSemantics {} else Modifier), contentKey = { (tab, page) -> if (tab == Tab.SHORTS || !barred(m, tab, page)) 0 else page?.let { System.identityHashCode(it) } ?: 1 }, contentAlignment = Alignment.TopCenter, label = "bar",
             transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(90)) using null }) { (tab, page) -> if (tab != Tab.SHORTS && barred(m, tab, page)) TopBar(m, page, behind, nowhere) else Spacer(Modifier.fillMaxWidth()) }
+        if (video) VideoTouch(m, high)
         val sides = if (attached) 0.dp else if (look.grouped) 8.dp else 12.dp
         Column(Modifier.align(Alignment.BottomCenter).imePadding()) {
             Box(Modifier.padding(horizontal = sides.coerceAtLeast(8.dp)).padding(bottom = if (attached || typing) 8.dp else 0.dp)) { NoticeBar(m, over) }
             // only the dock itself counts as room taken: a message must not push the page, the corner player or a Short about
-            if (!typing) Box(Modifier.onSizeChanged { bottom = it.height; m.tube.bottom = it.height }.then(if (attached) Modifier else Modifier.navigationBarsPadding().padding(start = sides, end = sides, top = 8.dp, bottom = 8.dp))) { Dock(dock, m.tab.ordinal, over) { m.visit(Tab.entries[it]) } }
+            if (!typing && !m.full) Box(Modifier.onSizeChanged { bottom = it.height; m.tube.bottom = it.height }.then(if (attached) Modifier else Modifier.navigationBarsPadding().padding(start = sides, end = sides, top = 8.dp, bottom = 8.dp))) { Dock(dock, m.tab.ordinal, over) { m.visit(Tab.entries[it]) } }
         }
         Overlays(over)
     }

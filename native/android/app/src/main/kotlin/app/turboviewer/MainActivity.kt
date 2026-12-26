@@ -66,11 +66,20 @@ class MainActivity : ComponentActivity() {
             else -> Unit
         }
     }
-    /** A full screen the button made sits in landscape until the phone is held upright. */
+    /**
+     * The app stands upright; only a video in full screen lies on its side (owner, 25 Dec). Turning the phone with a video open makes it full, turning it back
+     * ends that. One the button made stays until the phone was on its side and is upright again.
+     */
     private val turning by lazy { object : OrientationEventListener(this) {
-        private var wasWide = false
-        override fun onOrientationChanged(deg: Int) { if (deg < 0) return; if (Policy.sideways(deg)) wasWide = true else if (wasWide && Policy.upright(deg)) { wasWide = false; if (model.full) model.fullScreen(false) } }
+        override fun onOrientationChanged(deg: Int) {
+            if (deg < 0) return
+            if (Policy.sideways(deg)) { wide = true; if (free && !model.full && model.place == Place.WATCH && !model.pip && !model.twitching && !tall() && turns()) { free = false; model.fullScreen(true) } }
+            else if (Policy.upright(deg)) { val was = wide; wide = false; free = true; if (was && model.full) model.fullScreen(false) }
+        }
     } }
+    /** The phone lies on its side; and it may take the video along (not when the person has just left full screen that way). */
+    private var wide = false; private var free = true
+    private fun turns() = android.provider.Settings.System.getInt(contentResolver, android.provider.Settings.System.ACCELEROMETER_ROTATION, 1) == 1
 
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
@@ -98,15 +107,15 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); setIntent(i); follow(i) }
     private fun follow(i: Intent) {
         if (i.action == Intent.ACTION_MAIN && i.data == null && i.getStringExtra(TwitchAlerts.EXTRA) == null) { opened(i.component?.className.orEmpty()); return }
-        i.getStringExtra(TwitchAlerts.EXTRA)?.let { model.open(Page.Twitch(it.trim('/').takeIf(Regex("[a-z0-9_]{2,25}")::matches).orEmpty())); return }
+        i.getStringExtra(TwitchAlerts.EXTRA)?.let { val who = it.trim('/').takeIf(Regex("[a-z0-9_]{2,25}")::matches); if (who != null) model.openTwitch(who) else model.openTwitch(); return }
         val link = i.dataString ?: return
         if (link.startsWith("turboviewer:")) { if (!model.links.scanned(link)) model.say("That pairing code is not complete.") } else model.openPath(link)
     }
 
     /** From one of the icons on the home screen: each opens its own part, and what was going on there stays. */
     private fun opened(icon: String) = when {
-        icon.endsWith(".TwitchEntry") -> if (model.page !is Page.Twitch) model.open(Page.Twitch().apply { site = "https://m.twitch.tv/" }) else Unit
-        icon.endsWith(".YouTubeEntry") || !entryOn("YouTubeEntry") -> if (model.page is Page.Twitch || model.tab == Tab.SETTINGS) model.visit(Tab.HOME) else Unit
+        icon.endsWith(".TwitchEntry") -> model.openTwitch()
+        icon.endsWith(".YouTubeEntry") || !entryOn("YouTubeEntry") -> { model.leaveTwitch(); if (model.tab == Tab.SETTINGS) model.visit(Tab.HOME) else Unit }
         else -> model.visit(Tab.SETTINGS)
     }
     private fun entryName(name: String) = ComponentName(this, "app.turboviewer.$name")
@@ -127,8 +136,9 @@ class MainActivity : ComponentActivity() {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             if (full) hide(WindowInsetsCompat.Type.systemBars()) else show(WindowInsetsCompat.Type.systemBars())
         }
-        if (full) { if (resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT && !tall()) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE; turning.enable() }
-        else { requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED; turning.disable() }
+        if (wide) free = false
+        requestedOrientation = if (full && !tall()) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        if (model.place == Place.WATCH) turning.enable() else { turning.disable(); wide = false; free = true }
         pipChanged()
     }
     private fun tall() = tube.videoH > tube.videoW && tube.videoW > 0
@@ -137,10 +147,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onConfigurationChanged(c: Configuration) {
         super.onConfigurationChanged(c); model.night = dark(c)
-        if (model.pip || model.place != Place.WATCH) return
-        // the phone turned on its side with a video on screen: all of the screen for it; and back
-        if (c.orientation == Configuration.ORIENTATION_LANDSCAPE && !model.full) model.fullScreen(true)
-        else if (c.orientation == Configuration.ORIENTATION_PORTRAIT && model.full && requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED && !tall()) model.fullScreen(false)
     }
 
     // ---- picture in picture ----

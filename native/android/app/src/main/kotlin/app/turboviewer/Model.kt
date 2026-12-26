@@ -5,9 +5,11 @@ import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -33,11 +35,12 @@ sealed class Page(val title: String) {
         val pic = pic
     }
     class Bell : Page("Notifications")
-    /** `channel`: a login to open at once (a go-live alert). */
-    class Twitch(val channel: String = "") : Page("Twitch") { var site by mutableStateOf(channel.ifEmpty { null }?.let { "https://m.twitch.tv/$it" }) }
     /** A screen the core describes. */
     class Told(val name: String, val id: String, title: String) : Page(title)
 }
+
+/** The three places of the Twitch side. */
+enum class TwTab(val label: String, val icon: Int) { LIVE("Live", R.drawable.ic_l_radio), SITE("Twitch", R.drawable.ic_l_tv), SETTINGS("Settings", R.drawable.ic_l_settings) }
 
 class Notice(val message: String, val undo: (() -> Unit)? = null)
 
@@ -73,17 +76,34 @@ class Model(val act: MainActivity, val data: Data, val scope: CoroutineScope) : 
 
     fun say(text: String, undo: (() -> Unit)? = null) { notice = Notice(text, undo); val n = ++noticeAt; scope.launch { delay(if (undo == null) 3500 else 6000); if (n == noticeAt) notice = null } }
     fun hush() { notice = null }
-    private fun sync() { place = tube.place; mini = tube.mini; full = tube.full; corner = tube.corner; act.barsChanged() }
+    /** How far the video page is folded into its corner (Tube.fold); read where things are drawn, so that a finger moves them without composing anything anew. */
+    var fold by mutableFloatStateOf(1f); private set
+    /** There is a video page on screen, or on its way. */
+    var open by mutableStateOf(false); private set
+    private fun folding() { val o = tube.place == Place.WATCH || (tube.mini && tube.fold < 1f); if (o != open) open = o }
+    override fun folded(f: Float) { fold = f; folding() }
+
+    // ---- Twitch, which only its own icon, an alert or a Twitch line of the history opens ----
+    var twitching by mutableStateOf(false); private set
+    var twTab by mutableStateOf(TwTab.LIVE)
+    /** What Twitch's own site was last sent to; it stays open behind the other two. */
+    var twSite by mutableStateOf(""); private set
+    fun openTwitch() { if (full) fullScreen(false); tube.aside = true; twitching = true }
+    fun openTwitch(path: String) { openTwitch(); twSite = "https://m.twitch.tv/$path"; twTab = TwTab.SITE }
+    fun leaveTwitch() { if (twitching) { twitching = false; twTab = TwTab.LIVE; twSite = ""; twitch.start(); tube.aside = false } }
+
+    private fun sync() { folding(); place = tube.place; mini = tube.mini; full = tube.full; corner = tube.corner; act.barsChanged() }
     override fun cornerMoved() = sync()
 
     fun visit(t: Tab) {
+        leaveTwitch()
         if (t == Tab.SHORTS) { if (place != Place.SHORTS) { stack.clear(); openShorts("/shorts", false) }; return }
         val again = t == tab && page == null && place == Place.NONE
         leaveVideo()
         stack.clear(); tab = t
         if (again) { toTop++; if (t == Tab.HOME) refreshHome() }
     }
-    fun open(p: Page) { leaveVideo(); stack.add(p); if (p is Page.Listing) load(p) }
+    fun open(p: Page) { leaveTwitch(); leaveVideo(); stack.add(p); if (p is Page.Listing) load(p) }
     /** A playing video goes to the corner, the Shorts stop. */
     private fun leaveVideo(keep: Boolean = true) { if (place != Place.NONE) { val shorts = place == Place.SHORTS; tube.leave(keep && watching.id.isNotEmpty()); offShorts(); sync(); if (shorts) act.keepAwake(false) } }
     private fun offShorts() { if (tab == Tab.SHORTS) tab = from }
@@ -91,6 +111,7 @@ class Model(val act: MainActivity, val data: Data, val scope: CoroutineScope) : 
     /** Back: true when there was something to go back from. */
     fun back(): Boolean {
         when {
+            twitching -> if (twTab != TwTab.LIVE) twTab = TwTab.LIVE else return false
             place == Place.WATCH && full -> fullScreen(false)
             place == Place.WATCH -> leaveVideo()
             place != Place.NONE -> leaveVideo(false)
@@ -144,7 +165,7 @@ class Model(val act: MainActivity, val data: Data, val scope: CoroutineScope) : 
         val id = Uri.parse(path).getQueryParameter("v") ?: path.substringAfterLast('/')
         if (shown?.id != id) shown = related.firstOrNull { it.id == id }
         if (watching.id != id) { opening = id; watching = Playing(); about = null; related = emptyList(); thread = Talk(id) }
-        offShorts(); tube.openVideo(path); sync()
+        leaveTwitch(); offShorts(); tube.openVideo(path); sync()
     }
     fun expand() { tube.expand(); sync() }
     fun closeMini() { tube.closeMini(); watching = Playing(); opening = ""; sync() }
@@ -177,6 +198,7 @@ class Model(val act: MainActivity, val data: Data, val scope: CoroutineScope) : 
     var short by mutableStateOf<Short?>(null); private set
     var shortThread by mutableStateOf(Talk()); private set
     fun openShorts(path: String, over: Boolean = true) {
+        leaveTwitch()
         // the one that waited or was left carries on: it is not shown as paused for the moment it takes to start
         short = if (path != "/shorts") null else short?.copy(paused = false)
         if (tab != Tab.SHORTS) { from = tab; shortsOver = over }
@@ -184,6 +206,11 @@ class Model(val act: MainActivity, val data: Data, val scope: CoroutineScope) : 
     }
     fun shortsCmd(a: String, vararg p: Pair<String, Any?>) = tube.shortsCmd(json("a" to a, *p))
     override fun short(json: String) { val o = JSONObject(json); if (o.optBoolean("on") && o.text("id").isNotEmpty()) { val s = Short.of(o); if (s.about.id != short?.about?.id) shortThread = Talk(s.about.id); short = s; if (place == Place.SHORTS) act.keepAwake(!s.paused) } }
+    var glow by mutableStateOf<Glow?>(null); private set
+    override fun shortsGlow(json: String) { runCatching {
+        val o = JSONObject(json); val b = android.util.Base64.decode(o.text("pic").substringAfter("base64,"), android.util.Base64.DEFAULT); val at = o.optJSONArray("at") ?: return
+        glow = Glow(android.graphics.BitmapFactory.decodeByteArray(b, 0, b.size).asImageBitmap(), List(4) { at.optDouble(it, 0.0).toFloat() })
+    } }
     override fun shortsLeft() { leaveVideo(false) }
 
     // ---- comments ----
@@ -194,6 +221,7 @@ class Model(val act: MainActivity, val data: Data, val scope: CoroutineScope) : 
     }
     fun loadComments(short: Boolean, token: String = "", rk: String = "") {
         if (rk.isEmpty()) { if (short) shortThread = shortThread.copy(busy = true) else thread = thread.copy(busy = true) }
+        else { val t = if (short) shortThread else thread; val n = t.copy(replies = t.replies + (rk to (t.replies[rk] ?: Talk(rk)).copy(busy = true))); if (short) shortThread = n else thread = n }
         val p = arrayOf("token" to token.ifEmpty { null }, "rk" to rk.ifEmpty { null })
         if (short) shortsCmd("comments", *p) else cmd("comments", *p)
     }

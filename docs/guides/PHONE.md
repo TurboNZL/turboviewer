@@ -11,10 +11,12 @@
 
 ## Using it
 - **Home** is your YouTube recommendations. **Shorts** keeps its place when you go elsewhere and come back.
-- **Watching:** swipe down for the corner player, drag it to any corner, tap it to come back; swipe up for full screen.
+- **Watching:** pull the video down and the whole page folds into the corner player under your finger; let go early and it goes back. Drag the corner player to any corner, tap it to come back. Pull up, or turn the phone, for full screen. Everything else stays upright.
+- **Shorts:** the next and the previous Short come along under your finger. Tap to pause, double tap to like; speed, quality and captions are under the gear.
+- **Twitch** has its own app entry (Settings, Icons on the home screen) with its own bar: Live, Twitch and Settings.
 - Every video you watch is recorded on the phone: real watch time, not counting pauses.
 - **You** has your YouTube lists, notifications and accounts. **Stats** has Overview, Top, When, Insights and History.
-- **Settings** has Appearance, YouTube (pictures, captions, player, ad blocking), Twitch, Data (Takeout import, your files, backup), Devices and updates.
+- **Settings** has Appearance, YouTube (pictures, captions, player, ad blocking), Data (Takeout import, your files, backup), Devices and updates.
 - **Profiles** are labels you choose. Nothing is read from your Google account.
 - **Picture in picture:** leave the app while a video plays and it keeps going in a small window.
 
