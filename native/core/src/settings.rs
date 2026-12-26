@@ -5,7 +5,7 @@ use serde_json::{json, Map, Value};
 use turbo_screens::*;
 
 /// The settings this screen reads, as the host stores them.
-pub const KEYS: [&str; 9] = ["look", "nativeLook", "thumbs", "channelPics", "recordOff", "device", "account", "pairedDevices", "autoUpdate"];
+pub const KEYS: [&str; 10] = ["look", "nativeLook", "thumbs", "channelPics", "recordOff", "device", "account", "pairedDevices", "autoUpdate", "askOff"];
 
 /// What a backup holds besides the history: every setting but this device's name and the devices it is paired with.
 const SAVED: [&str; 6] = ["look", "nativeLook", "thumbs", "channelPics", "recordOff", "account"];
@@ -163,10 +163,18 @@ impl World<'_> {
         section("backup", "Backup", vec![quiet("Everything in one file: every profile, every import, and the settings. With a password only that password opens it, and nobody can recover it."),
             Part::Field { field: Input { id: "backupPass".into(), label: "Password (leave empty for none)".into(), secret: true, ..Input::default() }, save: None, live: None }, button("Back up", act("backup")).tone(Tone::Strong).when(self.idle()).part()])
     }
+    /// It runs by itself after an import; `askOff` is the person's own Stop. `asking`: "on", "wait" (YouTube wants a pause), "offline" or "".
     fn look_up(&self) -> Section {
-        let now = s(self.app, "checking"); let mut p = vec![quiet("Google’s file does not say which videos are Shorts, and has no channel pictures. This asks YouTube, slowly, and goes on next time from where it stopped.")];
-        if now.is_empty() { p.push(Part::Buttons { buttons: vec![button("Find Shorts", act("lookUp").of(json!("shorts"))), button("Channel pictures", act("lookUp").of(json!("pictures")))] }); } else { p.push(Part::Busy { text: now.into() }); p.push(button("Stop", act("stopLookUp")).part()); }
-        section("lookup", "Ask YouTube what the files do not say", p)
+        let left = books::to_ask(self.watches).len(); let now = s(self.app, "checking"); let off = self.flag("askOff", false);
+        let mut p = vec![quiet("Google’s file does not say what was a Short or a stream, and has no channel pictures. YouTube is asked about each video once, slowly, newest first, while the app is open.")];
+        if left > 0 {
+            let n = if left == 1 { "1 video left".to_string() } else { format!("{} videos left", thousands(left)) };
+            p.push(match (off, s(self.app, "asking")) { (true, _) => quiet(format!("Stopped, {n}")), (_, "on") => Part::Busy { text: n }, (_, "wait") => quiet(format!("YouTube wants a pause. It goes on within the hour, {n}")), (_, "offline") => quiet(format!("YouTube cannot be reached. It tries again by itself, {n}")), _ => quiet(n) });
+        }
+        if !now.is_empty() { p.push(Part::Busy { text: now.into() }); }
+        let mut b = vec![]; if left > 0 { b.push(if off { button("Go on", act("lookUp").of(json!("kinds"))) } else { button("Stop", act("stopLookUp").of(json!("kinds"))) }); }
+        b.push(if now.is_empty() { button("Get channel pictures", act("lookUp").of(json!("pictures"))) } else { button("Stop the pictures", act("stopLookUp").of(json!("pictures"))) }); p.push(Part::Buttons { buttons: b });
+        section("lookup", "What the files do not say", p)
     }
     fn recording(&self) -> Section {
         let field = |id: &str, label: &str| Part::Field { field: Input { id: id.into(), label: label.into(), text: s(self.kept, id).trim().into(), secret: false }, save: Some(button("Save", act("name").of(json!(id))).tone(Tone::Strong)), live: None };
@@ -244,8 +252,8 @@ impl World<'_> {
             "assign" => change("assign", of.clone(), "Changing", String::new()),
             "assignNew" => change("assign", json!({ "group": of["group"], "to": field("newProfile").trim() }), "Changing", String::new()),
             "removeFile" => change("removeImport", json!({ "id": of["id"] }), "Removing", format!("Removed {}", s(of, "name"))),
-            "lookUp" => vec![Deed::LookUp { shorts: of == "shorts" }],
-            "stopLookUp" => vec![Deed::StopLookUp {}],
+            "lookUp" => { let kinds = of == "kinds"; let mut d = if kinds { vec![Deed::Keep { key: "askOff".into(), value: json!(false) }] } else { vec![] }; d.push(Deed::LookUp { kinds }); d },
+            "stopLookUp" => { let kinds = of == "kinds"; let mut d = if kinds { vec![Deed::Keep { key: "askOff".into(), value: json!(true) }] } else { vec![] }; d.push(Deed::StopLookUp { kinds }); d },
             "clear" => vec![Deed::Clear {}],
             "scan" => vec![Deed::Scan {}],
             "showCode" => vec![Deed::ShowCode {}],

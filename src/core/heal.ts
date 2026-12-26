@@ -26,10 +26,13 @@ export function healChannels(all: Watch[]): Watch[] {
   }
   // Takeout links a Short as a plain watch?v= address, so an imported Short looks like a video; a recorded watch of the same id knows better
   const shortIds = new Set(all.filter((w) => w.kind === 'short' && w.source !== 'takeout').map((w) => w.videoId));
+  // YouTube was asked about this video before (an earlier import, another device): its answer holds for every watch of it
+  const asked = new Map(all.filter((w) => w.asked).map((w) => [w.videoId, w]));
   const out: Watch[] = [];
   for (const w of all) {
     let { channel, channelId } = w;
-    const kind = w.source === 'takeout' && w.kind === 'video' && shortIds.has(w.videoId) ? 'short' : w.kind;
+    const a = w.source === 'takeout' && !w.asked ? asked.get(w.videoId) : undefined;
+    const kind = w.source !== 'takeout' || w.kind !== 'video' ? w.kind : shortIds.has(w.videoId) ? 'short' : a && a.asked !== 'gone' ? a.asked! : w.kind;
     if (isUnknownChannel(channel)) {
       const v = byVideo.get(w.videoId);
       if (v) { channel = v.channel; channelId = channelId ?? v.channelId; }
@@ -38,7 +41,7 @@ export function healChannels(all: Watch[]): Watch[] {
       const ids = idsOfName.get(channel.toLowerCase());
       if (ids?.size === 1) channelId = [...ids][0]!;
     }
-    if (channel !== w.channel || channelId !== w.channelId || kind !== w.kind) out.push({ ...w, channel, channelId, kind });
+    if (channel !== w.channel || channelId !== w.channelId || kind !== w.kind || a) out.push({ ...w, channel, channelId, kind, ...(a ? { asked: a.asked, length: w.length ?? a.length } : {}) });
   }
   return out;
 }

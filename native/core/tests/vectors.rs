@@ -32,7 +32,7 @@ fn stats_insights_and_history_of_every_filter() {
 fn files_profiles_and_repairs() {
     let v = vectors(); let mut c = loaded(&v); let g = call(&mut c, "groups", json!({}));
     check("groups", &v["groups"], &g["groups"]); check("accounts", &v["accounts"], &g["accounts"]);
-    let t = call(&mut c, "toCheck", json!({})); check("shorts", &v["shortsToCheck"], &t["shorts"]); check("channels", &v["channelsToCheck"], &t["channels"]);
+    let t = call(&mut c, "toCheck", json!({})); check("channels", &v["channelsToCheck"], &t["channels"]);
     check("healed", &v["healed"], &call(&mut c, "heal", json!({}))["changed"]);
     let r = call(&mut c, "assign", json!({ "from": "Work", "to": " ~Day job " })); assert!(r["changed"].as_array().unwrap().iter().all(|w| w["account"] == "Day job")); let g = call(&mut c, "groups", json!({})); assert!(g["accounts"].as_array().unwrap().iter().all(|a| a["name"] != "Work"));
     let n = g["count"].as_u64().unwrap(); let r = call(&mut c, "removeImport", json!({ "id": "imp-other" })); assert_eq!(r["removed"].as_array().unwrap().len() as u64 + call(&mut c, "groups", json!({}))["count"].as_u64().unwrap(), n);
@@ -67,3 +67,18 @@ fn linked_devices_exchange_and_strangers_are_refused() {
 }
 #[test]
 fn a_filter_word_nobody_knows_is_refused() { let mut c = loaded(&vectors()); let r = call(&mut c, "stats", json!({ "filter": { "dayPart": "all" } })); assert!(r["error"].as_str().unwrap().contains("dayPart"), "{r}"); }
+#[test]
+fn what_an_imported_watch_was_is_asked_and_never_guessed() {
+    let v = vectors(); let k = &v["asked"]; let mut c = loaded(&v); let all = call(&mut c, "toAsk", json!({ "limit": 100_000 })); check("toAsk", &v["toAsk"], &all["ids"]); assert_eq!(all["left"].as_u64().unwrap() as usize, v["toAsk"].as_array().unwrap().len());
+    // only the clear answers: what an unclear one among them means is this side's own rule, below
+    let clear: Value = k["answers"].as_object().unwrap().iter().filter(|(_, o)| o["playabilityStatus"]["status"] != "LOGIN_REQUIRED").map(|(i, o)| (i.clone(), o.clone())).collect::<serde_json::Map<_, _>>().into();
+    let r = call(&mut c, "said", json!({ "answers": clear })); assert_eq!(r["stop"], false); check("said", &k["changed"], &r["changed"]); assert_eq!(call(&mut c, "toAsk", json!({}))["left"], k["left"]);
+    let f = json!({ "minMs": 0 }); check("kinds", &k["kinds"], &call(&mut c, "stats", json!({ "filter": f, "now": v["now"] }))["stats"]["kinds"]);
+    let i = call(&mut c, "insights", json!({ "filter": f, "now": v["now"] })); check("shorts", &k["shorts"], i["insights"].as_array().unwrap().iter().find(|x| x["id"] == "shorts").unwrap_or(&Value::Null));
+    for (kind, n) in k["counts"].as_object().unwrap() { assert_eq!(&call(&mut c, "history", json!({ "filter": { "minMs": 0, "kind": kind }, "now": v["now"], "limit": 1 }))["total"], n, "{kind}"); }
+    call(&mut c, "load", json!({ "watches": k["later"], "tz": v["tz"] })); check("healed", &k["healed"], &call(&mut c, "heal", json!({}))["changed"]);
+    // nothing but silence: stop, change nothing. Silence about one while it answers about others: that one cannot be known, and is not asked again
+    let mut c = loaded(&v); let ids: Vec<String> = serde_json::from_value(call(&mut c, "toAsk", json!({ "limit": 2 }))["ids"].clone()).unwrap(); let no = json!({ "playabilityStatus": { "status": "LOGIN_REQUIRED" } });
+    let r = call(&mut c, "said", json!({ "answers": { &ids[0]: no, &ids[1]: no } })); assert_eq!((r["stop"].as_bool(), r["changed"].as_array().unwrap().len()), (Some(true), 0));
+    let r = call(&mut c, "said", json!({ "answers": { &ids[0]: no, &ids[1]: { "playabilityStatus": { "status": "ERROR" } } } })); assert_eq!(r["stop"], false); assert!(r["changed"].as_array().unwrap().iter().all(|w| w["asked"] == "gone"));
+}

@@ -98,7 +98,7 @@ class MainActivity : ComponentActivity() {
         ContextCompat.registerReceiver(this, heard, IntentFilter().apply { addAction(PLAY); addAction(PREV); addAction(NEXT) }, ContextCompat.RECEIVER_NOT_EXPORTED)
         registerReceiver(heard, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
         lifecycleScope.launch {
-            try { data.open(); model.links.start(); model.updates.start(); model.described.ready() } catch (e: CoreError) { model.history.error = "The history could not be read: ${e.message}" }
+            try { data.open(); model.links.start(); model.updates.start(); model.described.ready(); model.history.learn() } catch (e: CoreError) { model.history.error = "The history could not be read: ${e.message}" }
             model.signedIn = tube.signedIn; model.twitch.start()
         }
         if (saved == null) follow(intent)

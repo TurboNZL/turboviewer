@@ -1068,14 +1068,14 @@ const metricToggle = (cur: 'ms' | 'plays', s: Stats) => (s.ms > 0 && s.estimated
 function overview(s: Stats, now: number): string {
   const range = filterRange(state.filter, now);
   const by = metricFor(s), ts = timeSeries(s, range, now, by);
-  const k = s.kinds, total = k.video.plays + k.short.plays + k.live.plays;
+  const k = s.kinds, total = s.plays;
   return `${nowWatching(now)}${tiles(s)}
   <h2>${by === 'ms' ? 'Time watched' : 'Watches'} over time</h2>${metricToggle(by, s)}<div class="card">${series(ts.points, by)}</div>
   <div class="two">
     <div><h2>Top channels</h2><div class="card">${topRows(s.topChannels, 'channels', 'plays', 5)}</div></div>
     <div><h2>Top videos</h2><div class="card">${topRows(s.topVideos, 'videos', 'plays', 5)}</div></div>
   </div>
-  ${total ? `<h2>What you open</h2><div class="card">${split([{ label: 'Videos', value: k.video.plays, color: 'hsl(var(--accent))' }, { label: 'Shorts', value: k.short.plays, color: 'hsl(var(--warn))' }, { label: 'Live', value: k.live.plays, color: 'hsl(var(--good))' }])}</div>` : ''}
+  ${total ? `<h2>What you open</h2><div class="card">${split([{ label: 'Videos', value: k.video.plays, color: 'hsl(var(--accent))' }, { label: 'Shorts', value: k.short.plays, color: 'hsl(var(--warn))' }, { label: 'Live', value: k.live.plays, color: 'hsl(var(--good))' }, { label: 'Not checked yet', value: k.unchecked.plays, color: 'hsl(var(--muted-foreground))' }, { label: 'No longer there', value: k.gone.plays, color: 'hsl(var(--border))' }].filter((x) => x.value > 0))}</div>` : ''}
   ${s.onThisDay.length ? `<h2>On this day</h2><div class="card">${s.onThisDay.slice(0, 5).map((d) => `<div class="row"><span class="rank year">${d.year}</span><div class="grow"><div class="t">${d.plays} watches</div><div class="s">${esc(d.top ?? '')}</div></div></div>`).join('')}</div>` : ''}`;
 }
 
@@ -1652,7 +1652,7 @@ const filtersHtml = () => {
   ${f.range === 'custom' ? `<input class="input" type="date" id="from" value="${f.from}" aria-label="From"><input class="input" type="date" id="to" value="${f.to}" aria-label="To">` : ''}
   <select class="input" id="minMs" aria-label="Shortest watch that counts">${[[0, 'Any length'], [10_000, `${STAR} 10 s or more`], [30_000, `${STAR} 30 s or more`], [60_000, `${STAR} 1 min or more`], [120_000, `${STAR} 2 min or more`]].map(([v, l]) => opt(String(v), String(l), String(f.minMs))).join('')}</select>
   ${state.all.some((w) => w.platform === 'twitch') || (f.platform ?? 'youtube') !== 'youtube' ? `<select class="input" id="platform" aria-label="Platform">${opt('all', 'YouTube and Twitch', f.platform)}${opt('youtube', 'YouTube', f.platform)}${opt('twitch', 'Twitch', f.platform)}</select>` : ''}
-  <select class="input" id="kind" aria-label="Kind">${opt('all', 'All kinds', f.kind)}${opt('video', 'Videos', f.kind)}${opt('short', 'Shorts', f.kind)}${opt('live', 'Live', f.kind)}</select>
+  <select class="input" id="kind" aria-label="Kind">${opt('all', 'All kinds', f.kind)}${opt('video', 'Videos', f.kind)}${opt('short', 'Shorts', f.kind)}${opt('live', 'Live', f.kind)}${opt('unchecked', 'Not checked yet', f.kind)}${opt('gone', 'No longer there', f.kind)}</select>
   <select class="input" id="dayPart" aria-label="Time of day">${opt('any', 'Any time of day', f.dayPart)}${opt('morning', 'Morning (5–12)', f.dayPart)}${opt('afternoon', 'Afternoon (12–17)', f.dayPart)}${opt('evening', 'Evening (17–22)', f.dayPart)}${opt('night', 'Night (22–5)', f.dayPart)}</select>
   <select class="input" id="days" aria-label="Days">${opt('all', 'Every day', f.days)}${opt('weekdays', 'Weekdays', f.days)}${opt('weekends', 'Weekends', f.days)}</select>
   ${accountSelect(opt)}

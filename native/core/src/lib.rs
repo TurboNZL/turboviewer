@@ -96,7 +96,15 @@ impl Core {
                 let first = books::heal(&self.watches); self.swap(&first); let second = books::apply_answers(&self.watches, &arg(a, "shorts"), &arg(a, "pics")); self.swap(&second);
                 let ids: HashSet<String> = first.iter().chain(&second).map(|w| w.id.clone()).collect(); json!({ "changed": self.watches.iter().filter(|w| ids.contains(&w.id)).collect::<Vec<_>>() })
             }
-            "toCheck" => json!({ "shorts": books::shorts_to_check(&self.watches, &arg(a, "shorts")), "channels": books::channels_to_check(&self.watches, &arg(a, "pics")) }),
+            // what to ask YouTube next, and how many videos are left; then what it answered. `stop`: it said nothing about any of them, so it wants to be left alone
+            "toAsk" => { let l = books::to_ask(&self.watches); json!({ "ids": l.iter().take(a["limit"].as_u64().unwrap_or(8) as usize).collect::<Vec<_>>(), "left": l.len(), "how": books::question() }) }
+            "said" => {
+                let asked = a["answers"].as_object().ok_or("no answers given")?; let mut said: HashMap<String, books::Said> = asked.iter().filter_map(|(id, o)| books::read_answer(o).map(|s| (id.clone(), s))).collect(); let stop = said.is_empty();
+                // it does answer, only not about this one: private or for members, and asking again would not help
+                if !stop { for id in asked.keys() { said.entry(id.clone()).or_insert(books::Said { is: "gone", length: None, channel: String::new(), channel_id: None }); } }
+                let changed = books::apply_said(&self.watches, &said); self.swap(&changed); json!({ "changed": changed, "stop": stop })
+            }
+            "toCheck" => json!({ "channels": books::channels_to_check(&self.watches, &arg(a, "pics")) }),
             // the channel pictures and names other screens ask for
             "channels" => { let mut m = serde_json::Map::new(); for w in &self.watches { if let Some(c) = w.channel_id.as_ref().filter(|c| !c.is_empty()) { let e = m.entry(c.clone()).or_insert_with(|| json!({ "name": "", "pic": "" })); if !unknown_channel(&w.channel) { e["name"] = json!(w.channel); } if let Some(p) = &w.avatar { e["pic"] = json!(p); } } } json!({ "channels": m }) }
 

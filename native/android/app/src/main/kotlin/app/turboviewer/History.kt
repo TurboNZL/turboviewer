@@ -55,7 +55,7 @@ class History(private val m: Model) {
                     val r = data.ask("takeout", json("name" to name, "size" to size, "text" to text, "account" to ""))
                     m.say("Added ${many(r.optInt("added"), "watch", "watches")} of ${"%,d".format(r.optInt("found"))} in the file")
                 } else restore(text, "")
-                data.changed()
+                data.changed(); learn()
             } catch (e: CoreError) { error = e.message.orEmpty() } catch (e: java.io.IOException) { error = "The file could not be read." } catch (e: OutOfMemoryError) { error = "The file is too big for this phone." }
             doing = ""
         }
@@ -74,7 +74,7 @@ class History(private val m: Model) {
         val set = r.optJSONArray("deeds").objects(); m.described.run(set)
         locked = null; m.say("Added ${many(r.optInt("added"), "watch", "watches")}${if (set.isEmpty()) "" else " and the settings"} from the backup")
     }
-    fun unlock(pass: String) { val t = locked ?: return; m.scope.launch { doing = "Opening the backup"; error = ""; tried { restore(t, pass); data.changed() }; doing = "" } }
+    fun unlock(pass: String) { val t = locked ?: return; m.scope.launch { doing = "Opening the backup"; error = ""; tried { restore(t, pass); data.changed(); learn() }; doing = "" } }
     fun backup(to: Uri, pass: String) {
         m.scope.launch {
             doing = "Writing the backup"; error = ""
@@ -84,29 +84,57 @@ class History(private val m: Model) {
     }
 
     // ---- what YouTube knows and the file does not ----
+    /** Whether YouTube is being asked what the imported watches were: "on", "wait" (it wants a pause), "offline", or "". */
+    var asking by mutableStateOf(""); private set
+    private var ask: Job? = null
+    /** Asks what the core wants to know next, a few videos at a time, until nothing is left or the person stops it; every answer is written down at once, so it goes on where it was. */
+    fun learn() {
+        if (ask?.isActive == true) return
+        ask = m.scope.launch {
+            try {
+                var n = 0
+                while (!data.flag("askOff", false)) {
+                    val until = (data.meta("askWait") as? Number)?.toLong() ?: 0L; val now = System.currentTimeMillis()
+                    if (until > now) { asking = "wait"; delay(minOf(until - now, PAUSE)); continue }
+                    val next = data.ask("toAsk", json("limit" to 8)); val ids = next.optJSONArray("ids").words(); if (ids.isEmpty()) break
+                    asking = "on"
+                    val got = try { coroutineScope { ids.map { id -> async(Dispatchers.IO) { id to player(id, next.getJSONObject("how")) } }.awaitAll() } } catch (e: CoreError) { emptyList() } catch (e: java.io.IOException) { asking = "offline"; delay(60_000); continue }
+                    // no answer about any of them, or a plain "slow down": leave YouTube alone for an hour
+                    if (got.isEmpty() || data.ask("said", json("answers" to JSONObject().apply { got.forEach { (id, a) -> put(id, a) } })).optBoolean("stop")) { data.keep("askWait", System.currentTimeMillis() + PAUSE); continue }
+                    if (++n % 10 == 0) data.changed()
+                    delay(1200)
+                }
+                if (n > 0) { tried { data.ask("heal") }; data.changed() }
+            } catch (e: CoreError) { error = e.message.orEmpty() } finally { asking = "" }
+        }
+    }
+    fun stopLearning() { ask?.cancel(); data.changed() }
+    private fun player(id: String, how: JSONObject): JSONObject {
+        val c = URL(how.text("url")).openConnection() as HttpURLConnection
+        c.connectTimeout = 8000; c.readTimeout = 10_000; c.requestMethod = "POST"; c.doOutput = true; c.setRequestProperty("Content-Type", "application/json"); c.setRequestProperty("X-Goog-FieldMask", how.text("mask"))
+        c.outputStream.use { it.write(JSONObject(how.getJSONObject("body").toString()).put("videoId", id).toString().toByteArray()) }
+        if (c.responseCode != 200) { c.errorStream?.use { it.readBytes() }; if (c.responseCode >= 500) throw java.io.IOException("YouTube answered ${c.responseCode}"); throw CoreError("YouTube answered ${c.responseCode}") }
+        return try { JSONObject(c.inputStream.use { it.readBytes() }.decodeToString()) } catch (e: org.json.JSONException) { throw CoreError("YouTube sent something else") }
+    }
+
     var checking by mutableStateOf(""); private set
     private var check: Job? = null
-    fun stopCheck() { check?.cancel(); checking = "" }
-    /** Asks YouTube which imported videos are Shorts, or for channels' pictures: slowly, stoppable, never the same twice. */
-    fun check(shorts: Boolean) {
+    fun stopPictures() { check?.cancel(); checking = "" }
+    /** Asks YouTube for the channels' pictures: slowly, stoppable, never the same twice. */
+    fun pictures() {
         if (check?.isActive == true) return
         check = m.scope.launch {
-            val key = if (shorts) "shortChecks" else "avatarChecks"; val known = data.meta(key) as? JSONObject ?: JSONObject(); var found = 0; var n = 0
+            val known = data.meta("avatarChecks") as? JSONObject ?: JSONObject(); var found = 0; var n = 0
             try {
-                val all = data.ask("toCheck", json("shorts" to (if (shorts) known else JSONObject()), "pics" to (if (shorts) JSONObject() else known))).optJSONArray(if (shorts) "shorts" else "channels").words()
-                if (all.isEmpty()) { m.say("Nothing left to look up"); return@launch }
-                val at = if (shorts) 24 else 8
-                for (part in all.chunked(at)) {
-                    checking = "Looked up %,d of %,d".format(n, all.size)
-                    val got = coroutineScope { part.map { id -> async(Dispatchers.IO) { id to if (shorts) isShort(id) else picture(id) } }.awaitAll() }
-                    for ((id, a) in got) { known.put(id, a); if (a == true || (a is String && a.isNotEmpty())) found++ }
-                    n += part.size; data.keep(key, known)
-                    delay(1500)
+                val all = data.ask("toCheck", json("pics" to known)).optJSONArray("channels").words(); if (all.isEmpty()) { m.say("Every channel has its picture"); return@launch }
+                for (part in all.chunked(8)) {
+                    checking = "Pictures: %,d of %,d channels".format(n, all.size)
+                    for ((id, a) in coroutineScope { part.map { id -> async(Dispatchers.IO) { id to picture(id) } }.awaitAll() }) { known.put(id, a); if (a.isNotEmpty()) found++ }
+                    n += part.size; data.keep("avatarChecks", known); delay(1500)
                 }
-                m.say(if (shorts) "Found ${many(found, "Short")}" else "Found ${many(found, "picture")}")
+                m.say("Found ${many(found, "picture")}")
             } catch (e: CoreError) { m.say(e.message.orEmpty()) } catch (e: java.io.IOException) { m.say("YouTube could not be reached; it goes on from here next time.") } finally {
-                checking = ""
-                tried { data.ask("heal", json("shorts" to (data.meta("shortChecks") ?: JSONObject()), "pics" to (data.meta("avatarChecks") ?: JSONObject()))); data.changed() }
+                checking = ""; tried { data.ask("heal", json("shorts" to (data.meta("shortChecks") ?: JSONObject()), "pics" to known)); data.changed() }
             }
         }
     }
@@ -114,9 +142,6 @@ class History(private val m: Model) {
         instanceFollowRedirects = follow; requestMethod = method; connectTimeout = 8000; readTimeout = 10_000; setRequestProperty("Accept-Language", "en")
         setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Mobile Safari/537.36")
         if (responseCode == 429 || responseCode >= 500) throw CoreError("YouTube answered $responseCode. Try again later; it goes on from here.")
-    }
-    private fun isShort(id: String): Boolean = ask("${Tube.BASE}/shorts/$id", false, "HEAD").run {
-        try { (JSONObject(Rust.core("rule.shortAnswer", json("code" to responseCode, "to" to getHeaderField("Location").orEmpty()).toString())).opt("short") as? Boolean) ?: throw CoreError("YouTube wants a pause. It goes on from here next time.") } finally { disconnect() }
     }
     private fun picture(id: String): String = ask("${Tube.BASE}/channel/$id", true, "GET").run {
         try {
@@ -126,5 +151,5 @@ class History(private val m: Model) {
             ""
         } finally { disconnect() }
     }
-    private companion object { val OG = Regex("<meta[^>]+property=[\"']og:image[\"'][^>]+content=[\"'](https://yt3\\.(?:ggpht|googleusercontent)\\.com/[^\"']+)[\"']", RegexOption.IGNORE_CASE) }
+    private companion object { const val PAUSE = 3_600_000L; val OG = Regex("<meta[^>]+property=[\"']og:image[\"'][^>]+content=[\"'](https://yt3\\.(?:ggpht|googleusercontent)\\.com/[^\"']+)[\"']", RegexOption.IGNORE_CASE) }
 }

@@ -23,8 +23,9 @@ pub enum Deed {
     SaveBackup { pass: String },
     /// The password for the backup that waits for one; without it, forget that backup.
     Unlock { pass: Option<String> },
-    LookUp { shorts: bool },
-    StopLookUp {},
+    /// Ask YouTube: what the imported watches were (`kinds`), or the channels' pictures. Told to stop, it goes on later from where it was.
+    LookUp { kinds: bool },
+    StopLookUp { kinds: bool },
     /// A place outside Settings: twitch, twitchSite, twitchSignIn, signIn, switchAccount, switchChannel.
     Visit { place: String },
     /// A video or Short to play; a channel, list or search of YouTube's; a channel on Twitch by its name.

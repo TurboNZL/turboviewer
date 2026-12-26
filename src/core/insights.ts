@@ -1,3 +1,4 @@
+import { knownKind } from './kinds.ts';
 import { DAY, completion, formatDuration, hourLabel, type Watch } from './model.ts';
 import { backendMonth, monthKeyLabel } from './dates.ts';
 import { channelKey, select, type Range } from './stats.ts';
@@ -72,11 +73,11 @@ export function computeInsights(all: Watch[], range: Range = {}, o: { minMs?: nu
   }
 
   // 4. shorts vs long form
-  const shorts = rows.filter((w) => w.kind === 'short');
-  if (rows.length >= 30 && shorts.length) {
+  const shorts = rows.filter((w) => w.kind === 'short'), known = rows.filter((w) => !['unchecked', 'gone'].includes(knownKind(w))); // of an imported watch nobody asked about, nothing is known
+  if (known.length >= 30 && shorts.length) {
     const shortMs = shorts.reduce((a, w) => a + w.ms, 0);
-    out.push({ id: 'shorts', title: 'Shorts share', value: pct(shorts.length / rows.length), needs: 'any',
-      text: `${pct(shorts.length / rows.length)} of what you open is Shorts${totalMs ? `, but they take only ${pct(shortMs / totalMs)} of your watch time` : ''}.` });
+    out.push({ id: 'shorts', title: 'Shorts share', value: pct(shorts.length / known.length), needs: 'any',
+      text: `${pct(shorts.length / known.length)} of ${known.length < rows.length ? 'the watches whose kind is known' : 'what you open'} is Shorts${totalMs ? `, but they take only ${pct(shortMs / totalMs)} of your watch time` : ''}.` });
   }
 
   // 5. sessions and bingeing

@@ -19,7 +19,7 @@ pub struct Month { pub month: String, pub ms: N, pub plays: u32, pub new_channel
 #[derive(Debug, Default, Clone, Copy, Serialize)]
 pub struct Kind { pub plays: u32, pub ms: N }
 #[derive(Debug, Default, Serialize)]
-pub struct Kinds { pub video: Kind, pub short: Kind, pub live: Kind }
+pub struct Kinds { pub video: Kind, pub short: Kind, pub live: Kind, /** imported, and nobody asked YouTube yet what it was */ pub unchecked: Kind, /** asked, but the video is no longer there */ pub gone: Kind }
 #[derive(Debug, Serialize)]
 pub struct Named { pub name: String, pub plays: u32 }
 #[derive(Debug, Serialize)]
@@ -84,7 +84,7 @@ pub fn compute(all: &[&Watch], range: Range, min_ms: f64, now: f64, top_n: usize
             if r.channel_id.is_none() { r.channel_id = w.channel_id.clone(); }
             if r.pic.is_none() { r.pic = pics.get(&key).map(|s| s.to_string()); }
         }
-        let k = match w.kind.as_str() { "short" => &mut kinds.short, "live" => &mut kinds.live, _ => &mut kinds.video }; k.plays += 1; k.ms.0 += w.ms.0;
+        let k = match w.known_kind() { "short" => &mut kinds.short, "live" => &mut kinds.live, "unchecked" => &mut kinds.unchecked, "gone" => &mut kinds.gone, _ => &mut kinds.video }; k.plays += 1; k.ms.0 += w.ms.0;
         if let Some(c) = w.category.as_deref().filter(|c| !c.is_empty()) { let k = c.to_lowercase(); cats.hit(&k, w.ms.0, || row(&k, c, "")); }
         let (d, h) = tz.local(w.ts.0); let wd = (weekday(d) + 6) % 7;
         by_hour[h].0 += w.ms.0; by_weekday[wd] += 1; clock[wd][h] += 1;

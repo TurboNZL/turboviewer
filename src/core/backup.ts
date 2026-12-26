@@ -37,6 +37,7 @@ export function mergeWatches(have: Watch[], incoming: Watch[]): { merged: Watch[
   for (const w of incoming) {
     const mine = map.get(w.id);
     if (!mine) { map.set(w.id, w); added++; }
+    else if (w.asked && !mine.asked && !mine.exact) map.set(w.id, { ...mine, asked: w.asked, kind: w.kind, length: w.length }); // the other device asked YouTube about it
     else if (w.exact && mine.exact && w.ms > mine.ms) map.set(w.id, { ...mine, ...w }); // (24 Dec) a watch synced while it was still playing: the longer one is the whole of it
   }
   const merged = dropTakeoutTwins([...map.values()]).sort((a, b) => a.ts - b.ts);

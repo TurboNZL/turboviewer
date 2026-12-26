@@ -123,3 +123,17 @@ fn the_graph_shows_watches_and_time() {
     load(&mut c, vec![w("a", 3.0, 0.0, false, "video"), w("b", 1.0, 0.0, false, "video")]);
     let (title, p) = part(&see(&mut c)); assert_eq!(title, "Watches"); assert!(p.get("scales").is_none() && p["bars"][0].get("line").is_none());
 }
+/// What an imported watch was is asked by itself; the screens say how much is left and never call an unchecked one a video.
+#[test]
+fn imported_watches_say_what_is_not_known() {
+    let mut c = core(); let old = |id: &str, n: u64| json!({ "id": format!("tk{n}"), "ts": 1_772_000_000_000u64 + n, "ms": 0, "videoId": id, "title": "T", "channel": "B", "source": "takeout" });
+    call(&mut c, "load", json!({ "watches": [watch("a"), old("bbbbbbbbbbb", 1), old("bbbbbbbbbbb", 2), old("ccccccccccc", 3)] }));
+    let mut asking = app(); asking["asking"] = json!("on"); let s = at(&mut c, "data", &json!({}), &asking).to_string(); assert!(s.contains("\"2 videos left\"") && s.contains("\"Stop\""), "{s}");
+    let r = call(&mut c, "act", json!({ "name": "settings", "act": "stopLookUp", "of": "kinds", "kept": {} })); assert_eq!(r["deeds"], json!([{ "do": "keep", "key": "askOff", "value": true }, { "do": "stopLookUp", "kinds": true }]));
+    let s = at(&mut c, "data", &json!({ "askOff": true }), &app()).to_string(); assert!(s.contains("Stopped, 2 videos left") && s.contains("\"Go on\""), "{s}");
+    let stats = |c: &mut Core| { let s = call(c, "screen", json!({ "name": "stats", "now": 1_772_355_999_000u64, "kept": {} })); (labels(&s), s.to_string()) }; let (l, s) = stats(&mut c); assert_eq!(l, ["Videos 1 · 25%", "Not checked yet 3 · 75%"]); assert!(s.contains("YouTube is asked, newest first"));
+    let how = call(&mut c, "toAsk", json!({})); assert_eq!((how["ids"][0].as_str(), how["left"].as_u64()), (Some("ccccccccccc"), Some(2))); assert!(how["how"]["url"].as_str().unwrap().starts_with("https://www.youtube.com/"));
+    call(&mut c, "said", json!({ "answers": { "bbbbbbbbbbb": { "videoDetails": { "videoId": "bbbbbbbbbbb", "lengthSeconds": "30" }, "microformat": { "playerMicroformatRenderer": { "isShortsEligible": true } } }, "ccccccccccc": { "playabilityStatus": { "status": "ERROR" } } } }));
+    let (l, s) = stats(&mut c); assert_eq!(l, ["Videos 1 · 25%", "Shorts 2 · 50%", "No longer there 1 · 25%"]); assert!(!s.contains("YouTube is asked")); assert!(!at(&mut c, "data", &json!({}), &app()).to_string().contains(" left"));
+}
+fn labels(s: &Value) -> Vec<String> { parts(s).iter().filter(|p| p["part"] == "meter").map(|p| format!("{} {}", p["label"].as_str().unwrap(), p["note"].as_str().unwrap())).collect() }

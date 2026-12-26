@@ -90,7 +90,9 @@ impl World<'_> {
         let mut l = vec![section("numbers", "", vec![Part::Numbers { numbers: t, tiles: true }]).bare()];
         if line.len() > 1 { l.push(section("time", if line.iter().any(|b| b.line.unwrap_or(0.0) > 0.0) { "Watches and time" } else { "Watches" }, vec![over_time(line)]).wide()); }
         l.push(self.top("channels", "Top channels", &x.top_channels[..x.top_channels.len().min(5)], by, true)); l.push(self.top("videos", "Top videos", &x.top_videos[..x.top_videos.len().min(5)], by, false));
-        l.push(section("kinds", "What you open", [("Videos", x.kinds.video), ("Shorts", x.kinds.short), ("Live", x.kinds.live)].iter().filter(|k| k.1.plays > 0).map(|(name, k)| { let p = f64::from(k.plays) / x.plays as f64; Part::Meter { label: (*name).into(), note: format!("{} · {}%", n(k.plays as usize), round(p * 100.0)), share: p } }).collect()));
+        let mut kinds: Vec<Part> = [("Videos", x.kinds.video), ("Shorts", x.kinds.short), ("Live", x.kinds.live), ("Not checked yet", x.kinds.unchecked), ("No longer there", x.kinds.gone)].iter().filter(|k| k.1.plays > 0).map(|(name, k)| { let p = f64::from(k.plays) / x.plays as f64; Part::Meter { label: (*name).into(), note: format!("{} · {}%", n(k.plays as usize), round(p * 100.0)), share: p } }).collect();
+        if x.kinds.unchecked.plays > 0 { kinds.push(quiet(if self.kept["askOff"] == true { "Google’s file does not say what these were. Asking YouTube is stopped, under Settings > Data." } else { "Google’s file does not say what these were. YouTube is asked, newest first, while the app is open." })); }
+        l.push(section("kinds", "What you open", kinds));
         if !x.on_this_day.is_empty() { l.push(section("day", "On this day", x.on_this_day.iter().map(|d| Part::Row { title: format!("{}: {}", d.year, watches(d.plays as usize)), note: d.top.clone().unwrap_or_default(), buttons: vec![], menu: vec![] }).collect())); }
         l
     }
@@ -132,7 +134,9 @@ impl World<'_> {
     }
     fn filters(&self, f: &Filter) -> Sheet {
         let mut p = vec![]; let mut pick = |title: &str, key: &str, now: &str, all: &[(&str, &str)]| { p.push(text(Tone::Title, title)); p.push(choices(all, now, act("filter").of(json!(key)))); };
-        pick("Kind", "kind", &f.kind, &[("all", "Everything"), ("video", "Videos"), ("short", "Shorts"), ("live", "Live")]);
+        let mut kinds = vec![("all", "Everything"), ("video", "Videos"), ("short", "Shorts"), ("live", "Live")];
+        for (k, l) in [("unchecked", "Not checked yet"), ("gone", "No longer there")] { if f.kind == k || self.watches.iter().any(|w| w.known_kind() == k) { kinds.push((k, l)); } }
+        pick("Kind", "kind", &f.kind, &kinds);
         pick("Site", "platform", &f.platform, &[("youtube", "YouTube"), ("twitch", "Twitch"), ("all", "Both")]);
         pick("Shortest watch", "minMs", &(f.min_ms.0 as i64).to_string(), &[("0", "Any length"), ("30000", "30 s"), ("60000", "1 min"), ("300000", "5 min")]);
         pick("Time of day", "dayPart", &f.day_part, &[("any", "Any"), ("morning", "Morning"), ("afternoon", "Afternoon"), ("evening", "Evening"), ("night", "Night")]);

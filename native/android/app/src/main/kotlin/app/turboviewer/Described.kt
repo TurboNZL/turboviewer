@@ -22,7 +22,7 @@ class Described(private val m: Model) {
     fun facts(): JSONObject = json(
         "version" to BuildConfig.VERSION_NAME, "styles" to JSONArray(LOOKS.map { json("id" to it.id, "label" to it.label) }), "palettes" to JSONArray(m.palettes.map { json("id" to it.id, "label" to it.label, "bg" to it.bg.hex(), "accent" to it.accent.hex(), "dark" to it.dark, "pair" to it.pair) }), "night" to m.night, "entryYouTube" to m.act.entryOn("YouTubeEntry"), "entryTwitch" to m.act.entryOn("TwitchEntry"),
         "ads" to AdBlock.enabled(m.act), "pip" to Prefs.sp(m.act).getBoolean("pipAuto", true), "alerts" to m.twitch.alerts, "signedIn" to m.signedIn, "twitchIn" to m.twitch.signedIn,
-        "doing" to m.history.doing, "error" to m.history.error, "checking" to m.history.checking, "locked" to (m.history.locked != null),
+        "doing" to m.history.doing, "error" to m.history.error, "checking" to m.history.checking, "asking" to m.history.asking, "locked" to (m.history.locked != null),
         "update" to m.updates.state.run { json("status" to status, "version" to version, "percent" to percent, "message" to message) },
         "link" to m.links.run { json("busy" to busy, "error" to error, "code" to code, "address" to address, "asking" to asking, "found" to found?.let { l -> JSONArray(l.map { json("name" to it.name, "address" to it.address) }) }) },
     )
@@ -59,8 +59,8 @@ class Described(private val m: Model) {
             Deed.chooseFile -> m.act.chooseFile()
             Deed.saveBackup -> m.act.saveBackup(d.text("pass"))
             Deed.unlock -> if (d.isNull("pass")) h.locked = null else h.unlock(d.text("pass"))
-            Deed.lookUp -> h.check(d.optBoolean("shorts"))
-            Deed.stopLookUp -> h.stopCheck()
+            Deed.lookUp -> if (d.optBoolean("kinds")) h.learn() else h.pictures()
+            Deed.stopLookUp -> if (d.optBoolean("kinds")) h.stopLearning() else h.stopPictures()
             Deed.visit -> when (val p = d.text("place")) { "twitch" -> m.openTwitch(); "twitchSite" -> m.openTwitch(""); "twitchSignIn" -> m.openTwitch("login"); "signIn" -> m.signIn(Tube.Who.SIGN_IN); "switchAccount" -> m.signIn(Tube.Who.ACCOUNT); "switchChannel" -> m.signIn(Tube.Who.CHANNEL); else -> m.say("This app has no place $p") }
             Deed.play -> m.openPath(d.text("path"))
             Deed.list -> m.openPath(d.text("path"), d.text("title"))
