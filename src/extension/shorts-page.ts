@@ -213,29 +213,35 @@ export function startShortsPage(w: W, report: (e: Ev) => void): void {
     if (i >= 0 && i + 1 < queue.length) return queue[i + 1]!;
     return queue.find((x) => !visited.includes(x)) ?? '';
   };
-  let stepping = false;
+  let stepping = false, after = 0, jumped = ''; // `after`: a step asked for while one was still on its way
   const go = (dir: number): string => {
-    if (stepping || !onShorts()) return 'busy';
+    if (!onShorts()) return 'busy';
+    if (stepping) { after = dir; return 'queued'; }
     stepping = true;
     w.__tvPlayPauseAt = Date.now();
     const from = shortIdOf(w.location.pathname);
     const moved = () => shortIdOf(w.location.pathname) !== from;
-    const done = (how: string) => { stepping = false; report({ e: 'shorts-step', dir: dir > 0 ? 'next' : 'prev', how, queue: queue.length }); publish(); };
+    const done = (how: string) => { stepping = false; report({ e: 'shorts-step', dir: dir > 0 ? 'next' : 'prev', how, queue: queue.length }); publish(); if (after) { const d = after; after = 0; w.setTimeout(() => go(d), 60); } };
+    // (24 Dec) looked for often and given time: a second way tried while the first was still on its way could go two Shorts on
+    const then = (how: string, ms: number, next: () => void) => { const end = Date.now() + ms; const look = () => { if (moved()) done(how); else if (Date.now() > end) next(); else w.setTimeout(look, 40); }; look(); };
+    const byAddress = () => {
+      const id = target(dir, from);
+      if (!id) return done('none');
+      if (dir < 0) visited.splice(visited.lastIndexOf(from), 1);
+      jumped = id;
+      // YouTube's own move first (no new page); it can say yes and stay where it is
+      if (!spaNavigate(doc, '/shorts/' + id)) { w.location.assign('/shorts/' + id); return done('load'); }
+      then('address', 2000, () => { w.location.assign('/shorts/' + id); done('load'); });
+    };
+    // reached by its address, a Short has other neighbours at YouTube than the ones shown: back goes by address too
+    if (dir < 0 && from === jumped && target(dir, from)) { byAddress(); return 'started'; }
     // a computer's Shorts page has its own up/down buttons beside the Short; the phone's has none (keys, then a swipe)
     const bs = dir > 0 ? '#navigation-button-down' : '#navigation-button-up';
     const nav = doc.querySelector<HTMLElement>(bs + ' button') ?? doc.querySelector<HTMLElement>(bs); // the button itself: the box around it comes first in the page and does nothing
     if (nav) nav.click(); else key(dir);
-    // (24 Dec) looked for often and given time: a second way tried while the first was still on its way could go two Shorts on
-    const then = (how: string, ms: number, next: () => void) => { const end = Date.now() + ms; const look = () => { if (moved()) done(how); else if (Date.now() > end) next(); else w.setTimeout(look, 40); }; look(); };
     then(nav ? 'button' : 'key', nav ? 1100 : 450, () => {
       if (nav) key(dir); else swipe(dir);
-      then(nav ? 'key' : 'swipe', 700, () => {
-        const id = target(dir, from);
-        if (!id) return done('none');
-        if (dir < 0) visited.splice(visited.lastIndexOf(from), 1);
-        if (!spaNavigate(doc, '/shorts/' + id)) w.location.assign('/shorts/' + id); // YouTube's own move first (no new page)
-        done('address');
-      });
+      then(nav ? 'key' : 'swipe', 700, byAddress);
     });
     return 'started';
   };
