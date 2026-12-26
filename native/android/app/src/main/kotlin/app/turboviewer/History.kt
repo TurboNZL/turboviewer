@@ -115,7 +115,9 @@ class History(private val m: Model) {
         setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Mobile Safari/537.36")
         if (responseCode == 429 || responseCode >= 500) throw CoreError("YouTube answered $responseCode. Try again later; it goes on from here.")
     }
-    private fun isShort(id: String): Boolean = ask("${Tube.BASE}/shorts/$id", false, "HEAD").run { try { if (getHeaderField("Location").orEmpty().contains("consent")) throw CoreError("YouTube asked for consent first."); responseCode == 200 } finally { disconnect() } }
+    private fun isShort(id: String): Boolean = ask("${Tube.BASE}/shorts/$id", false, "HEAD").run {
+        try { (JSONObject(Rust.core("rule.shortAnswer", json("code" to responseCode, "to" to getHeaderField("Location").orEmpty()).toString())).opt("short") as? Boolean) ?: throw CoreError("YouTube wants a pause. It goes on from here next time.") } finally { disconnect() }
+    }
     private fun picture(id: String): String = ask("${Tube.BASE}/channel/$id", true, "GET").run {
         try {
             if ("consent" in url.host) throw CoreError("YouTube asked for consent first."); if (responseCode != 200) return ""

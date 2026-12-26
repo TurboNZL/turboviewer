@@ -48,3 +48,14 @@ export function spaNavigate(doc: Document, url: string): boolean {
   if (typeof w?.__tvSpaNav === 'function') return w.__tvSpaNav(url);
   return askMain(doc, { a: 'nav', url }).nav === true;
 }
+
+/**
+ * Whether YouTube's own Subscribe button inside `box` says this person follows the channel; null when it does not say. Told by data or by the button's kind (a quiet one once
+ * subscribed), never by its words, which are in the person's language. Seen on youtube.com, 26 Dec 2026.
+ */
+export function subscribed(box: ParentNode | null, channelId = ''): boolean | null {
+  const old = box?.querySelector<Element & { data?: { subscribed?: unknown; channelId?: unknown } }>('ytd-subscribe-button-renderer');
+  if (old?.data && typeof old.data.subscribed === 'boolean') return !channelId || old.data.channelId === channelId ? old.data.subscribed : null;
+  const b = box?.querySelector('yt-subscribe-button-view-model button');
+  return !b ? null : b.className.includes('ShapeNextFilled') ? false : b.className.includes('ShapeNextTonal') ? true : null;
+}

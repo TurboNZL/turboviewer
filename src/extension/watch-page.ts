@@ -6,11 +6,12 @@
  */
 import { shortCount } from '../core/numbers.ts';
 import { dateWords } from '../core/dates.ts';
+import { drawnFor, isLive } from '../core/playing.ts';
 import type { Look } from '../core/look.ts';
 import { pickQuality } from '../core/look.ts';
 import { commentAct, type CommentAct, type CommentDone } from './yt-comments.ts';
 import { playerVideo } from './active-video.ts';
-import { playerCall, playerInfo, spaNavigate, ytCfg } from './player-api.ts';
+import { playerCall, playerInfo, spaNavigate, subscribed, ytCfg } from './player-api.ts';
 import { replyKey, findCommentsToken, parseComments, safePicture } from '../core/comments.ts';
 
 type Api = HTMLElement & { getAvailableQualityLevels?: () => string[]; getPlaybackQuality?: () => string; setPlaybackQualityRange?: (a: string, b?: string) => void; setPlaybackQuality?: (q: string) => void; toggleSubtitles?: () => void; isSubtitlesOn?: () => boolean };
@@ -49,7 +50,7 @@ export function watchState(doc: Document): Record<string, unknown> {
   const vr = v.getBoundingClientRect(); let px = vr.left, py = vr.top, pw = vr.width, ph = vr.height;
   if (v.videoWidth > 0 && v.videoHeight > 0 && pw > 0 && ph > 0) { const s = Math.min(pw / v.videoWidth, ph / v.videoHeight), cw = v.videoWidth * s, ch = v.videoHeight * s; px += (pw - cw) / 2; py += (ph - ch) / 2; pw = cw; ph = ch; }
   return {
-    on: true, id: idOf(doc), t: Math.round(v.currentTime * 10) / 10, d: Number.isFinite(v.duration) ? Math.round(v.duration * 10) / 10 : 0, live: !Number.isFinite(v.duration),
+    on: true, id: idOf(doc), t: Math.round(v.currentTime * 10) / 10, d: Number.isFinite(v.duration) ? Math.round(v.duration * 10) / 10 : 0, live: isLive(v.duration, meta(doc, idOf(doc)).live),
     paused: v.paused, ended: v.ended, muted: v.muted || v.volume === 0, vol: Math.round(v.volume * 100) / 100, rate: v.playbackRate, q: pi.q || 'auto', qs: pi.qs,
     old: oldVideo(idOf(doc), v as HTMLVideoElement), rs: v.readyState, sk: v.seeking, ad: !!doc.querySelector('.html5-video-player.ad-showing'), // for the loading sign: what the video is waiting for
     err: v.readyState ? '' : refusal(doc),
@@ -59,7 +60,7 @@ export function watchState(doc: Document): Record<string, unknown> {
 }
 
 
-const meta = (doc: Document, id: string): { title?: string; channel?: string; channelId?: string; views?: string; likes?: string; desc?: string; date?: string } => {
+const meta = (doc: Document, id: string): { title?: string; channel?: string; channelId?: string; views?: string; likes?: string; desc?: string; date?: string; live?: boolean } => {
   try { return (JSON.parse(doc.documentElement.getAttribute('data-tv-videos') || '{}') as Record<string, never>)[id] ?? {}; } catch { return {}; }
 };
 const likeButton = (doc: Document) => doc.querySelector<HTMLElement>('like-button-view-model button, ytm-like-button-renderer button, segmented-like-dislike-button-view-model button[aria-pressed], button[aria-label*="like this video" i]');
@@ -68,7 +69,10 @@ const countText = (el: Element | null | undefined): string => { const t = (el?.t
 
 /** (16 Dec, owner: the channel picture is sometimes missing) when YouTube's data gave no picture for this channel id, the owner block's own picture
  *  under the player (desktop and mobile names; guesses), passed through the same host check. */
-function ownerPicture(doc: Document): string {
+function ownerPicture(doc: Document, channelId: string): string {
+  // the block still shows the last video's owner while the next one loads; it says whose it is in YouTube's own page world only (the app)
+  const d = (doc.querySelector('ytd-video-owner-renderer') as (Element & { data?: { navigationEndpoint?: { browseEndpoint?: { browseId?: string } } } }) | null)?.data?.navigationEndpoint?.browseEndpoint?.browseId ?? '';
+  if (!channelId || !drawnFor(d, channelId)) return '';
   const img = doc.querySelector<HTMLImageElement>('ytd-video-owner-renderer #avatar img, #owner #avatar img, ytm-slim-owner-renderer img, yt-video-attribution-view-model img');
   return safePicture(img?.currentSrc || img?.src || '');
 }
@@ -78,8 +82,8 @@ export function watchInfo(doc: Document): Record<string, unknown> {
   let pics: Record<string, string> = {};
   try { pics = JSON.parse(doc.documentElement.getAttribute('data-tv-avatars') || '{}') as Record<string, string>; } catch { /* none */ }
   return {
-    id, title: m.title || '', channel: m.channel || '', channelId: m.channelId || '', avatar: safePicture(pics[m.channelId || ''] || '') || ownerPicture(doc), views: shortCount(m.views || ''), likes: shortCount(countText(lb) || m.likes || ''),
-    date: dateWords(m.date || ''), desc: m.desc || '', liked: lb?.getAttribute('aria-pressed') === 'true', disliked: db?.getAttribute('aria-pressed') === 'true', canLike: !!lb,
+    id, title: m.title || '', channel: m.channel || '', channelId: m.channelId || '', avatar: safePicture(pics[m.channelId || ''] || '') || ownerPicture(doc, m.channelId || ''), views: shortCount(m.views || ''), likes: shortCount(countText(lb) || m.likes || ''),
+    date: dateWords(m.date || ''), desc: m.desc || '', liked: lb?.getAttribute('aria-pressed') === 'true', disliked: db?.getAttribute('aria-pressed') === 'true', canLike: !!lb, sub: m.channelId ? subscribed(doc.querySelector('ytd-watch-metadata'), m.channelId) : null,
   };
 }
 
@@ -151,6 +155,7 @@ export function runWatchCommand(doc: Document, c: { a?: string; t?: number; d?: 
       setTimeout(() => { if (Math.abs(v.currentTime - t) > 2) { try { v.currentTime = t; } catch { /* not seekable yet */ } } }, 250);
       break;
     }
+    case 'play': holdId = ''; playerCall(doc, 'playVideo'); setTimeout(() => { if (v.paused) void v.play()?.catch(() => undefined); }, 150); break;
     case 'by': { const d = num(c.d, -600, 600); if (!Number.isNaN(d)) v.currentTime = Math.max(0, Math.min(Number.isFinite(v.duration) ? v.duration : 1e9, v.currentTime + d)); break; }
     case 'mute': v.muted = !v.muted; if (v.muted) userMutedId = idOf(doc); break;
     // (16 Dec, owner) drag on the sound button sets the volume: the element and YouTube's own player, so YouTube does not set it back

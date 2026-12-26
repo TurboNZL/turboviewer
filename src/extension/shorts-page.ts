@@ -9,9 +9,10 @@
  * Nothing here is reported anywhere but to the app on this phone; the events it reports for diagnostics carry names and numbers only.
  */
 import { shortCount } from '../core/numbers.ts';
+import { drawnFor, ShortsLine } from '../core/playing.ts';
 import { dateWords } from '../core/dates.ts';
 import { activeVideo } from './active-video.ts';
-import { playerCall, playerInfo, spaNavigate, ytCfg } from './player-api.ts';
+import { playerCall, playerInfo, spaNavigate, subscribed, ytCfg } from './player-api.ts';
 import { replyKey, findCommentsToken, parseComments, safePicture } from '../core/comments.ts';
 
 type Ev = Record<string, string | number | boolean>;
@@ -70,9 +71,8 @@ export function startShortsPage(w: W, report: (e: Ev) => void): void {
   w.__tvOwnShorts = (on) => { own = !!on; w.__tvOwnShortsOn = own; mark(); last = ''; };
 
   // ---- the order of Shorts (for next/previous) ----
-  const queue: string[] = [];
-  const visited: string[] = [];
-  const addIds = (ids: string[]) => { for (const id of ids) if (/^[\w-]{6,20}$/.test(id) && !queue.includes(id)) { queue.push(id); if (queue.length > 200) queue.shift(); } };
+  const line = new ShortsLine();
+  const addIds = (ids: string[]) => line.add(ids);
   w.__tvAnySeen = (o) => addIds(sequenceIds(o));
   // on a computer the page's data is seen in the page's own world (main-desk.ts), which passes the ids across
   doc.addEventListener('tv-seq', (e) => { try { const ids = JSON.parse(String((e as CustomEvent).detail || '[]')) as unknown; if (Array.isArray(ids)) addIds(ids.filter((x): x is string => typeof x === 'string')); } catch { /* ignore */ } });
@@ -110,10 +110,32 @@ export function startShortsPage(w: W, report: (e: Ev) => void): void {
     return t.length <= 12 && /\d/.test(t) ? t : '';
   };
   const pics = (): Record<string, string> => { try { return JSON.parse(doc.documentElement.getAttribute('data-tv-avatars') || '{}') as Record<string, string>; } catch { return {}; } };
-  const avatar = (channelId = ''): string => {
+  /** The Short that YouTube's page is drawn for; only its own page world can see it. */
+  const drawn = (): string => {
+    const all = doc.querySelectorAll('ytd-reel-video-renderer');
+    const d = ((activeVideo(doc)?.closest('ytd-reel-video-renderer') ?? doc.querySelector('ytd-reel-video-renderer[is-active]') ?? (all.length === 1 ? all[0] : null)) as (Element & { data?: unknown }) | null)?.data;
+    const f = (o: unknown, n: number): string => { if (!o || typeof o !== 'object' || n > 6) return ''; const e = (o as { reelWatchEndpoint?: { videoId?: unknown }; watchEndpoint?: { videoId?: unknown } }), v = e.reelWatchEndpoint?.videoId; if (typeof v === 'string') return v; for (const x of Object.values(o)) { const r = f(x, n + 1); if (r) return r; } return ''; };
+    return f(d, 0);
+  };
+  /** The channel bar has its new channel's data late, and none while it is being redrawn (seen: for 200 ms). */
+  let barTells = false;
+  const barData = (): { owner: string; handle: string } => {
+    const got = { owner: '', handle: '' };
+    const f = (o: unknown, n: number): void => {
+      if (typeof o === 'string') { if (!got.handle && /^@\S+$/.test(o)) got.handle = o; return; }
+      if (!o || typeof o !== 'object' || n > 9) return;
+      const v = (o as { browseId?: unknown }).browseId;
+      if (!got.owner && typeof v === 'string' && v.startsWith('UC')) got.owner = v;
+      for (const x of Object.values(o)) f(x, n + 1);
+    };
+    f((q('yt-reel-channel-bar-view-model') as (Element & { data?: unknown }) | null)?.data, 0);
+    if (got.owner) barTells = true;
+    return got;
+  };
+  const avatar = (channelId = '', mine = true): string => {
     // YouTube's data for this channel first (meta.js), then the picture drawn in this Short's own channel bar
     const known = channelId ? safePicture(pics()[channelId] || '') : '';
-    if (known) return known;
+    if (known || !mine) return known;
     const img = q<HTMLImageElement>('yt-reel-channel-bar-view-model img, yt-decorated-avatar-view-model img, yt-reel-metapanel-view-model img');
     return safePicture(img?.currentSrc || img?.src || '');
   };
@@ -122,32 +144,31 @@ export function startShortsPage(w: W, report: (e: Ev) => void): void {
   const handleOr = (dom: string, data?: string): string => (/^@\S+$/.test(dom) ? dom : data || dom);
   const domChannel = () => ([...reelRoot().querySelectorAll('yt-reel-channel-bar-view-model a')].map((a) => (a.textContent || '').trim()).find((t) => t.startsWith('@')) ?? q('yt-reel-channel-bar-view-model')?.textContent ?? '').replace(/\s*Subscribed?$/, '').trim().replace(/\s+/g, ' ').slice(0, 100);
 
-  let last = '', lastSent = 0, lastId = '';
+  let last = '', lastSent = 0;
   const publish = () => {
     mark();
     if (!onShorts()) { if (last !== 'off') { last = 'off'; send({ on: false }); } return; }
     const id = shortIdOf(w.location.pathname);
-    if (id && id !== lastId) { lastId = id; if (visited[visited.length - 1] !== id) visited.push(id); if (visited.length > 100) visited.shift(); }
+    line.arrive(id);
     const v = activeVideo(doc) as HTMLVideoElement | null;
     const m = meta(id);
-    const lb = likeButton(), db = dislikeButton();
+    // YouTube keeps drawing the last Short's title, channel and buttons for a moment after its address changed: those are not this one's
+    const told = barData(), mine = drawnFor(drawn(), id) && (!m.channelId || (told.owner ? told.owner === m.channelId : !barTells)) && (!told.handle || told.handle === domChannel()), lb = mine ? likeButton() : null, db = mine ? dislikeButton() : null;
     const st = {
       on: true, own, id,
-      title: m.title || domTitle(), channel: handleOr(domChannel(), m.channel), channelId: m.channelId || '', avatar: avatar(m.channelId || ''),
+      title: m.title || (mine ? domTitle() : ''), channel: mine ? handleOr(domChannel(), m.channel) : m.channel || '', channelId: m.channelId || '', avatar: avatar(m.channelId || '', mine), sub: mine ? subscribed(q('yt-reel-channel-bar-view-model')) : null,
       views: shortCount(m.views || ''), likes: shortCount(countText(lb) || m.likes || ''), liked: lb?.getAttribute('aria-pressed') === 'true',
-      disliked: db?.getAttribute('aria-pressed') === 'true', comments: shortCount(countText(commentButton())),
+      disliked: db?.getAttribute('aria-pressed') === 'true', comments: mine ? shortCount(countText(commentButton())) : '',
       canLike: !!lb, canComment: true, desc: (m.desc || '').slice(0, 5000), date: dateWords(m.date || ''), // (16 Dec) for the description sheet
       t: v ? Math.round(v.currentTime * 10) / 10 : 0, d: v && isFinite(v.duration) ? Math.round(v.duration * 10) / 10 : (m.length || 0),
       paused: v ? v.paused : true, muted: v ? v.muted : false, vol: v ? Math.round(v.volume * 100) : 100, waiting: v ? v.readyState < 3 && !v.paused : false,
       // what a swipe leads to, so that the app can show it under the finger (the app's own screen only)
-      next: ahead(id), prev: target(-1, id), rate: v ? v.playbackRate : 1, ...player(),
+      next: line.ahead(), back: line.back(), rate: v ? v.playbackRate : 1, ...player(),
     };
     const key = JSON.stringify({ ...st, t: 0 });
     const now = Date.now();
     if (key !== last || now - lastSent > 450) { last = key; lastSent = now; send(st); }
   };
-  /** The next few Shorts in YouTube's order. */
-  const ahead = (id: string): string[] => { const out: string[] = []; let at = id; for (let i = 0; i < 3; i++) { const n = target(1, at); if (!n || n === id || out.includes(n)) break; out.push(n); at = n; } return out; };
   const player = () => { const p = playerInfo(doc); return { q: p.q, qs: p.qs, cc: p.cc }; };
   const send = (st: unknown) => { try { { const a = JSON.stringify(st); w.TVBridge?.shorts?.(a); } } catch { /* the bridge comes later */ } };
   w.setInterval(publish, 250);
@@ -168,7 +189,7 @@ export function startShortsPage(w: W, report: (e: Ev) => void): void {
       small.drawImage(v, 0, 0, 18, 32);
       w.TVBridge.shortsGlow(JSON.stringify({ id, at, pic: small.canvas.toDataURL('image/jpeg', 0.6) }));
     } catch { /* a picture the page may not read */ }
-  }, 300);
+  }, 100);
   // On a computer (desktop-own.ts sets __tvDeskShorts): a Short that stops by itself while it starts, or as TurboViewer's screen appears over it, is started
   // again, at most twice per Short, and what paused it goes in the report (owner, round 19: "when it does load the shorts stop playing").
   let startedAt = 0, startedId = '', resumes = 0;
@@ -207,12 +228,7 @@ export function startShortsPage(w: W, report: (e: Ev) => void): void {
     const k = dir > 0 ? 'ArrowDown' : 'ArrowUp';
     for (const t of [doc.querySelector('ytd-shorts, shorts-carousel') || doc.querySelector('body'), doc]) t?.dispatchEvent(new KeyboardEvent('keydown', { key: k, code: k, keyCode: dir > 0 ? 40 : 38, bubbles: true, cancelable: true }));
   };
-  const target = (dir: number, from: string): string => {
-    if (dir < 0) { const i = visited.lastIndexOf(from); return i > 0 ? visited[i - 1]! : ''; }
-    const i = queue.indexOf(from);
-    if (i >= 0 && i + 1 < queue.length) return queue[i + 1]!;
-    return queue.find((x) => !visited.includes(x)) ?? '';
-  };
+  const target = (dir: number): string => (dir < 0 ? line.back(1) : line.ahead(1))[0] ?? '';
   let stepping = false, after = 0, jumped = ''; // `after`: a step asked for while one was still on its way
   const go = (dir: number): string => {
     if (!onShorts()) return 'busy';
@@ -221,20 +237,19 @@ export function startShortsPage(w: W, report: (e: Ev) => void): void {
     w.__tvPlayPauseAt = Date.now();
     const from = shortIdOf(w.location.pathname);
     const moved = () => shortIdOf(w.location.pathname) !== from;
-    const done = (how: string) => { stepping = false; report({ e: 'shorts-step', dir: dir > 0 ? 'next' : 'prev', how, queue: queue.length }); publish(); if (after) { const d = after; after = 0; w.setTimeout(() => go(d), 60); } };
+    const done = (how: string) => { stepping = false; report({ e: 'shorts-step', dir: dir > 0 ? 'next' : 'prev', how, queue: line.known }); publish(); if (after) { const d = after; after = 0; w.setTimeout(() => go(d), 60); } };
     // (24 Dec) looked for often and given time: a second way tried while the first was still on its way could go two Shorts on
     const then = (how: string, ms: number, next: () => void) => { const end = Date.now() + ms; const look = () => { if (moved()) done(how); else if (Date.now() > end) next(); else w.setTimeout(look, 40); }; look(); };
     const byAddress = () => {
-      const id = target(dir, from);
+      const id = target(dir);
       if (!id) return done('none');
-      if (dir < 0) visited.splice(visited.lastIndexOf(from), 1);
       jumped = id;
       // YouTube's own move first (no new page); it can say yes and stay where it is
       if (!spaNavigate(doc, '/shorts/' + id)) { w.location.assign('/shorts/' + id); return done('load'); }
       then('address', 2000, () => { w.location.assign('/shorts/' + id); done('load'); });
     };
     // reached by its address, a Short has other neighbours at YouTube than the ones shown: back goes by address too
-    if (dir < 0 && from === jumped && target(dir, from)) { byAddress(); return 'started'; }
+    if (dir < 0 && from === jumped && target(dir)) { byAddress(); return 'started'; }
     // a computer's Shorts page has its own up/down buttons beside the Short; the phone's has none (keys, then a swipe)
     const bs = dir > 0 ? '#navigation-button-down' : '#navigation-button-up';
     const nav = doc.querySelector<HTMLElement>(bs + ' button') ?? doc.querySelector<HTMLElement>(bs); // the button itself: the box around it comes first in the page and does nothing
@@ -312,6 +327,6 @@ export function startShortsPage(w: W, report: (e: Ev) => void): void {
     const id = shortIdOf(w.location.pathname);
     if (!id || id === reported || !q('reel-action-bar-view-model')) return;
     reported = id;
-    report({ e: 'shorts-ui-found', like: !!likeButton(), dislike: !!dislikeButton(), comment: !!commentButton(), avatar: !!avatar(), title: !!(meta(id).title || domTitle()), queue: queue.length, own });
+    report({ e: 'shorts-ui-found', like: !!likeButton(), dislike: !!dislikeButton(), comment: !!commentButton(), avatar: !!avatar(), title: !!(meta(id).title || domTitle()), queue: line.known, own });
   }, 2000);
 }

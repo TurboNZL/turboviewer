@@ -48,8 +48,14 @@
   // The latest YouTube data response per kind of page, kept only so a diagnostics recipe can describe its SHAPE (key names, never values).
   var shapes = {}, shapeKeys = ['contents', 'onResponseReceivedActions', 'continuationContents', 'responseContext', 'playerResponse', 'frameworkUpdates'];
   function kindNow() { var p = location.pathname; return p === '/' ? 'home' : p.indexOf('/shorts') === 0 ? 'shorts' : p.indexOf('/watch') === 0 ? 'watch' : p.indexOf('/results') === 0 ? 'search' : p.indexOf('/feed/subscriptions') === 0 ? 'subscriptions' : p.indexOf('/feed') === 0 ? 'library' : (p.indexOf('/@') === 0 || p.indexOf('/channel') === 0) ? 'channel' : 'other'; }
+  // The Shorts lined up after the first one come in one answer that holds the next one's own data somewhere inside it
+  function inner(o) {
+    var stack = [o], n = 0;
+    while (stack.length && n++ < 4000) { var x = stack.pop(); if (x !== o && !Array.isArray(x) && x.videoDetails) { note(x); continue; } for (var k in x) { var v = x[k]; if (v && typeof v === 'object') stack.push(v); } }
+  }
   function keep(o) {
     if (!o || typeof o !== 'object' || Array.isArray(o)) return;
+    if (o.entries && !o.videoDetails) inner(o);
     if (o.contents || o.onResponseReceivedActions || o.continuationContents || o.header) { try { picsIn(o); } catch (e) { /* ignore */ } }
     if (window.__tvAnySeen) { try { window.__tvAnySeen(o); } catch (e) { /* ignore */ } }
     for (var i = 0; i < shapeKeys.length; i++) if (o[shapeKeys[i]] !== undefined) { shapes[kindNow()] = o; feed(o); return; }

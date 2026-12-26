@@ -38,7 +38,10 @@ pub struct Tile { pub title: String, pub note: String, pub picture: Picture, #[s
 pub struct Number { pub big: String, pub small: String }
 /// `said`: what a touch on it tells.
 #[derive(Clone, Debug, Serialize)]
-pub struct Bar { pub label: String, pub said: String, pub value: f64 }
+pub struct Bar { pub label: String, pub said: String, pub value: f64, /** the height of the line over it; none where it was not measured */ #[serde(skip_serializing_if = "Option::is_none")] pub line: Option<f64> }
+/// What a height means: its name and what the highest one stands for.
+#[derive(Clone, Debug, Serialize)]
+pub struct Scale { pub name: String, pub most: String }
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Picture { pub url: String, /** what stands in for a picture that is not there */ pub name: String, #[serde(skip_serializing_if = "is_false")] pub round: bool }
 
@@ -115,7 +118,8 @@ pub enum Part {
     /// Figures side by side; `tiles`: each on a card of its own.
     Numbers { numbers: Vec<Number>, #[serde(skip_serializing_if = "is_false")] tiles: bool },
     /// Bars over time; `most` is the one told until another is touched.
-    Bars { bars: Vec<Bar>, most: usize },
+    /// With a line over them, `scales` says what the bars and the line are, each with a scale of its own.
+    Bars { bars: Vec<Bar>, most: usize, #[serde(skip_serializing_if = "Vec::is_empty")] scales: Vec<Scale> },
     /// A table of strengths, 0 to 1, with what a touch on each tells; `most` is (row, column). `columns` stand at equal distances.
     Heat { rows: Vec<String>, columns: Vec<String>, cells: Vec<Vec<f64>>, said: Vec<Vec<String>>, most: (usize, usize) },
     /// A name, a note and a line filled for `share` (0 to 1).
@@ -156,7 +160,7 @@ pub fn section(id: &str, title: &str, parts: Vec<Part>) -> Section { Section { i
 impl Section { pub fn bare(mut self) -> Section { self.bare = true; self } pub fn wide(mut self) -> Section { self.wide = true; self } }
 /// The place of the highest number.
 pub fn highest(v: impl IntoIterator<Item = f64>) -> usize { v.into_iter().enumerate().fold((0, f64::MIN), |b, (i, x)| if x > b.1 { (i, x) } else { b }).0 }
-pub fn bars(all: Vec<Bar>) -> Part { let most = highest(all.iter().map(|b| b.value)); Part::Bars { bars: all, most } }
+pub fn bars(all: Vec<Bar>) -> Part { let most = highest(all.iter().map(|b| b.value)); Part::Bars { bars: all, most, scales: vec![] } }
 
 /// A Kotlin enum of the names, for a painter whose `when` then has to know every one of them, or it does not compile.
 pub fn kotlin(name: &str, names: &[&str]) -> String { format!("enum class {name} {{ {} }}\n", names.join(", ")) }
