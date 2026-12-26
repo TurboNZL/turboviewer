@@ -95,8 +95,11 @@ class Tube(private val act: ComponentActivity, private val data: Data, private v
     var full = false; private set
     var pip = false; private set
     var playing = false; private set
-    var videoW = 0; private set
-    var videoH = 0; private set
+    /** The size of the video in each page, 0 until it is known: a Short's must not be taken for the next video's. */
+    private val sizes = HashMap<WebView, IntArray>()
+    private val size get() = sizes[if (place == Place.SHORTS) shorts else main]
+    val videoW get() = size?.get(0) ?: 0
+    val videoH get() = size?.get(1) ?: 0
     /** Room the screen keeps: the clock at the top, and at the bottom the bar the corner player sits above. In pixels. */
     var top = 0; set(v) { if (field != v) { field = v; arrange() } }
     var bottom = 0; set(v) { if (field != v) { field = v; arrange() } }
@@ -531,7 +534,7 @@ class Tube(private val act: ComponentActivity, private val data: Data, private v
         }
         @JavascriptInterface fun actDone(json: String?) = ui(json, 2_000_000, on::actDone)
         @JavascriptInterface fun mini(what: String?) = ui(what, 12) { if (showing) on.miniTapped(it) }
-        @JavascriptInterface fun playback(now: Boolean, w: Int, h: Int) { ui.post { if (showing) { playing = now; videoW = w; videoH = h; (act as? MainActivity)?.pipChanged() } } }
+        @JavascriptInterface fun playback(now: Boolean, w: Int, h: Int) { ui.post { sizes[owner] = intArrayOf(w, h); if (showing) { playing = now; (act as? MainActivity)?.pipChanged() } } }
         @JavascriptInterface fun nav(path: String?) = ui(path, 200) { p ->
             if (!p.startsWith("/")) return@ui
             if (owner === main && signingIn) { if (Policy.pageKind(BASE + p) != "signin" && Policy.pageKind(urls[main]) == "signin") signInDone(); return@ui }
