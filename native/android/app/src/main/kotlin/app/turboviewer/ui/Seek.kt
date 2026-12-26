@@ -48,14 +48,13 @@ import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.min
 import kotlin.math.sin
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import turbonzl.kit.LocalLook
 import turbonzl.kit.LocalPalette
 
 /** Press anywhere on it and drag; the video follows when it is let go. `moving` while the finger is down, `done` with where it was let go. */
 @Composable
 fun SeekBar(value: Float, playing: Boolean, moving: (Float) -> Unit, done: (Float) -> Unit) {
-    val look = LocalLook.current
     val at = value.coerceIn(0f, 1f)
     var held by remember { mutableStateOf(false) }
     val move by rememberUpdatedState(moving); val end by rememberUpdatedState(done)
@@ -66,7 +65,46 @@ fun SeekBar(value: Float, playing: Boolean, moving: (Float) -> Unit, done: (Floa
             while (true) { val c = awaitPointerEvent().changes.firstOrNull { it.id == d.id } ?: break; c.consume(); if (!c.pressed) break; x = (c.position.x / size.width).coerceIn(0f, 1f); move(x) }
             held = false; end(x)
         }
-    }, contentAlignment = Alignment.Center) { when { look.expressive -> Cookie(at, playing, held); look.glass -> Pill(at, held); else -> Plain(look.id, at, held) } }
+    }, contentAlignment = Alignment.Center) { Bar(at, playing, held) }
+}
+@Composable
+private fun Bar(at: Float, playing: Boolean, held: Boolean) { val look = LocalLook.current; when { look.expressive -> Cookie(at, playing, held); look.glass -> Pill(at, held); else -> Plain(look.id, at, held) } }
+
+/**
+ * The same bar for a Short, where it must not take room (owner, 26 Dec): a thin line that grows into the look's own bar while it is dragged or held.
+ * A tap on it is the Short's (pause) and a swipe up or down goes to the next one, so nothing there is taken by accident.
+ */
+@Composable
+fun SeekLine(value: Float, playing: Boolean, grab: (Boolean) -> Unit, done: (Float) -> Unit) {
+    val p = LocalPalette.current; var held by remember { mutableStateOf(false) }; var to by remember { mutableStateOf<Float?>(null) }
+    val at = (to ?: value).coerceIn(0f, 1f); val grow = remember { Animatable(0f) }
+    val take by rememberUpdatedState(grab); val end by rememberUpdatedState(done)
+    LaunchedEffect(held) { grow.animateTo(if (held) 1f else 0f, spring(dampingRatio = if (held) 0.7f else 1f, stiffness = 900f)) }
+    // the page needs a moment to go there; until then the line stays where it was let go
+    LaunchedEffect(held, to) { if (!held && to != null) { delay(600); to = null } }
+    DisposableEffect(Unit) { onDispose { take(false) } }
+    Box(Modifier.fillMaxWidth().height(24.dp).semantics { contentDescription = "Seek"; progressBarRangeInfo = ProgressBarRangeInfo(at, 0f..1f); setProgress { end(it.coerceIn(0f, 1f)); true } }.pointerInput(Unit) {
+        awaitEachGesture {
+            val d = awaitFirstDown(); val slop = viewConfiguration.touchSlop; var x = d.position.x
+            while (true) {
+                val e = nextOrStill(180L) ?: break
+                val c = e.changes.firstOrNull { it.id == d.id } ?: return@awaitEachGesture; val m = c.position - d.position
+                if (abs(m.x) > slop && abs(m.x) >= abs(m.y)) { c.consume(); x = c.position.x; if (c.pressed) break; end((x / size.width).coerceIn(0f, 1f)); return@awaitEachGesture }
+                if (!c.pressed || abs(m.y) > slop) return@awaitEachGesture
+            }
+            held = true; take(true); to = (x / size.width).coerceIn(0f, 1f); var up = false
+            try {
+                while (!up) { val c = awaitPointerEvent().changes.firstOrNull { it.id == d.id } ?: break; c.consume(); to = (c.position.x / size.width).coerceIn(0f, 1f); up = !c.pressed }
+                if (up) to?.let { end(it) } else to = null
+            } finally { held = false; take(false) }
+        }
+    }, contentAlignment = Alignment.BottomCenter) {
+        Canvas(Modifier.fillMaxSize()) {
+            val k = grow.value.coerceIn(0f, 1f); val high = lerp(2.5f, 6f, k) * density; val y = size.height - lerp(4f, 16f, k) * density - high / 2; val r = CornerRadius(high / 2)
+            drawRoundRect(TRACK, Offset(0f, y), Size(size.width, high), r, alpha = 1 - k); drawRoundRect(p.accent, Offset(0f, y), Size((size.width * at).coerceAtLeast(high), high), r, alpha = 1 - k)
+        }
+        if (held || grow.value > 0.01f) Box(Modifier.fillMaxWidth().requiredHeight(40.dp).graphicsLayer { val k = grow.value; alpha = k.coerceIn(0f, 1f); scaleY = lerp(0.2f, 1f, k); translationY = lerp(8f, -4f, k) * density }, contentAlignment = Alignment.Center) { Bar(at, playing, held) }
+    }
 }
 
 private val TRACK = Color.White.copy(alpha = 0.3f)

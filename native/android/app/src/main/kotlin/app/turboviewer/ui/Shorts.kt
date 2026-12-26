@@ -6,6 +6,7 @@ import android.os.SystemClock
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -133,6 +134,8 @@ fun ShortsScreen(m: Model, low: Dp) {
     val s = m.short
     var sheet by remember { mutableStateOf("") }
     var fast by remember { mutableStateOf(false) }
+    /** A finger has the line at the bottom. */
+    var seeking by remember { mutableStateOf(false) }; val aside by animateFloatAsState(if (seeking) 0.2f else 1f, tween(140))
     val scope = rememberCoroutineScope()
     val reel = remember { Reel(m, scope) }
     val hearts = remember { mutableStateListOf<Heart>() }
@@ -154,8 +157,9 @@ fun ShortsScreen(m: Model, low: Dp) {
             var from = 0f; var dragging = false; var held = false; var up = false; var ended = down; val rate = m.short?.rate ?: 1.0
             while (!up) {
                 val e = nextOrStill(if (dragging || held) 3_600_000L else 380L)
-                if (e == null) { held = true; if (down.position.x > size.width * 0.7f || down.position.x < size.width * 0.3f) { fast = true; m.shortsCmd("rate", "r" to 2) } else m.shortsCmd("pause"); continue }
+                if (e == null) { if (seeking) break; held = true; if (down.position.x > size.width * 0.7f || down.position.x < size.width * 0.3f) { fast = true; m.shortsCmd("rate", "r" to 2) } else m.shortsCmd("pause"); continue }
                 val c = e.changes.firstOrNull { it.id == down.id } ?: break
+                if (c.isConsumed) break // the line at the bottom took it
                 speed.step(c)
                 val d = c.position - down.position
                 if (!dragging && !held && abs(d.y) > viewConfiguration.touchSlop && abs(d.y) > abs(d.x)) { dragging = true; from = down.position.y + viewConfiguration.touchSlop * sign(d.y); reel.hold() }
@@ -194,19 +198,18 @@ fun ShortsScreen(m: Model, low: Dp) {
                 Column {
                     val a = s?.about?.takeIf { here }
                     // the keys stand above the title, where a thumb reaches the lowest of them (owner, 25 Dec: Share was too low)
-                    Column(Modifier.align(Alignment.End).padding(bottom = 14.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Column(Modifier.align(Alignment.End).padding(bottom = 14.dp).graphicsLayer { alpha = aside }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         val liked = a?.liked == true; val pop = remember { Animatable(1f) }; val was = remember { arrayOf<Any?>(a?.id, liked) }
                         LaunchedEffect(a?.id, liked) { if (was[0] == a?.id && was[1] != liked && liked) { pop.snapTo(0.6f); pop.animateTo(1f, spring(dampingRatio = 0.35f, stiffness = 500f)) }; was[0] = a?.id; was[1] = liked }
                         Disc(if (liked) R.drawable.ic_heart_full else R.drawable.ic_l_heart, if (liked) "Take the like back" else "Like", a?.likes.orEmpty(), liked, Modifier.graphicsLayer { scaleX = pop.value; scaleY = pop.value }) { like() }
                         Disc(R.drawable.ic_l_message_circle, "Comments", if (a == null) "" else s?.comments?.ifEmpty { null } ?: m.shortThread.count, sheet == "comments") { sheet = "comments" }
                         Disc(R.drawable.ic_l_share_2, "Share") { a?.let { m.share("https://www.youtube.com/shorts/${it.id}") } }
                     }
-                    Column(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.fillMaxWidth().graphicsLayer { alpha = aside }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (a != null && a.channel.isNotEmpty()) Row(Modifier.clickable(remember { MutableInteractionSource() }, null) { if (a.channelId.isNotEmpty()) m.openChannel("/channel/${a.channelId}", a.channel, a.avatar) }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) { Face(if (m.flag("channelPics", true)) a.avatar else "", a.channel.removePrefix("@"), 36.dp); Text(a.channel, color = Color.White, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                         Text(a?.title ?: m.shown?.takeIf { it.short && s == null }?.title.orEmpty(), Modifier.clickable(remember { MutableInteractionSource() }, null) { sheet = "about" }, color = Color.White, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
-                    var seek by remember { mutableStateOf<Float?>(null) }
-                    if (s != null && here && s.d > 0) SeekBar(seek ?: (s.t / s.d).toFloat(), !s.paused && !s.waiting, { seek = it }) { m.shortsCmd("seek", "t" to it * s.d); seek = null } else Spacer(Modifier.height(40.dp))
+                    Box(Modifier.padding(end = 6.dp)) { if (s != null && here && s.d > 0) key(id) { SeekLine((s.t / s.d).toFloat(), !s.paused && !s.waiting, { seeking = it }) { m.shortsCmd("seek", "t" to it * s.d) } } else Spacer(Modifier.height(24.dp)) }
                 }
             }
         }

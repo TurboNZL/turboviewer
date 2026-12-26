@@ -54,7 +54,9 @@ const frames = (name) => console.log('FRAMES', name, sh(`dumpsys gfxinfo ${APP}`
 sh(`dumpsys gfxinfo ${APP} reset`); await sleep(4000); frames('a Short playing'); sh(`dumpsys gfxinfo ${APP} reset`);
 { const was = await short(); await finger([[540, 1500], [540, 1450], [540, 1300], [540, 1100], [540, 950], [540, 1100], [540, 1300], [540, 1480]], 4, 'shorts-mid'); await sleep(1500); shot('shorts-let-back'); check('a Short let go half way stays', await short() === was);
   sh('input tap 540 900 & sleep 0.08; input tap 540 900'); await sleep(60); shot('shorts-heart'); await sleep(1500); }
-frames('a Short under the finger'); sh('input swipe 500 1500 500 500 120'); shot('shorts-landing'); await sleep(2500); await state('shorts-next');
+frames('a Short under the finger'); { const was = await short(), b = texts().filter((x) => x.t === 'Seek').at(-1)?.b; const sought = () => sh('logcat -d -s TurboViewer').split('shorts: seek').length; const n = sought();
+  if (b) { const y = b[3] - 12; await finger([[300, y], [360, y], [480, y], [600, y], [700, y], [760, y]], 4, 'shorts-seek'); await sleep(1500); shot('shorts-seek-done'); } check('the line at the bottom seeks', !!b && sought() > n && await short() === was, String(b)); }
+sh('input swipe 500 1500 500 500 120'); shot('shorts-landing'); await sleep(2500); await state('shorts-next');
 { const was = await short(); sh('input swipe 500 500 500 1500 120'); await sleep(3500); shot('shorts-prev'); const now = await short(); check('the Short before comes back', now !== was, `${was} ${now}`); sh('input swipe 500 1500 500 500 120; input swipe 500 1500 500 500 120'); await sleep(6000); const two = await short(); check('two quick swipes go two on', two !== now && two !== was, two); shot('shorts-two-on'); }
 { const was = await short(); { const v = await page('/shorts'); if (v) await ask(v, 'clearInterval(window.__clip)'); } // the made-up clip restarts itself
   sh('input keyevent KEYCODE_BACK'); await sleep(2000); await tap('Settings', 0.9, 0.94); await sleep(2500); shot('shorts-left'); check('Shorts silent behind Settings', await playing('/shorts') === 0, await playing('/shorts'));
