@@ -351,9 +351,11 @@ function drawDescribed(view: HTMLElement, name: string): void {
   if (about && name === 'stats') void told.show(about.name, about.id, { title: about.title, run: () => { about = null; render(); jumpTop(); } }); else { const place = PLACES[state.tab]; if (place && place !== placed) { placed = place; void told.show(name); void told.go(place); } else void told.show(name); }
 }
 
+/** Why the history could not go into the helper's file; it is then still in the browser, and used from there. */
+let stuck = '';
 async function load(): Promise<void> {
   coreOn = !nativeApp() && !!(await askCore('screenKeys').catch(() => null));
-  if (!coreOn) await needHistory(); else void (async () => { await askCore('heal', { shorts: await getMeta('shortChecks', {}), pics: await getMeta('avatarChecks', {}) }); })().catch(() => undefined);
+  if (!coreOn) { await needHistory(); stuck = nativeApp() ? '' : String(await getMeta('moveProblem', '')); } else void (async () => { await askCore('heal', { shorts: await getMeta('shortChecks', {}), pics: await getMeta('avatarChecks', {}) }); })().catch(() => undefined);
   state.imports = await getMeta<ImportInfo[]>('imports', []);
   state.paired = await getPeers();
   state.twChat.login = await getMeta('twChatLogin', '');
@@ -1290,7 +1292,7 @@ function sourcesCard(): string {
   const pick = (g: { id: string; account: string; name: string; kind?: string }) => `<span class="pick"><select class="input" data-impacct="${esc(g.id)}" aria-label="Profile for ${esc(g.name)}">${opt('', 'No profile', g.account)}${profiles.map((p) => opt(p.name, p.name, g.account)).join('')}${g.account && !profiles.some((p) => p.name === g.account) ? opt(g.account, g.account, g.account) : ''}${opt('~new', 'New profile…', '')}</select></span>`;
   const rows = groups.map((g) => `<div class="row"><div class="grow"><div class="t">${esc(g.name)}${g.hidden ? '<span class="badge">hidden from stats</span>' : ''}</div><div class="s">${g.count} watches${range(g.from, g.to) ? ` · ${range(g.from, g.to)}` : ''}${g.at ? ` · imported ${humanDate(g.at)}` : ''}</div></div>${pick(g.kind === 'recorded' ? { ...g, account: state.account || g.account } : g)}${g.kind === 'recorded' ? '' : `<button class="btn" data-imp-hide="${esc(g.id)}">${g.hidden ? 'Show' : 'Hide'}</button><button class="btn danger" data-imp-del="${esc(g.id)}">Remove</button>`}</div>`).join('');
   const manage = profiles.map((a) => `<div class="row"><div class="grow"><div class="t">${esc(a.name)}</div><div class="s">${a.count} watches</div></div><input class="input" type="text" maxlength="40" data-acct="${esc(a.name)}" value="${esc(a.name)}" aria-label="Rename profile ${esc(a.name)}"><button class="btn danger" data-acctdel="${esc(a.name)}">Delete</button></div>`).join('');
-  return `<h2>Your history</h2><div class="card">${rows || '<p class="muted">No watches yet.</p>'}
+  return `<h2>Your history</h2>${stuck ? `<div class="notice" role="status">Your history could not be moved into TurboViewer’s program on this computer, so it stays in the browser, complete. It is tried again when the browser starts. (${esc(stuck)})</div>` : ''}<div class="card">${rows || '<p class="muted">No watches yet.</p>'}
     <p class="muted">Every file you import is listed here with the profile it belongs to. <b>Hide</b> leaves a file out of every stat without deleting it; <b>Remove</b> deletes the watches that came from it. A watch that two files both contain belongs to the one imported first. Use the Profile filter on the stats tabs to look at one profile at a time.</p>
     <details class="more" open><summary>Profiles</summary>${manage || '<p class="muted">No profiles yet.</p>'}
       <p class="form"><button class="btn" id="acctAdd">Add profile</button><span class="muted">The profile on “Recorded on this device” is also where new watches from this device go.</span></p>

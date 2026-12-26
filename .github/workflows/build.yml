@@ -13,7 +13,12 @@ concurrency:
 permissions:
   contents: write
 jobs:
+  # the computer's helper, tested and built for Linux and Windows; it travels in the extension's zip (native/helper-bin, see scripts/build.mjs)
+  helper:
+    uses: ./.github/workflows/helper.yml
+
   release:
+    needs: helper
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
@@ -27,6 +32,9 @@ jobs:
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm typecheck
       - run: pnpm test
+      - uses: actions/download-artifact@v4
+        with: { pattern: 'helper-*', path: native/helper-bin, merge-multiple: true }
+      - run: chmod +x native/helper-bin/turboviewer-helper && test -s native/helper-bin/turboviewer-helper.exe && ls -l native/helper-bin
       - id: pick
         run: |
           prefix="$(date -u +%Y.%-m)."
