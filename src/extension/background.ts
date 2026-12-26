@@ -1,4 +1,6 @@
-import { allWatches, putWatches, getMeta, setMeta, serveDb, local, useHelper } from './db.ts';
+import { allWatches, putWatches, getMeta, setMeta, serveDb, local, useHelper, alsoKnown } from './db.ts';
+import { learner } from './learn.ts';
+import { pictureInPage } from '../core/avatar-repair.ts';
 import { helperLine, type Helper, type Line } from './helper-line.ts';
 import { makeBackup } from '../core/backup.ts';
 import { autoCheckOn, checkInstalled, checkNow, lastState, setBadge, writeSafetyCopy, canUseHelper, findPhones } from './updater.ts';
@@ -75,6 +77,12 @@ const rx = (globalThis as unknown as { chrome: { runtime: { onConnect?: { addLis
 // the lasting line to the helper: the history is in its file, and it listens for the phone while this browser runs (an open line keeps this script alive)
 const helper: Helper | null = rx.connectNative ? helperLine(() => rx.connectNative!('com.turbonzl.turboviewer') as unknown as Line, local, { changed: () => changed(), error: () => rx.lastError?.message }) : null;
 if (helper) { useHelper(helper); void helper.moved(); api.alarms?.create('helper', { periodInMinutes: 1, delayInMinutes: 1 }); }
+/** Asking YouTube what the imported watches were: here, not in a page, so it goes on in the background and never happens twice at once. */
+const learning = learner({
+  core: async (name, args) => ((await helper?.moved()) ? helper!.core(name, args) : null), get: getMeta, set: setMeta, fetch: (u, o) => fetch(u, o), wait: (ms) => new Promise((r) => setTimeout(r, ms)),
+  picture: async (r) => (await pictureInPage(r)) ?? '', told: (history) => { if (history) changed(); else tell({ type: 'learning' }); },
+});
+if (helper) { alsoKnown(learning.facts); setTimeout(() => void learning.kinds().catch(() => undefined), 20_000); }
 rx.onConnect?.addListener((page) => {
   if (page.name !== 'native:com.turbonzl.turboviewer' || !page.sender || !ownPage(page.sender) || !rx.connectNative) return;
   let helper: NPort;
@@ -105,7 +113,7 @@ api.runtime.onMessage.addListener((m, _sender, send) => {
     const sender = _sender as { id?: string; url?: string; tab?: unknown; frameId?: number };
     if (!ownPage(sender)) { send({ ok: false, error: 'not allowed' }); return false; }
     const d = m as { op: string; args: unknown[] };
-    serveDb(d.op, Array.isArray(d.args) ? d.args : []).then((value) => { if (altered(d.op, d.args, value)) changed(); send({ ok: true, value }); }, (e) => send({ ok: false, error: String(e) }));
+    serveDb(d.op, Array.isArray(d.args) ? d.args : []).then((value) => { if (altered(d.op, d.args, value)) changed(); if (d.op === 'core' && ['takeout', 'restore'].includes(String(d.args?.[0]))) void learning.kinds().catch(() => undefined); send({ ok: true, value }); }, (e) => send({ ok: false, error: (e as Error)?.message ?? String(e) }));
     return true;
   }
   // the layout of the page shown inside youtube.com (host.ts), for the next diagnostics report: flat records of numbers and short words only
@@ -134,6 +142,12 @@ api.runtime.onMessage.addListener((m, _sender, send) => {
     const sender = _sender as { id?: string; url?: string; frameId?: number };
     if (!ownPage(sender)) { send({ ok: false, error: 'not allowed' }); return false; }
     return pageHelp(m as Record<string, unknown>, send);
+  }
+  if (msg?.type === 'learn') {
+    if (!ownPage(_sender as { id?: string; url?: string; frameId?: number })) { send({ ok: false, error: 'not allowed' }); return false; }
+    const { kinds, on } = m as { kinds?: boolean; on?: boolean };
+    if (on) void (kinds ? learning.kinds() : learning.pictures()).catch(() => undefined); else if (kinds) learning.stopKinds(); else learning.stopPictures();
+    send({ ok: true }); return false;
   }
   if (msg?.type === 'mirror-soon') { soon(); return false; }
   // (24 Dec) linked devices: Sync now for one of them, and "the list changed" after a pairing
@@ -212,15 +226,16 @@ function pageHelp(m: Record<string, unknown>, send: (r: unknown) => void): boole
 }
 
 /** Reading is not changing: every page of the history that was read used to tell all open pages to read it all again, for as long as one was open. */
-const altered = (op: string, args: unknown[], value: unknown): boolean => op === 'putWatches' || op === 'removeWatches' || op === 'clearWatches' || (op === 'setMeta' && args?.[0] === 'imports') || (op === 'core' && !!value && ['changed', 'removed'].some((k) => ((value as Record<string, unknown[]>)[k]?.length ?? 0) > 0));
-function changed(): void {
+const altered = (op: string, args: unknown[], value: unknown): boolean => op === 'putWatches' || op === 'removeWatches' || op === 'clearWatches' || (op === 'setMeta' && args?.[0] === 'imports') || (op === 'core' && args?.[0] !== 'said' && !!value && ['changed', 'removed'].some((k) => ((value as Record<string, unknown[]>)[k]?.length ?? 0) > 0));
+function changed(): void { tell({ type: 'changed' }); try { new BroadcastChannel('turboviewer').postMessage('changed'); } catch { /* no BroadcastChannel: the page refreshes when shown */ } }
+/** To every open page of TurboViewer. */
+function tell(m: { type: string }): void {
   // TurboViewer's page in youtube.com tabs (host.ts) is a content script: it hears only messages sent to its tab
   try {
     const tabs = api.tabs as unknown as { query?: (q: { url: string }) => Promise<{ id?: number }[]>; sendMessage?: (id: number, m: unknown) => Promise<unknown> };
-    void Promise.resolve(tabs.query?.({ url: 'https://www.youtube.com/*' })).then((list) => { for (const t of list ?? []) if (t.id != null) void Promise.resolve(tabs.sendMessage?.(t.id, { type: 'changed' })).catch(() => undefined); }).catch(() => undefined);
+    void Promise.resolve(tabs.query?.({ url: 'https://www.youtube.com/*' })).then((list) => { for (const t of list ?? []) if (t.id != null) void Promise.resolve(tabs.sendMessage?.(t.id, m)).catch(() => undefined); }).catch(() => undefined);
   } catch { /* no tabs */ }
-  try { new BroadcastChannel('turboviewer').postMessage('changed'); } catch { /* no BroadcastChannel: the page refreshes when shown */ }
-  try { void Promise.resolve((api.runtime as unknown as { sendMessage: (m: unknown) => unknown }).sendMessage({ type: 'changed' })).catch(() => undefined); } catch { /* nobody listening */ }
+  try { void Promise.resolve((api.runtime as unknown as { sendMessage: (m: unknown) => unknown }).sendMessage(m)).catch(() => undefined); } catch { /* nobody listening */ }
 }
 
 /** The toolbar button (and the button on youtube.com) switches to the TurboViewer tab that is already open, and opens one only when there is none. */

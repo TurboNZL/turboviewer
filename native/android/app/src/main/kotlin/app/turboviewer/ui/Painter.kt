@@ -194,6 +194,7 @@ private fun ColumnScope.Part(p: JSONObject, desk: Desk, bare: Boolean) {
         } }
         PartKind.lookSample -> LookSample(p)
         PartKind.textSample -> TextSample(p)
+        PartKind.own -> Unit // only a web page has parts of its own
         PartKind.blank -> picture(p.text("icon"))?.let { Blank(it, p.text("text")) }
     }
 }

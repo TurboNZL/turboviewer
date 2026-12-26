@@ -2,7 +2,7 @@
 @file:Suppress("EnumEntryName")
 package app.turboviewer
 
-enum class PartKind { text, switch, choices, swatches, slider, stepper, buttons, field, row, busy, code, numbers, bars, heat, meter, media, links, shelf, lookSample, textSample, blank }
+enum class PartKind { text, switch, choices, swatches, slider, stepper, buttons, field, row, busy, code, numbers, bars, heat, meter, media, links, shelf, lookSample, textSample, own, blank }
 enum class Tone { plain, quiet, title, big, figure, strong, bad }
 enum class Spread { chips, line, tiles, pill }
 enum class Lettering { default, smallcaps, mono }

@@ -30,6 +30,7 @@ import { cardPath, initialDataFromHtml, parseFeed, type FeedCard } from '../core
 import { navItems, placeIndicator, setActive, type Screen } from './shell.ts';
 import { wirePreviews, type PreviewProbe } from './preview.ts';
 import { screens, type Deed, type Screens } from '../desk/described.ts';
+import { readZip } from '../core/zip.ts';
 import { calendar, clockChart, esc, hourChart, series, split, weekdayChart } from './charts.ts';
 
 type Tab = 'overview' | 'top' | 'activity' | 'insights' | 'history' | 'data' | 'app' | 'yt' | 'twitch' | 'plugins' | 'you' | 'home' | 'tw';
@@ -245,25 +246,109 @@ async function refreshSafety(): Promise<void> {
 let coreOn = false, historyRead = false, told: Screens | null = null, about: { name: string; id: string; title: string } | null = null;
 /** The whole history in this page: for what is not described yet (Data, imports, restores). Without the helper, always. */
 async function needHistory(): Promise<void> { if (historyRead) return; state.all = dropTakeoutTwins(await allWatches()); historyRead = true; if (!coreOn) await heal(); }
-const described = (): string => (coreOn && (screenOf(state.tab) === 'stats' ? 'stats' : state.tab === 'you' && !list ? 'you' : '')) || '';
+const described = (): string => (coreOn && (screenOf(state.tab) === 'stats' ? 'stats' : screenOf(state.tab) === 'settings' ? 'settings' : state.tab === 'you' && !list ? 'you' : '')) || '';
 async function deed(d: Deed): Promise<void> {
   const t = (k: string) => String(d[k] ?? '');
   switch (d.do) {
-    case 'keep': await setMeta(t('key'), d.value); return;
+    case 'keep': await keep(t('key'), d.value); return;
     case 'say': toast(t('text')); return;
-    case 'change': { const r = await askCore(t('name'), d.args as Record<string, unknown>); if (r) historyRead = false; if (d.said) toast(t('said')); return; }
+    case 'change': void work(t('doing'), async () => { await askCore(t('name'), d.args as Record<string, unknown>); if (d.said) toast(t('said')); }); return;
     case 'visit': { const p = t('place'); if (p === 'twitch') { state.tab = 'tw'; render(); } else signIn(({ twitchSignIn: 'twitch', twitchSite: 'twitch', switchAccount: 'youtube-switch', switchChannel: 'youtube-channel' } as Record<string, string>)[p] ?? 'youtube'); return; }
     case 'play': openYoutube(t('path')); return;
     case 'list': case 'channel': openPath(t('path'), t('title') || t('name')); return;
     case 'twitch': openTwitchChannel(t('login')); return;
     case 'screen': about = { name: t('name'), id: t('id'), title: t('title') }; render(); jumpTop(); return;
+    case 'switch': if (t('name') === 'alerts') await setTwAlerts(d.on === true); return; // the others are a phone's
+    case 'clear': void work('Deleting', async () => { await clearWatches(); await setMeta('imports', []); toast('The history on this computer is deleted'); }); return;
+    case 'chooseFile': chooseFile(); return;
+    case 'saveBackup': void work('Writing the backup', async () => { download(`turboviewer-backup-${fileDate(Date.now())}.json`, await askCore('backup', { pass: t('pass'), app: facts() })); toast('The backup is saved'); }); return;
+    case 'unlock': { const f = locked; if (d.pass == null) { locked = null; workError = ''; } else if (f) void work('Opening the backup', () => bringBack(f, t('pass'))); return; }
+    case 'lookUp': case 'stopLookUp': await tellBackground({ type: 'learn', kinds: d.kinds === true, on: d.do === 'lookUp' }); return;
+    case 'update': void (d.get ? getUpdate() : lookForUpdate()); return;
+    case 'showCode': void showQr(); return;
+    case 'hideCode': state.sync.qr?.stop(); state.sync.qr = null; state.sync.msg = ''; return;
+    case 'answer': { const y = state.sync, yes = d.yes === true; if (y.pending) { if (yes) void acceptPairing(); else { y.pending = null; y.msg = ''; } } else { y.reply?.(yes); y.asking = ''; } return; }
+    case 'findDevices': void searchPhones(); return;
+    case 'askDevice': state.sync.addrIn = t('address'); void askPair(); return;
+    case 'sync': { state.paired = await getPeers(); const p = state.paired.find((x) => x.id === d.id); if (p) void syncNow(p); return; }
     default: toast('That is not on the computer yet.');
   }
 }
+/** A setting is written down and used from now on. */
+async function keep(key: string, v: unknown): Promise<void> {
+  if (key === 'look') { state.look = normalizeLook(v); await saveLook(); return; }
+  await setMeta(key, v);
+  if (key === 'thumbs') state.thumbs = v !== false; else if (key === 'channelPics') state.channelPics = v !== false; else if (key === 'recordOff') recordOff = v === true;
+  else if (key === 'autoUpdate') state.autoUpdate = v !== false; else if (key === 'device') state.device = String(v || defaultDevice()); else if (key === 'account') state.account = String(v ?? '');
+  else if (key === 'pairedDevices') { state.paired = await getPeers(); await linkOpen(); }
+}
+// what is being done to the history, in words, what went wrong, and a backup that waits for its password
+let doing = '', workError = '', locked: string | null = null;
+async function work(what: string, f: () => Promise<void>): Promise<void> {
+  doing = what; workError = ''; void told?.refresh();
+  try { await f(); state.imports = await getMeta<ImportInfo[]>('imports', []); } catch (e) { workError = (e as Error).message; }
+  historyRead = false; doing = ''; void told?.refresh();
+}
+const tellBackground = async (m: Record<string, unknown>): Promise<unknown> => { const rt = (globalThis as unknown as { chrome?: { runtime?: { sendMessage?: (m: unknown) => Promise<unknown> } } }).chrome?.runtime; return Promise.resolve(rt?.sendMessage?.(m)).catch(() => undefined); };
+function chooseFile(): void {
+  const i = document.createElement('input'); i.type = 'file'; i.accept = '.json,.zip,application/json,application/zip';
+  i.onchange = () => { const f = i.files?.[0]; if (f) void work('Reading the file', () => bringIn(f)); }; i.click();
+}
+/** A backup, or Google's history as JSON or in its zip. */
+async function bringIn(f: File): Promise<void> {
+  let text: string; const head = new Uint8Array(await f.slice(0, 2).arrayBuffer());
+  if (head[0] === 0x50 && head[1] === 0x4b) {
+    const e = (await readZip(new Uint8Array(await f.arrayBuffer()), { files: 5000, bytes: 400_000_000 })).find((x) => /\.json$/i.test(x.path) && /watch|history/i.test(x.path));
+    if (!e) throw new Error('No watch history in JSON was found in this zip. In Takeout choose JSON for the History format.'); text = new TextDecoder().decode(e.data);
+  } else text = await f.text();
+  if (!text.trimStart().startsWith('[')) return bringBack(text, '');
+  let all: unknown[]; try { all = JSON.parse(text) as unknown[]; } catch { throw new Error('This file is not JSON. In Takeout choose JSON for the History format.'); }
+  // in parts: one message to the helper holds only so much, and a long history is tens of thousands of lines
+  let added = 0, found = 0, none: Error | null = null;
+  for (let i = 0; i < all.length; i += 5000) {
+    if (all.length > 5000) { doing = `Adding what is in it, ${Math.round((i / all.length) * 100)}%`; void told?.refresh(); }
+    try { const r = await askCore('takeout', { name: f.name, size: f.size, text: JSON.stringify(all.slice(i, i + 5000)), account: '' }); added += Number(r?.added) || 0; found += Number(r?.found) || 0; } catch (e) { none = e as Error; if (!/No watched videos/.test(none.message)) throw e; }
+  }
+  if (!found) throw none ?? new Error('No watched videos were found in this file.');
+  toast(`Added ${added.toLocaleString('en')} watch${added === 1 ? '' : 'es'} of ${found.toLocaleString('en')} in the file`);
+}
+async function bringBack(text: string, pass: string): Promise<void> {
+  const r = await askCore('restore', { text, pass, app: facts() }); if (r?.needsPass) { locked = text; return; }
+  locked = null; const set = (r?.deeds ?? []) as Deed[]; for (const d of set) await deed(d); const n = Number(r?.added) || 0;
+  toast(`Added ${n.toLocaleString('en')} watch${n === 1 ? '' : 'es'}${set.length ? ' and the settings' : ''} from the backup`);
+}
+// ---- updates, as the described Settings shows them ----
+let upNow: { status: string; message?: string } | null = null;
+async function lookForUpdate(): Promise<void> { upNow = { status: 'checking' }; void told?.refresh(); state.update = await checkNow(); upNow = state.update.error ? { status: 'error', message: state.update.error } : isUpdate(state.update) ? null : { status: 'none' }; void told?.refresh(); }
+async function getUpdate(): Promise<void> { upNow = { status: 'downloading' }; void told?.refresh(); try { await installViaHelper(() => undefined); } catch (e) { upNow = { status: 'error', message: (e as Error).message }; void told?.refresh(); } }
+/** What only the page knows. */
+function facts(): Record<string, unknown> {
+  const y = state.sync, at = y.qr ? parsePairingLink(y.qr.link) : null, good = /^(Paired|Synced|Got) /.test(y.msg), busy = y.finding ? 'Looking for devices' : y.busy ? y.msg || 'Pairing' : '';
+  return {
+    desk: true, device: state.device, version: currentVersion(), signedIn: ytSigned() === true, twitchIn: false, doing, error: workError, locked: locked !== null, ...(twAlertsOn === null ? {} : { alerts: twAlertsOn }),
+    update: { version: state.update?.latest?.version ?? '', ...(upNow ?? (isUpdate(state.update) ? { status: 'found' } : state.updateProblem ? { status: 'error', message: state.updateProblem } : { status: '' })) },
+    link: { busy, error: busy || good ? '' : y.msg, said: good ? y.msg : '', code: at?.code ?? '', address: at ? `${at.host}:${at.port}` : '', found: y.searched || y.phones.length ? y.phones : null, asking: y.asking || (y.pending?.device ?? null) },
+  };
+}
+/** Parts of a described screen that are a whole thing of the page's own. */
+function ownPart(name: string, box: HTMLElement): (() => void) | void {
+  if (name === 'looks') { const p = document.createElement('turbo-themes-picker'); p.setAttribute('sections', 'ui,theme'); box.append(p); setTimeout(themeSelects, 0); return; }
+  if (name === 'packs') { box.innerHTML = packsPart(); return; }
+  if (name === 'plugins') {
+    let off: (() => void) | null = null, gone = false; void plugins().then((p) => { if (gone) return; if (p) off = p.mountPluginsTab(box); else box.textContent = 'The plugins could not be loaded.'; });
+    return () => { gone = true; off?.(); };
+  }
+}
+/** Our addresses for the places within a described screen. */
+const PLACES: Partial<Record<Tab, string>> = { app: 'appearance', yt: 'youtube', data: 'data', plugins: 'plugins', overview: 'overview', top: 'top', activity: 'when', insights: 'insights', history: 'history' };
+let placed = '';
 function drawDescribed(view: HTMLElement, name: string): void {
   let box = view.querySelector<HTMLElement>(':scope > .dk-page');
-  if (!box || !told) { box = document.createElement('div'); box.className = 'dk-page'; view.replaceChildren(box); told = screens(box, () => ({ version: currentVersion(), signedIn: ytSigned() === true, twitchIn: false }), deed, (text) => { loadError = text; toast(text); }); }
-  if (about && name === 'stats') void told.show(about.name, about.id, { title: about.title, run: () => { about = null; render(); jumpTop(); } }); else void told.show(name);
+  if (!box || !told) { box = document.createElement('div'); box.className = 'dk-page'; view.replaceChildren(box); told?.close(); placed = ''; told = screens(box, facts, deed, (text) => toast(text), { own: ownPart, shown: (n, tab) => {
+    if ((n !== 'stats' && n !== 'settings') || screenOf(state.tab) !== n) return; const at = (Object.keys(PLACES) as Tab[]).find((k) => PLACES[k] === tab && screenOf(k) === n); placed = tab; if (at && at !== state.tab) { state.tab = lastTab[screenOf(at)] = at; syncUrl(at); document.body.dataset.tab = at; }
+  } }); }
+  const packsBox = view.querySelector<HTMLElement>('.dk-own-packs'); if (packsBox) { const h = packsPart(); if (packsBox.dataset.was !== h) { packsBox.dataset.was = h; packsBox.innerHTML = h; } }
+  if (about && name === 'stats') void told.show(about.name, about.id, { title: about.title, run: () => { about = null; render(); jumpTop(); } }); else { const place = PLACES[state.tab]; if (place && place !== placed) { placed = place; void told.show(name); void told.go(place); } else void told.show(name); }
 }
 
 async function load(): Promise<void> {
@@ -1259,6 +1344,8 @@ function appOnly(): string {
  *  sheets only, checked by the engine, fetched when the person adds one. */
 const PACK_MORE = 'TurboNZL/turboengine-extras/themes-more/dist';
 const packs = { busy: false, msg: '', input: '' };
+/** The same in a card that is there already: no box in a box. */
+const packsPart = (): string => packsCard().replace('<div class="card">', '<div class="dk-packs">');
 function packsCard(): string {
   const list = themes.packs.list(), have = list.some((p) => `${p.repo}/${p.dir}`.toLowerCase() === PACK_MORE.toLowerCase());
   const rows = list.map((p) => `<div class="row"><span class="grow"><b>${esc(p.repo)}${p.dir ? '/' + esc(p.dir) : ''}</b><br><span class="muted">${p.styles.length} looks · ${p.palettes.length} colours${p.trusted ? '' : ' · from outside TurboNZL, limited to a safe part of CSS'}</span></span><button class="btn btn-ghost" data-pack-drop="${esc(p.repo)}">Remove</button></div>`).join('');
@@ -1809,7 +1896,7 @@ function render(): void {
   if (typingNow()) { pendingRender = true; return; }
   pendingRender = false;
   // the pairing code is shown by itself when Settings, General opens (it sat on the Data tab's condition after the card moved) (the helper is needed to listen for the phone)
-  if (!embed && state.tab === 'app' && !nativeApp() && canUseHelper() && state.helper && !state.sync.qr && !state.sync.auto) { state.sync.auto = true; void showQr(); }
+  if (!embed && !coreOn && state.tab === 'app' && !nativeApp() && canUseHelper() && state.helper && !state.sync.qr && !state.sync.auto) { state.sync.auto = true; void showQr(); }
   // Keep the reader where they are: a background refresh (an update check, a new watch) used to rebuild the page and throw the scroll position away.
   const scrollY = window.scrollY, tabsEl = $('tabs'), tabsX = tabsEl.scrollLeft;
   // the in-page tabs of the screen that shows (Stats: Overview … History; Settings: This App, Data); Home and You have none
@@ -1836,8 +1923,9 @@ function render(): void {
   const now = Date.now(), f = state.filter;
   const view = $('view');
   if (screen !== 'stats') about = null;
+  if (coreOn && state.tab === 'twitch') state.tab = 'tw'; // on the computer Twitch has its own page and nothing to set
   if (described()) { tabsEl.hidden = true; $('filters').hidden = true; lastView = ''; delete view.dataset.morph; drawDescribed(view, described()); return; }
-  told = null;
+  told?.close(); told = null;
   if (coreOn && state.tab === 'data' && !historyRead) void needHistory().then(render);
   let html: string;
   if (!hasData && !special) html = empty();
@@ -2294,7 +2382,7 @@ function wire(): void {
   // live: the background tells every open stats page when it stored something; refresh at most every 3 seconds, and not while a text box has focus
   let pending = false, last = 0;
   const live = async () => {
-    if (pending || document.visibilityState !== 'visible' || SETTINGS_TABS(state.tab)) return;
+    if (pending || document.visibilityState !== 'visible' || (SETTINGS_TABS(state.tab) && !described())) return;
     pending = true;
     const wait = Math.max(0, 3000 - (Date.now() - last));
     await new Promise((r) => setTimeout(r, wait));
@@ -2350,7 +2438,7 @@ function wire(): void {
   (window as unknown as { __tvChanged?: () => void }).__tvChanged = () => { void live(); };
   try { new BroadcastChannel('turboviewer').onmessage = () => { void live(); }; } catch { /* the page then refreshes when shown again */ }
   // inside youtube.com the BroadcastChannel may be partitioned away from the background: it also says so by message
-  try { (globalThis as unknown as { chrome?: { runtime?: { onMessage?: { addListener: (f: (m: unknown) => void) => void } } } }).chrome?.runtime?.onMessage?.addListener((m) => { if ((m as { type?: string })?.type === 'changed') void live(); }); } catch { /* not an extension page */ }
+  try { (globalThis as unknown as { chrome?: { runtime?: { onMessage?: { addListener: (f: (m: unknown) => void) => void } } } }).chrome?.runtime?.onMessage?.addListener((m) => { if ((m as { type?: string })?.type === 'learning' && state.tab === 'data') void told?.refresh(); if ((m as { type?: string })?.type === 'changed') void live(); }); } catch { /* not an extension page */ }
   // the "watching now" banner has to go away by itself
   setInterval(() => { if (document.querySelector('.live') && state.tab !== 'data') void live(); }, 5000);
   document.addEventListener('visibilitychange', async () => { if (document.visibilityState === 'visible') { if (coreOn) historyRead = false; else state.all = dropTakeoutTwins(await allWatches()); render(); } });

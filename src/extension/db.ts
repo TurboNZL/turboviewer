@@ -176,13 +176,15 @@ export async function serveDb(op: string, args: unknown[]): Promise<unknown> {
   }
 }
 /** The rules in the helper; null while the history is not there. A question about a screen (`app` is in it) also gets the settings the screens read. */
-let keys: string[] | null = null;
+let keys: string[] | null = null, known: () => Record<string, unknown> = () => ({});
+/** What only the background knows goes with every question about a screen. */
+export function alsoKnown(f: () => Record<string, unknown>): void { known = f; }
 async function coreHere(name: string, a: Record<string, unknown>): Promise<Record<string, unknown> | null> {
   const h = await away(); if (!h) return null;
   if (!a.app) return h.core(name, a);
   keys ??= (await h.core('screenKeys', {})).keys as string[];
   const kept: Record<string, unknown> = {}; for (const k of keys) { const v = await getMeta<unknown>(k, null); if (v !== null) kept[k] = v; }
-  return h.core(name, { ...a, kept });
+  return h.core(name, { ...a, app: { ...known(), ...(a.app as Record<string, unknown>) }, kept });
 }
 export const askCore = (name: string, a: Record<string, unknown> = {}): Promise<Record<string, unknown> | null> => { const r = remote(); return r ? r('core', [name, a]) : coreHere(name, a); };
 /** This computer's address on the home network when its helper listens there, else ''. */

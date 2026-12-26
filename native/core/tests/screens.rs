@@ -29,6 +29,11 @@ fn every_action_on_every_tab_is_answered() {
         let mut all = vec![]; acts(&s, &mut all);
         for x in all.iter().filter(|x| x["act"] != "tab") { n += 1; let r = call(&mut c, "act", json!({ "name": "settings", "act": x["act"], "of": x["of"], "value": true, "fields": {}, "kept": kept, "app": a })); assert!(r["deeds"].as_array().is_some_and(|d| !d.is_empty()), "{x} gave {r}"); }
     } }
+    // on a computer: the same, with the browser's own things and without the phone's
+    for a in [&app(), &busy, &got] { let mut a = a.clone(); a["desk"] = json!(true); for tab in ["appearance", "youtube", "data", "devices", "plugins"] {
+        let s = at(&mut c, tab, &kept, &a); for p in parts(&s) { kinds.insert(p["part"].as_str().unwrap().to_string()); } let words = s.to_string(); for no in ["this phone", "Android", "home screen", "Scan the code"] { assert!(!words.contains(no), "{tab} says {no}"); }
+        let mut all = vec![]; acts(&s, &mut all); for x in all.iter().filter(|x| x["act"] != "tab") { let r = call(&mut c, "act", json!({ "name": "settings", "act": x["act"], "of": x["of"], "value": true, "fields": {}, "kept": kept, "app": a })); assert!(r["deeds"].as_array().is_some_and(|d| !d.is_empty()), "{x} gave {r}"); }
+    } }
     // the Twitch side has its own; nothing of Twitch's is left on the YouTube side but the icon and the history
     let s = call(&mut c, "screen", json!({ "name": "twitch", "kept": kept, "app": app() })); let mut all = vec![]; acts(&s, &mut all); assert_eq!(all.len(), 2);
     for x in &all { let r = call(&mut c, "act", json!({ "name": "twitch", "act": x["act"], "of": x["of"], "value": true, "kept": kept, "app": app() })); assert_eq!(r["deeds"].as_array().map(Vec::len), Some(1), "{x} gave {r}"); }

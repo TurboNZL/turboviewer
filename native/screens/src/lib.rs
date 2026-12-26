@@ -134,6 +134,8 @@ pub enum Part {
     LookSample { search: String, button: String, title: String, lines: Vec<(String, String)>, menu: Vec<String> },
     /// Words over a picture, as captions are drawn: `size` in per cent of the usual, `strength` of the background from 0 to 100.
     TextSample { text: String, size: f64, font: Lettering, edge: Edge, colour: String, back: String, strength: f64 },
+    /// Something the platform has a whole part of its own for, by its name (the engine's look picker on a web page); it draws itself.
+    Own { name: String },
     /// There is nothing here, and why.
     Blank { icon: Icon, text: String },
 }
@@ -153,6 +155,8 @@ impl Button {
 }
 pub fn item(label: impl Into<String>, a: Act) -> MenuItem { MenuItem { label: label.into(), act: a, icon: None, on: false, bad: false, group: false } }
 pub fn quiet(text: impl Into<String>) -> Part { Part::Text { text: text.into(), tone: Tone::Quiet } }
+/// A place the platform fills with a part of its own.
+pub fn own(name: &str) -> Part { Part::Own { name: name.into() } }
 pub fn text(tone: Tone, text: impl Into<String>) -> Part { Part::Text { text: text.into(), tone } }
 pub fn switch(label: &str, on: bool, a: Act) -> Part { Part::Switch { label: label.into(), on, act: a } }
 pub fn choices(all: &[(&str, &str)], on: &str, a: Act) -> Part { Part::Choices { options: all.iter().map(|(i, l)| Choice { id: (*i).into(), label: (*l).into() }).collect(), on: on.into(), act: a, set: Spread::Chips, beside: None } }

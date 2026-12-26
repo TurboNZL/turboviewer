@@ -2,6 +2,7 @@
  * The computer's painter for screens the core describes (native/screens): draws each kind of part once, with the engine's hooks, and sends back what the
  * person did. No words and no rules here; Painter.kt is the same thing for the phone.
  */
+import { qrSvg } from '../extension/qr.ts';
 export interface Act { act: string; of?: unknown; ask?: Ask }
 export interface Ask { title: string; text?: string; yes: string; no: string; bad?: boolean; field?: Input }
 interface Input { id: string; label: string; text: string; secret?: boolean }
@@ -16,6 +17,8 @@ export interface Screen { title: string; tabs?: Choice[]; tab: string; go?: Act;
 /** `value`: what the part gives; `fields`: the text of every field on the screen. */
 export type Send = (act: Act, value?: unknown, fields?: Record<string, string>) => void;
 
+/** Fills `box` with a part the page has of its own; answers how to take it away again. */
+export type Own = (name: string, box: HTMLElement) => (() => void) | void;
 type Kid = Node | string | null | undefined | false;
 export function el(tag: string, cls = '', kids: Kid[] = [], more: Record<string, unknown> = {}): HTMLElement {
   const e = document.createElement(tag); if (cls) e.className = cls;
@@ -43,7 +46,15 @@ export class Painter {
   private out: Send;
   /** Set for a page opened from another one: its title, and the way back. */
   back?: { title: string; run: () => void };
-  constructor(host: HTMLElement, out: Send) { this.host = host; this.out = out; }
+  /** Cards as tall as what they hold, one straight under the other, for screens whose cards are of very different sizes. */
+  packed = false;
+  private sizes?: ResizeObserver;
+  private own?: Own;
+  private owned = new Map<HTMLElement, () => void>();
+  constructor(host: HTMLElement, out: Send, own?: Own) { this.host = host; this.out = out; this.own = own; }
+  close(): void { this.sizes?.disconnect(); this.sizes = undefined; for (const f of this.owned.values()) f(); this.owned.clear(); }
+  /** Parts of the page's own that are no longer on screen are told so. */
+  private tidy(): void { for (const [box, f] of this.owned) if (!this.host.contains(box)) { this.owned.delete(box); f(); } }
 
   /** Draws the screen. A section that did not change is left as it is, so nothing flickers and what is being typed stays. */
   draw(s: Screen): void {
@@ -59,7 +70,14 @@ export class Painter {
       if (!c || this.last.get(x.id) !== text) { const n = this.section(x); if (c) c.replaceWith(n); c = n; this.last.set(x.id, text); }
       if (g!.children[i] !== c) g!.insertBefore(c, g!.children[i] ?? null);
     });
-    this.sheet(s);
+    this.pack(g);
+    this.tidy(); this.sheet(s); this.question(s);
+  }
+  private pack(g: HTMLElement): void {
+    if (!this.packed || typeof ResizeObserver === 'undefined') { this.sizes?.disconnect(); if (g.classList.contains('dk-packed')) { g.classList.remove('dk-packed'); for (const c of g.children) (c as HTMLElement).style.gridRowEnd = ''; } return; }
+    const fit = (c: HTMLElement): void => { const h = c.offsetHeight; if (h) c.style.gridRowEnd = `span ${Math.ceil(h + 18)}`; };
+    this.sizes ??= new ResizeObserver((l) => { for (const x of l) fit(x.target as HTMLElement); });
+    g.classList.add('dk-packed'); this.sizes.disconnect(); for (const c of g.children) { fit(c as HTMLElement); this.sizes.observe(c); }
   }
   private send(a: Act, value?: unknown): void { if (a.ask) this.ask(a.ask, () => this.out({ act: a.act, of: a.of }, value, this.fields)); else this.out({ act: a.act, of: a.of }, value, this.fields); }
 
@@ -104,7 +122,8 @@ export class Painter {
       }
       case 'row': return el('div', 'dk-row bt-row', [el('span', 'dk-words', [el('b', '', [t('title')]), t('note') ? el('small', '', [t('note')]) : null]), ...list<Btn>('buttons').map((b) => this.button(b)), this.menu(list<Item>('menu'), `Change ${t('title')}`)]);
       case 'busy': return el('p', 'dk-busy', [el('i', 'dk-spin'), t('text')], { role: 'status' });
-      case 'code': return el('div', 'dk-code', [t('label')], { 'data-code': t('text') });
+      case 'code': { const c = el('div', 'dk-code', [], { role: 'img', 'aria-label': t('label') }); c.innerHTML = qrSvg(t('text')); return c; }
+      case 'own': { const box = el('div', `dk-own dk-own-${t('name')}`); const off = this.own?.(t('name'), box); if (off) this.owned.set(box, off); return box; }
       case 'numbers': return el('div', p.tiles ? 'dk-tiles' : 'dk-numbers', list<{ big: string; small: string }>('numbers').map((n) => el('div', p.tiles ? 'card' : '', [el('b', '', [n.big]), el('small', '', [n.small])])));
       case 'bars': return this.bars(list<Bar>('bars'), Number(p.most), list<{ name: string; most: string }>('scales'));
       case 'heat': return this.heat(p);
@@ -143,9 +162,14 @@ export class Painter {
     const box = el('aside', 'bt-window dk-sheet', [el('div', 'bt-titlebar', [el('h2', '', [s.sheet.title]), el('span', 'dk-gap'), b ? this.button(b) : null, el('button', 'btn btn-ghost dk-round', [icon('x')], { type: 'button', 'aria-label': 'Close', onclick: close })]), el('div', 'bt-body', s.sheet.parts.map((p) => this.part(p)))], { role: 'dialog', 'aria-label': s.sheet.title });
     if (old) { const at = old.querySelector('.bt-body')?.scrollTop ?? 0; old.replaceWith(box); box.classList.add('dk-still'); box.querySelector('.bt-body')!.scrollTop = at; } else this.host.append(box);
   }
-  private ask(q: Ask, yes: () => void): void {
+  /** A question the screen has open: it stays until it is answered, and goes when the screen no longer asks. */
+  private question(s: Screen): void {
+    const text = JSON.stringify(s.asking ?? null); if (this.last.get('asking') === text) return; this.last.set('asking', text); this.host.querySelector(':scope > .dk-asked')?.remove();
+    const q = s.asking; if (q) this.ask(q.ask, () => this.send(q.yes), () => this.send(q.no), 'dk-asked');
+  }
+  private ask(q: Ask, yes: () => void, no: () => void = () => {}, cls = ''): void {
     const go = el('button', `btn ${q.bad ? 'dk-bad' : 'btn-accent'}`, [q.yes], { type: 'button' }) as HTMLButtonElement, f = q.field ? this.input(q.field, (t) => { go.disabled = !t.trim(); }) : null; if (f) go.disabled = !f.value.trim();
-    const back = el('div', 'bt-backdrop dk-back', [el('div', 'bt-window dk-ask', [el('div', 'bt-titlebar', [el('h2', '', [q.title || q.text || ''])]), el('div', 'bt-body', [q.title && q.text ? el('p', '', [q.text]) : null, f]), el('div', 'bt-footer', [el('button', 'btn', [q.no], { type: 'button', onclick: () => back.remove() }), go])], { role: 'alertdialog', 'aria-modal': 'true' })]);
-    go.addEventListener('click', () => { back.remove(); yes(); }); back.addEventListener('click', (e) => { if (e.target === back) back.remove(); }); this.host.append(back); (f ?? go).focus();
+    const leave = () => { back.remove(); no(); }; const back = el('div', `bt-backdrop dk-back ${cls}`, [el('div', 'bt-window dk-ask', [q.title ? el('div', 'bt-titlebar', [el('h2', '', [q.title])]) : null, el('div', 'bt-body', [q.text ? el('p', '', [q.text]) : null, f]), el('div', 'bt-footer', [el('button', 'btn', [q.no], { type: 'button', onclick: leave }), go])], { role: 'alertdialog', 'aria-modal': 'true', 'aria-label': q.title || q.text || '' })]);
+    go.addEventListener('click', () => { back.remove(); yes(); }); back.addEventListener('click', (e) => { if (e.target === back) leave(); }); this.host.append(back); (f ?? go).focus();
   }
 }

@@ -68,10 +68,14 @@ body.tv-ext main > h2, body.tv-ext #feedBody h2 { font-size: 1.25rem; text-trans
 .dk-keys { position: absolute; inset: auto 0 0; padding: 3rem 1rem .5rem; background: linear-gradient(transparent, rgb(0 0 0 / .72)); } .dk-keys .btn, .dk-keys small { color: #fff; } .dk-keys .bt-range { width: 100%; display: block; } .dk-keys .dk-row { gap: .3rem; margin: 0; }
 
 /* screens the core describes */
+.dk-code { width: 13rem; padding: .8rem; border-radius: 1rem; background: #fff; justify-self: center; } .dk-code svg { display: block; width: 100%; height: auto; }
+.dk-packs { display: grid; gap: .7rem; } .dk-own-packs > h2 { margin-bottom: .7rem; } .dk-own-plugins h2 { margin: 1.2rem 0 .7rem; } .dk-own-plugins h2:first-child { margin-top: 0; }
 .dk-title { display: flex; flex-wrap: wrap; align-items: center; gap: .8rem 1.2rem; margin: .3rem 0 1.2rem; } .dk-page-name { font-size: 1.9rem; font-weight: 700; line-height: 1.2; }
 .dk-tabs, .dk-choices, .dk-buttons { display: flex; flex-wrap: wrap; gap: .45rem; }
 .dk-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.1rem; }
 .dk-wide { grid-column: 1 / -1; }
+/* settings: each card as tall as what it holds, the next one straight under it (Painter.pack sets how many rows a card takes) */
+.dk-packed { grid-auto-flow: dense; grid-auto-rows: 1px; row-gap: 0; } .dk-packed > * { align-self: start; }
 .dk-card { padding: 1.15rem 1.25rem 1.25rem; display: grid; gap: .7rem; align-content: start; min-width: 0; } :is(.dk-card, .dk-bare, .dk-home, .dk-sheet) h2 { margin: 0; font-size: 1.12rem; text-transform: none; letter-spacing: 0; color: hsl(var(--fg)); font-weight: 600; }
 .dk-bare { display: grid; gap: .8rem; }
 .dk-text { margin: 0; line-height: 1.5; } .dk-quiet { color: hsl(var(--muted)); } .dk-bad { color: hsl(var(--danger, 0 80% 65%)); }
@@ -101,3 +105,6 @@ body.tv-ext main > h2, body.tv-ext #feedBody h2 { font-size: 1.25rem; text-trans
 @media (max-width: 1100px) { .dk-watch, .dk-cards { grid-template-columns: minmax(0, 1fr); } .dk-right { position: static; max-height: none; } }
 @media (max-width: 700px) { .dk-app { grid-template-columns: minmax(0, 1fr); } .dk-app > .dk-side { position: fixed; inset: auto 0 0; width: auto; margin: 0; transform: none; flex-direction: row; justify-content: space-around; } .dk-main { padding: 0 1rem 6rem; } .dk-col { grid-template-columns: 0 1fr auto; gap: .5rem; } }
 @media (prefers-reduced-motion: reduce) { .dk-spin { animation-duration: 3s; } .dk-col > i { transition: none; } }
+
+/* a question: read at once, so what lies behind it does not show through its words */
+.dk-ask { background-color: hsl(var(--panel, var(--bg)) / .94) !important; } .dk-ask h2 { margin: 0; font-size: 1.15rem; font-weight: 600; text-transform: none; letter-spacing: 0; color: hsl(var(--fg)); } .dk-ask .bt-body { padding: 1.2rem 1.25rem; } .dk-ask .bt-titlebar + .bt-body { padding-top: .3rem; } .dk-ask p { margin: 0; line-height: 1.5; } .dk-ask p + * { margin-top: .9rem; }
