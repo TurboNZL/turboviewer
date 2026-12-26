@@ -32,6 +32,18 @@ body.tv-ext main > h2, body.tv-ext #feedBody h2 { font-size: 1.25rem; text-trans
 .feed-l { display: block; overflow: hidden; text-overflow: ellipsis; }
 /* the bar holds the page's own search form */
 #deskBar { padding: .9rem 20px .4rem; } #deskBar .tv-search { grid-column: 2; margin: 0; } #deskBar .tv-search .tv-acct { position: absolute; left: calc(100% + .6rem); }
+#deskBar .tv-search .tv-acct { left: auto; right: 20px; position: fixed; }
+#deskBar .tv-search::before { content: ''; position: absolute; left: 1.05rem; top: 50%; width: 1.1rem; height: 1.1rem; transform: translateY(-50%); z-index: 1; pointer-events: none; background: hsl(var(--muted)); -webkit-mask: var(--dk-glass) center / contain no-repeat; mask: var(--dk-glass) center / contain no-repeat;
+  --dk-glass: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='8'/%3E%3Cpath d='m21 21-4.3-4.3'/%3E%3C/svg%3E"); }
+#deskBar .tv-search { position: relative; } #deskBar .tv-search input { padding-left: 2.8rem !important; }
+/* the videos of Home, results and lists: the picture fills the card to its edges, the face stands beside the title */
+body.tv-ext .feed-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr)); gap: 1.4rem 1.1rem; margin-bottom: 1.4rem; }
+body.tv-ext .card.feed-card { padding: 0; gap: 0; }
+body.tv-ext .feed-card .feed-cover, body.tv-ext .feed-card:is(:hover, :active, :focus-visible) .feed-cover { --cover-r: 0px; }
+body.tv-ext .feed-cap { align-items: flex-start; gap: .7rem; padding: .75rem .6rem .85rem .8rem; } body.tv-ext .feed-short .feed-cap { padding: .65rem .75rem .75rem; }
+body.tv-ext .feed-grid .feed-t { min-height: 2.6em; } body.tv-ext .feed-shorts .feed-t { -webkit-line-clamp: 1; font-size: .92rem; }
+body.tv-ext .feed-shorts { gap: 1rem; } @media (min-width: 900px) { body.tv-ext .feed-shorts > .feed-card { flex: 1 0 11.5rem; } } body.tv-ext .feed-short .feed-cover { aspect-ratio: 9 / 15; }
+body.tv-ext :is(#feedShortsTitle, main > h2) { font-size: 1.25rem; margin: 1.8rem 0 .8rem; text-transform: none; letter-spacing: 0; }
 @media (max-width: 767.98px) { #deskBar { grid-template-columns: 0 1fr 3.2rem; } }
 
 /* Home */

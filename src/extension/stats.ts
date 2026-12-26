@@ -332,7 +332,14 @@ function facts(): Record<string, unknown> {
 }
 /** Parts of a described screen that are a whole thing of the page's own. */
 function ownPart(name: string, box: HTMLElement): (() => void) | void {
-  if (name === 'looks') { const p = document.createElement('turbo-themes-picker'); p.setAttribute('sections', 'ui,theme'); box.append(p); setTimeout(themeSelects, 0); return; }
+  if (name === 'looks') { const p = document.createElement('turbo-themes-picker'); p.setAttribute('sections', 'ui,theme');
+    // on youtube.com our styles stand beside <head> and only reach our own body; the picker's preview copies what is in <head>, so it gets them here
+    const root = document.documentElement, same = (): void => { if (root.classList.contains('tv-host')) p.querySelectorAll('iframe').forEach((f) => {
+      const d = f.contentDocument, own = d?.head.querySelector('[data-own]'); if (!d?.body || !own) return; d.documentElement.classList.add('tv-host'); d.body.id = document.body.id; let i = 0;
+      root.querySelectorAll<HTMLStyleElement>(':scope > style:not(#tv-host-css)').forEach((x) => { const k = `doc${i++}`; let c = d.head.querySelector<HTMLStyleElement>(`[data-doc="${k}"]`); if (!c) { c = d.createElement('style'); c.dataset.doc = k; d.head.insertBefore(c, own); } if (c.textContent !== x.textContent) c.textContent = x.textContent; });
+    }); };
+    const seen = new MutationObserver(same); seen.observe(p, { childList: true, subtree: true }); root.querySelectorAll(':scope > style').forEach((x) => seen.observe(x, { childList: true, characterData: true, subtree: true }));
+    box.append(p); same(); setTimeout(themeSelects, 0); return () => seen.disconnect(); }
   if (name === 'packs') { box.innerHTML = packsPart(); return; }
   if (name === 'plugins') {
     let off: (() => void) | null = null, gone = false; void plugins().then((p) => { if (gone) return; if (p) off = p.mountPluginsTab(box); else box.textContent = 'The plugins could not be loaded.'; });
@@ -1020,7 +1027,7 @@ document.addEventListener('scroll', (e) => { if ((e.target as HTMLElement)?.clas
 function cardsWithShortsRow(cards: FeedCard[]): string {
   const shorts = cards.filter((c) => c.kind === 'short'), rest = cards.filter((c) => c.kind !== 'short');
   if (!shorts.length) return `<div class="feed-grid">${rest.map((c) => feedCardHtml(c)).join('')}</div>`;
-  const cut = Math.min(rest.length, 6);
+  const cols = feedColumns(), rows = Math.min(2, Math.floor(rest.length / cols)), cut = rows ? rows * cols : rest.length; // whole rows, so nothing stands alone above the Shorts
   const row = `<h2>Shorts</h2><div class="feed-shorts-wrap"><button class="btn shorts-nav prev" aria-label="Back" hidden>‹</button><div class="feed-shorts">${shorts.map((c) => feedCardHtml(c)).join('')}</div><button class="btn shorts-nav next" aria-label="More Shorts">›</button></div>`;
   setTimeout(syncShortsArrows, 50);
   return `<div class="feed-grid">${rest.slice(0, cut).map((c) => feedCardHtml(c)).join('')}</div>${row}<div class="feed-grid">${rest.slice(cut).map((c) => feedCardHtml(c)).join('')}</div>`;

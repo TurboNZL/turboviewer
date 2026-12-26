@@ -107,7 +107,7 @@ impl World<'_> {
         section("entries", "Icons on the home screen", vec![own("YouTube", "entryYouTube"), own("Twitch", "entryTwitch"), quiet("Each opens its own part. While YouTube has its icon, TurboViewer’s own opens these settings. The launcher can take a moment.")])
     }
     fn about(&self) -> Section {
-        let mut t = format!("TurboViewer {}. It holds {}.", s(self.app, "version"), watches(self.watches.len()));
+        let mut t = format!("TurboViewer {}.", s(self.app, "version")); if !self.watches.is_empty() { t += &format!(" It holds {}.", watches(self.watches.len())); }
         if self.unread > 0 { t += &format!(" {} could not be read; they are kept as they are.", watches(self.unread)); }
         let up = &self.app["update"]; let to = s(up, "version"); let look = |l: &str| button(l, act("update").of(json!(false))).part();
         let mut p = vec![quiet(t)];
