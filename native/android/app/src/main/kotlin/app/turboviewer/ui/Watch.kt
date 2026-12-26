@@ -262,6 +262,8 @@ private fun Controls(m: Model, menus: Menus, busy: Boolean, stir: () -> Unit) {
     val w = m.watching
     var seeking by remember { mutableStateOf<Float?>(null) }
     val spot = remember { Spot() }
+    // glass cannot blur what lies on the video itself, so the keys under an open menu make room for its words
+    val under by animateFloatAsState(if (menus.open != null) 0f else 1f, tween(140), label = "under the menu")
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f)).then(if (m.full) Modifier.safeDrawingPadding() else Modifier)) {
         Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OnVideo(R.drawable.ic_l_chevron_down, if (m.full) "Leave full screen" else "To the corner") { if (m.full) m.fullScreen(false) else m.toCorner() }
@@ -270,12 +272,12 @@ private fun Controls(m: Model, menus: Menus, busy: Boolean, stir: () -> Unit) {
             VolumeKey(if (w.muted) 0 else w.vol, 44) { stir(); m.cmd("vol", "v" to it) }
             Box(Modifier.spot(spot)) { OnVideo(R.drawable.ic_l_settings, "Speed and quality") { stir(); playerMenu(menus, spot.rect, w.rate, w.q, w.qs, null, { a, p -> if (p == null) m.cmd(a) else m.cmd(a, p) }) { m.act.enterPip() } } }
         }
-        if (!busy && w.err.isEmpty()) Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (!busy && w.err.isEmpty()) Row(Modifier.align(Alignment.Center).graphicsLayer { alpha = under }, horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
             Spacer(Modifier.size(48.dp))
             OnVideo(if (w.ended) R.drawable.ic_l_rotate_ccw else if (w.paused) R.drawable.ic_l_play else R.drawable.ic_l_pause, if (w.ended) "Play again" else if (w.paused) "Play" else "Pause", 64, on = true) { stir(); m.toggle() }
             OnVideo(R.drawable.ic_l_skip_forward, "Next video", 48) { m.next() }
         }
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().graphicsLayer { alpha = under }.padding(horizontal = 12.dp, vertical = 6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val t = seeking?.let { it * w.d } ?: w.t
                 Text(if (w.err.isNotEmpty()) "" else if (w.live) "Live" else if (w.ad) "Ad" else if (w.d <= 0) "" else "${clock(t)} / ${clock(w.d)}", Modifier.weight(1f), color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
