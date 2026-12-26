@@ -209,7 +209,11 @@ fun ShortsScreen(m: Model, low: Dp) {
                         if (a != null && a.channel.isNotEmpty()) Row(Modifier.clickable(remember { MutableInteractionSource() }, null) { if (a.channelId.isNotEmpty()) m.openChannel("/channel/${a.channelId}", a.channel, a.avatar) }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) { Face(if (m.flag("channelPics", true)) a.avatar else "", a.channel.removePrefix("@"), 36.dp); Text(a.channel, color = Color.White, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                         Text(a?.title ?: m.shown?.takeIf { it.short && s == null }?.title.orEmpty(), Modifier.clickable(remember { MutableInteractionSource() }, null) { sheet = "about" }, color = Color.White, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
-                    Box(Modifier.padding(end = 6.dp)) { if (s != null && here && s.d > 0) key(id) { SeekLine((s.t / s.d).toFloat(), !s.paused && !s.waiting, { seeking = it }) { m.shortsCmd("seek", "t" to it * s.d) } } else Spacer(Modifier.height(24.dp)) }
+                    Box(Modifier.padding(end = 6.dp)) { if (s != null && here) key(id) {
+                        // the length can go missing for a moment while it loads: the line stays, or the finger on it would be lost
+                        val long = remember { doubleArrayOf(0.0) }; if (s.d > 0) long[0] = s.d
+                        SeekLine(if (long[0] > 0) (s.t / long[0]).toFloat() else 0f, !s.paused && !s.waiting, { seeking = it }) { if (long[0] > 0) m.shortsCmd("seek", "t" to it * long[0]) }
+                    } else Spacer(Modifier.height(24.dp)) }
                 }
             }
         }

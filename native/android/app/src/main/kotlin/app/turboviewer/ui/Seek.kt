@@ -89,12 +89,12 @@ fun SeekLine(value: Float, playing: Boolean, grab: (Boolean) -> Unit, done: (Flo
             while (true) {
                 val e = nextOrStill(180L) ?: break
                 val c = e.changes.firstOrNull { it.id == d.id } ?: return@awaitEachGesture; val m = c.position - d.position
-                if (abs(m.x) > slop && abs(m.x) >= abs(m.y)) { c.consume(); x = c.position.x; if (c.pressed) break; end((x / size.width).coerceIn(0f, 1f)); return@awaitEachGesture }
+                if (abs(m.x) > slop && abs(m.x) >= abs(m.y)) { c.consume(); x = c.position.x; if (c.pressed) break; if (c.previousPressed) end((x / size.width).coerceIn(0f, 1f)); return@awaitEachGesture }
                 if (!c.pressed || abs(m.y) > slop) return@awaitEachGesture
             }
             held = true; take(true); to = (x / size.width).coerceIn(0f, 1f); var up = false
             try {
-                while (!up) { val c = awaitPointerEvent().changes.firstOrNull { it.id == d.id } ?: break; c.consume(); to = (c.position.x / size.width).coerceIn(0f, 1f); up = !c.pressed }
+                while (!up) { val c = awaitPointerEvent().changes.firstOrNull { it.id == d.id } ?: break; val gone = c.isConsumed /* a touch taken away comes as an up already used */; c.consume(); to = (c.position.x / size.width).coerceIn(0f, 1f); if (!c.pressed) { if (gone) break; up = true } }
                 if (up) to?.let { end(it) } else to = null
             } finally { held = false; take(false) }
         }

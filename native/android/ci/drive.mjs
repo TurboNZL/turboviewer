@@ -8,11 +8,15 @@ const short = async () => /shorts\/([\w-]+)/.exec((await page('/shorts'))?.url |
 const playing = async (part) => { const v = await page(part); return v ? await ask(v, `[...document.querySelectorAll('video')].filter(x=>!x.paused).length`) : 'no view'; };
 /** A finger that stays down: every point is a step, `stop` is where it waits for a picture. */
 const finger = async (points, stop, name) => { const [x0, y0] = points[0]; sh(`input motionevent DOWN ${x0} ${y0}`); for (const [i, [x, y]] of points.slice(1).entries()) { sh(`input motionevent MOVE ${x} ${y}`); if (i + 1 === stop) { await sleep(400); shot(name); } } const [x, y] = points.at(-1); sh(`input motionevent UP ${x} ${y}`); };
+/** The thin line at the bottom of a Short: it grows under the finger, and the Short goes where it is let go. */
+const line = async () => { const was = await short(), b = texts().filter((x) => x.t === 'Seek').at(-1)?.b; const sought = () => sh('logcat -d -s TurboViewer').split('shorts: seek').length; const n = sought(); let early = 0;
+  if (b) { const y = b[3] - 12; sh(`input motionevent DOWN 300 ${y}`); for (const x of [360, 480, 600]) { sh(`input motionevent MOVE ${x} ${y}`); await sleep(500); shot('shorts-seek-' + x); } early = sought(); sh(`input motionevent MOVE 760 ${y}`); sh(`input motionevent UP 760 ${y}`); await sleep(1500); shot('shorts-seek-done'); }
+  check('the line at the bottom seeks, once let go', !!b && early === n && sought() === n + 1 && await short() === was, `${b} ${n} ${early} ${sought()}`); };
 const wide = () => { const b = adb('exec-out', 'screencap', '-p'); return b.readUInt32BE(16) > b.readUInt32BE(20); };
 const tilt = async (side) => { adb('emu', 'sensor', 'set', 'acceleration', side ? '9.81:0:0' : '0:9.81:0'); await sleep(4000); };
 await ready();
 let brought = 0;
-if (process.env.OLD) {
+if (process.env.OLD && !process.env.ONLY) {
   adb('install', process.env.OLD); sh(`am start -n ${APP}/app.turboviewer.MainActivity`); await sleep(25_000); shot('web-app');
   const { synth } = await import('../../../test/fixtures/synth.mjs'); const all = synth({ now: Date.now() }).exact; let v;
   for (const x of await list()) if (await ask(x, 'typeof TVNative') === 'object') v = x;
@@ -21,7 +25,8 @@ if (process.env.OLD) {
 }
 adb('install', '-r', apk); sh(`pm grant ${APP} android.permission.POST_NOTIFICATIONS`); adb('logcat', '-c'); sh('cmd uimode night yes');
 const open = (link = '') => sh(`am start -n ${APP}/app.turboviewer.MainActivity ${link && `-a android.intent.action.VIEW -d "${link}"`}`);
-console.log('DNS', sh('ping -c 1 -W 2 api.github.com | head -1')); open(); await sleep(6000); shot('start'); await sleep(18_000); await state('home'); said('home');
+console.log('DNS', sh('ping -c 1 -W 2 api.github.com | head -1')); open(); if (process.env.ONLY === 'line') { await sleep(20_000); await tap('Shorts', 0.3, 0.94); await sleep(8000); await clip('/shorts', '#shorts-player', 360, 640); for (const look of ['Liquid Glass', 'Expressive', 'Groove']) { await tap('Settings', 0.9, 0.94); await sleep(2500); await tap(look, 0.5, 0.4); await sleep(1500); await tap('Shorts', 0.3, 0.94); await sleep(3000); await line(); } finish(); process.exit(); }
+await sleep(6000); shot('start'); await sleep(18_000); await state('home'); said('home');
 if (brought) { await tap('Settings', 0.9, 0.94); await sleep(2000); shot('taken-over'); sh('input swipe 540 1900 540 300 300'); sh('input swipe 540 1900 540 300 300'); await sleep(1500); shot('taken-over-about'); const t = texts().map((x) => x.t).join(' '); check('the web app\'s history is here', t.replace(/,/g, '').includes(`${brought} watches`), (/It holds [^.]*/.exec(t) || [])[0]);
   const look = (() => { try { return adb('shell', `su 0 sqlite3 /data/data/${APP}/databases/turboviewer.db "select v from meta where k='nativeLook'"`).toString().trim(); } catch { return 'not readable'; } })(); check('and its look', /groove/.test(look) && /blue/.test(look), look); sh('input swipe 540 500 540 2100 200'); sh('input swipe 540 500 540 2100 200'); await sleep(800); }
 for (const [name, x] of [['You', 0.5], ['Stats', 0.7], ['Settings', 0.9]]) { await tap(name, x, 0.94); await sleep(2500); shot(name.toLowerCase()); said(name); }
@@ -54,8 +59,7 @@ const frames = (name) => console.log('FRAMES', name, sh(`dumpsys gfxinfo ${APP}`
 sh(`dumpsys gfxinfo ${APP} reset`); await sleep(4000); frames('a Short playing'); sh(`dumpsys gfxinfo ${APP} reset`);
 { const was = await short(); await finger([[540, 1500], [540, 1450], [540, 1300], [540, 1100], [540, 950], [540, 1100], [540, 1300], [540, 1480]], 4, 'shorts-mid'); await sleep(1500); shot('shorts-let-back'); check('a Short let go half way stays', await short() === was);
   sh('input tap 540 900 & sleep 0.08; input tap 540 900'); await sleep(60); shot('shorts-heart'); await sleep(1500); }
-frames('a Short under the finger'); { const was = await short(), b = texts().filter((x) => x.t === 'Seek').at(-1)?.b; const sought = () => sh('logcat -d -s TurboViewer').split('shorts: seek').length; const n = sought();
-  if (b) { const y = b[3] - 12; await finger([[300, y], [360, y], [480, y], [600, y], [700, y], [760, y]], 4, 'shorts-seek'); await sleep(1500); shot('shorts-seek-done'); } check('the line at the bottom seeks', !!b && sought() > n && await short() === was, String(b)); }
+frames('a Short under the finger'); await line();
 sh('input swipe 500 1500 500 500 120'); shot('shorts-landing'); await sleep(2500); await state('shorts-next');
 { const was = await short(); sh('input swipe 500 500 500 1500 120'); await sleep(3500); shot('shorts-prev'); const now = await short(); check('the Short before comes back', now !== was, `${was} ${now}`); sh('input swipe 500 1500 500 500 120; input swipe 500 1500 500 500 120'); await sleep(6000); const two = await short(); check('two quick swipes go two on', two !== now && two !== was, two); shot('shorts-two-on'); }
 { const was = await short(); { const v = await page('/shorts'); if (v) await ask(v, 'clearInterval(window.__clip)'); } // the made-up clip restarts itself

@@ -5,6 +5,7 @@ on:
     branches: ['claude/**']
     paths: ['native/**', 'src/**', 'extension/**', 'android/shared/**', 'android/ci/**', '.github/workflows/native-app.yml']
   workflow_dispatch:
+    inputs: { only: { description: 'One part of the emulator run (line), or empty for all of it', default: '' } }
 permissions:
   contents: read
 jobs:
@@ -76,7 +77,7 @@ jobs:
           timeout 900 $sdk/platform-tools/adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -40 /tmp/emulator.log; exit 1; }
       - name: Use the app
         timeout-minutes: 20
-        env: { APP: turbonzl.turboviewer.android, GH_TOKEN: "${{ github.token }}" }
+        env: { APP: turbonzl.turboviewer.android, GH_TOKEN: "${{ github.token }}", ONLY: "${{ inputs.only }}" }
         run: |
           # the last web app, with a made-up history: this one has to take its place without losing anything
           gh release download v2026.12.126 -p "*-android.apk" -D old && export OLD=$(ls old/*.apk)
