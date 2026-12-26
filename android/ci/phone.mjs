@@ -52,7 +52,9 @@ export async function state(name) {
   console.log(tree.map((l) => '    ' + l.trim()).join('\n'));
 }
 export const size = () => sh('wm size').match(/(\d+)x(\d+)/).slice(1).map(Number);
-export const texts = () => { sh('uiautomator dump /sdcard/u.xml'); return [...sh('cat /sdcard/u.xml').matchAll(/<node [^>]*>/g)].map((m) => ({ t: (/ text="([^"]*)"/.exec(m[0]) || [])[1] || (/content-desc="([^"]*)"/.exec(m[0]) || [])[1], b: (/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(m[0]) || []).slice(1).map(Number) })).filter((x) => x.t); };
+// a dump that fails leaves the last one in its place, which would tell about a screen that is gone
+const dump = () => { for (let i = 0; i < 4; i++) { sh('rm -f /sdcard/u.xml'); const said = sh('uiautomator dump /sdcard/u.xml 2>&1'), x = sh('cat /sdcard/u.xml 2>/dev/null'); if (x.includes('<node')) return x; console.log('NO DUMP', said.trim().slice(0, 120)); } return ''; };
+export const texts = () => { return [...dump().matchAll(/<node [^>]*>/g)].map((m) => ({ t: (/ text="([^"]*)"/.exec(m[0]) || [])[1] || (/content-desc="([^"]*)"/.exec(m[0]) || [])[1], b: (/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(m[0]) || []).slice(1).map(Number) })).filter((x) => x.t); };
 export async function tap(label, fx, fy) {
   const [w, h] = size(), hit = texts().filter((x) => x.t === label && x.b[2] > x.b[0] && x.b[3] > x.b[1]).pop();
   const [x, y] = hit ? [(hit.b[0] + hit.b[2]) / 2, (hit.b[1] + hit.b[3]) / 2] : [w * fx, h * fy];

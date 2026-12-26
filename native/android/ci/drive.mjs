@@ -2,7 +2,7 @@
 import { APP, adb, apk, ask, clip, finish, list, ready, sh, shot, sleep, state, tap, texts } from '../../../android/ci/phone.mjs';
 const said = (name) => console.log(`  [${name}] says:`, texts().map((x) => x.t).filter(Boolean).join(' | ').slice(0, 900));
 // what the first try-out got wrong; each prints CHECK ok or CHECK WRONG
-const check = (name, ok, more = '') => console.log(ok ? 'CHECK ok   ' : 'CHECK WRONG', name, more);
+const check = (name, ok, more = '') => { console.log(ok ? 'CHECK ok   ' : 'CHECK WRONG', name, more); if (!ok) shot('wrong-' + name.replace(/\W+/g, '-').slice(0, 40)); };
 const page = async (part) => (await list()).find((v) => v.url.includes('youtube.com' + part));
 const short = async () => /shorts\/([\w-]+)/.exec((await page('/shorts'))?.url || '')?.[1] || '';
 const playing = async (part) => { const v = await page(part); return v ? await ask(v, `[...document.querySelectorAll('video')].filter(x=>!x.paused).length`) : 'no view'; };
@@ -46,7 +46,7 @@ await tap('Data', 0.6, 0.15); await sleep(1500); await tap('Choose a file', 0.25
 await tap('Change Recorded on this device', 0.94, 0.41); await sleep(1500); shot('file-menu'); await tap('New profile', 0.6, 0.55); await sleep(1500); shot('file-ask'); await tap('Cancel', 0.4, 0.6); await sleep(1000);
 // a file like Google's, of public videos: two videos, a stream, two Shorts and one that is not there. What they were is asked by itself
 writeFileSync('/tmp/watch-history.json', JSON.stringify(['aqz-KE-bpKQ', 'dQw4w9WgXcQ', 'jfKfPfyJRdk', 'JLWNwCMxe6M', 'q_OFtzg8S7M', 'aaaaaaaaaaa'].map((id, i) => ({ header: 'YouTube', title: `Watched Made-up title ${i}`, titleUrl: `https://www.youtube.com/watch?v=${id}`, subtitles: [{ name: 'Made-up channel', url: 'https://www.youtube.com/channel/UCSMOQeBJ2RAnuFungnQOxLg' }], time: new Date(Date.now() - (i + 1) * 36e5).toISOString(), products: ['YouTube'] }))));
-adb('push', '/tmp/watch-history.json', '/sdcard/Download/watch-history.json'); await tap('Choose a file', 0.25, 0.32); await sleep(5000); await tap('watch-history.json', 0.5, 0.4); await sleep(9000);
+adb('push', '/tmp/watch-history.json', '/sdcard/Download/watch-history.json'); sh('am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/watch-history.json'); await sleep(2000); await tap('Choose a file', 0.25, 0.32); check('the file is in the picker', await seen('watch-history.json')); await tap('watch-history.json', 0.5, 0.4); await sleep(9000);
 for (let i = 0; i < 3 && !texts().some((x) => x.t === 'Get channel pictures'); i++) { sh('input swipe 540 1700 540 900 300'); await sleep(1200); } shot('imported-asking');
 { const t = texts().map((x) => x.t), left = t.find((x) => /videos? left/.test(x)); check('YouTube is asked what the file does not say', !!left || t.includes('Get channel pictures'), left || 'all answered'); }
 await top(); await tap('Stats', 0.7, 0.94); await sleep(4000); shot('stats-overview'); said('stats'); sh('input swipe 540 1700 540 500 300'); await sleep(1500); shot('stats-overview-2');
@@ -103,7 +103,7 @@ sh('input swipe 540 250 540 1300 250'); await sleep(1500); await state('corner')
   move(200, 500); await sleep(1200); shot('corner-moved'); await tap('You', 0.5, 0.94); await sleep(1500); shot('corner-top-you'); await tap('Stats', 0.7, 0.94); await sleep(1200); const now = where(); check('the little player goes to another corner', now[0] < was[0] && now[1] < was[1], `${was} -> ${now}`);
   await tap('Shorts', 0.3, 0.94); await sleep(2500); shot('corner-under-shorts'); check('no little player over a Short', !where().length); await tap('Stats', 0.7, 0.94); await sleep(2000); shot('corner-after-shorts');
   check('the video is back in its corner after a Short', where()[0] === now[0] && where()[1] === now[1] && await playing('/watch') === 1, `${where()} ${await playing('/watch')}`);
-  await tap('Pause', 0.1, 0.2); console.log('paused', await seen('Play')); await tap('Shorts', 0.3, 0.94); await sleep(2500); await tap('Stats', 0.7, 0.94); await sleep(2500); check('a paused one stays paused', await playing('/watch') === 0 && !!where().length); await tap('Play', 0.1, 0.2); await sleep(1500);
+  await tap('Pause', 0.1, 0.2); console.log('paused', await seen('Play')); await tap('Shorts', 0.3, 0.94); await sleep(2500); await tap('Stats', 0.7, 0.94); await sleep(2500); { const on = await playing('/watch'), at = where(); check('a paused one stays paused', on === 0 && !!at.length, `playing ${on}, corner ${at}`); } await tap('Play', 0.1, 0.2); await sleep(1500);
   move(900, 2000); await sleep(1200); }
 await tap('Open the video', 0.75, 0.8); await sleep(1500); await state('expanded');
 { await tap('Shorts', 0.3, 0.94); await sleep(3000); check('the video is still while a Short shows', await playing('/watch') === 0); sh('input keyevent KEYCODE_BACK'); await sleep(2500); shot('watch-after-shorts');
