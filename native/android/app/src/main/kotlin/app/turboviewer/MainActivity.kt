@@ -124,6 +124,7 @@ class MainActivity : ComponentActivity() {
     private fun dark(c: Configuration) = c.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
 
     override fun onResume() { super.onResume(); model.signedIn = tube.signedIn; model.history.resumed() }
+    override fun onStop() { super.onStop(); model.history.left() }
     override fun onDestroy() { unregisterReceiver(heard); turning.disable(); model.links.stop(); model.updates.stop(); tube.destroy(); super.onDestroy() }
 
     // ---- the whole screen, and what is kept on ----

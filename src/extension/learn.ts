@@ -23,7 +23,7 @@ export function learner(on: Learning): Learner {
   async function ask(id: string, how: { url: string; mask: string; body: Rec }): Promise<unknown> {
     const r = await on.fetch(how.url, { method: 'POST', credentials: 'omit', headers: { 'Content-Type': 'application/json', 'X-Goog-FieldMask': how.mask }, body: JSON.stringify({ ...how.body, videoId: id }) });
     if (r.status >= 500) throw new Error(`YouTube answered ${r.status}`); if (!r.ok) throw new Refused(`YouTube answered ${r.status}`);
-    return r.json().catch(() => { throw new Refused('YouTube sent something else'); });
+    return r.json().catch(() => { throw new Error('not a whole answer'); });
   }
   async function kinds(): Promise<void> {
     stopKinds = false; if (busyKinds) return; busyKinds = true; let n = 0; // one that was stopped a moment ago simply goes on
