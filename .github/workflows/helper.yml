@@ -3,7 +3,7 @@ name: Helper
 on:
   push:
     branches: ['claude/**']
-    paths: ['native/helper/**', 'native/core/**', 'native/Cargo.lock', 'src/extension/helper-line.ts', 'extension/native/**', 'install.*', '.github/workflows/helper.yml']
+    paths: ['native/helper/**', 'native/core/**', 'native/Cargo.lock', 'src/extension/helper-line.ts', 'extension/native/**', 'install.*', 'extension/tryout/**', 'scripts/tryout.mjs', '.github/workflows/helper.yml']
   workflow_call:
   workflow_dispatch:
 permissions:
@@ -49,5 +49,19 @@ jobs:
           & powershell -NoProfile -ExecutionPolicy Bypass -File "$data\try.ps1"
           $m = Get-Content "$data\com.turbonzl.turboviewer.json" -Raw | ConvertFrom-Json; $m | ConvertTo-Json
           if ($m.path -ne "$data\turboviewer-helper.exe" -or $m.allowed_origins[0] -ne 'chrome-extension://abc/') { throw 'not handed over' }
+      - if: runner.os == 'Windows'
+        name: The test version, installed, asked and taken away
+        shell: powershell
+        run: |
+          $env:TV_VERSION = '2026.1.1.1'; node scripts/build.mjs; if ($LASTEXITCODE) { throw 'build' }; node scripts/tryout.mjs; if ($LASTEXITCODE) { throw 'tryout' }
+          $h = "$env:LOCALAPPDATA\TurboViewer\history"; New-Item -ItemType Directory -Force $h | Out-Null
+          [IO.File]::WriteAllText("$h\turboviewer-history.json", '{"format":"turboviewer-backup","version":2,"watches":[{"id":"a","ts":1760000000000,"ms":60000,"videoId":"aaaaaaaaaaa","title":"T","channel":"C","source":"extension","exact":true}]}')
+          $f = (Resolve-Path dist\turboviewer-test-windows.tar.gz).Path; & .\dist\install-test.ps1 -File $f; & .\dist\install-test.ps1 -File $f
+          $d = "$env:USERPROFILE\TurboViewer-test\TurboViewer"; $m = Get-Content "$d\com.turbonzl.turboviewer_test.json" -Raw | ConvertFrom-Json
+          if (-not (Test-Path "$d\history.db") -or $m.path -ne "$d\start.cmd" -or -not (Test-Path "$d\extension\manifest.json")) { throw 'not installed' }
+          if (Test-Path "$env:LOCALAPPDATA\TurboViewer\history.db") { throw 'it wrote into the usual folder' }
+          node -e "const c=require('child_process').spawn(process.argv[1],['chrome-extension://x/'],{shell:true});const b=Buffer.from(JSON.stringify({type:'db',n:1,op:'watchesPage',args:[null]}));const l=Buffer.alloc(4);l.writeUInt32LE(b.length);c.stdin.write(Buffer.concat([l,b]));let o=Buffer.alloc(0);c.stdout.on('data',(x)=>{o=Buffer.concat([o,x]);if(o.length>4&&o.length>=4+o.readUInt32LE(0)){const t=o.subarray(4).toString();console.log(t);process.exit(JSON.parse(t).value.total===1?0:1)}});setTimeout(()=>process.exit(2),15000)" "$d\start.cmd"; if ($LASTEXITCODE) { throw 'the helper did not answer through start.cmd' }
+          Get-Process turboviewer-helper -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 1
+          & .\dist\install-test.ps1 -Remove; if (Test-Path $d) { throw 'not removed' }
       - uses: actions/upload-artifact@v4
         with: { name: "helper-${{ runner.os }}", path: native/helper-bin }
