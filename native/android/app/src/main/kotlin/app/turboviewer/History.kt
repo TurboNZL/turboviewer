@@ -2,6 +2,7 @@ package app.turboviewer
 
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -12,11 +13,13 @@ import java.util.zip.ZipInputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -87,6 +90,7 @@ class History(private val m: Model) {
     /** Whether YouTube is being asked what the imported watches were: "on", "wait" (it wants a pause), "offline", or "". */
     var asking by mutableStateOf(""); private set
     private var ask: Job? = null
+    private val back = Channel<Unit>(Channel.CONFLATED)
     /** Asks what the core wants to know next, a few videos at a time, until nothing is left or the person stops it; every answer is written down at once, so it goes on where it was. */
     fun learn() {
         if (ask?.isActive == true) return
@@ -98,23 +102,34 @@ class History(private val m: Model) {
                     if (until > now) { asking = "wait"; delay(minOf(until - now, PAUSE)); continue }
                     val next = data.ask("toAsk", json("limit" to 8)); val ids = next.optJSONArray("ids").words(); if (ids.isEmpty()) break
                     asking = "on"
-                    val got = try { coroutineScope { ids.map { id -> async(Dispatchers.IO) { id to player(id, next.getJSONObject("how")) } }.awaitAll() } } catch (e: CoreError) { emptyList() } catch (e: java.io.IOException) { asking = "offline"; delay(60_000); continue }
+                    val got = try { coroutineScope { ids.map { id -> async(Dispatchers.IO) { id to player(id, next.getJSONObject("how")) } }.awaitAll() } } catch (e: CoreError) { Log.i("TurboViewer", "sorting: ${e.message}"); emptyList() } catch (e: java.io.IOException) {
+                        Log.i("TurboViewer", "sorting: no connection (${e.javaClass.simpleName}), ${if (hidden) "until the app is back" else "again in $again ms"}"); asking = "offline"
+                        if (hidden) back.receive() else { withTimeoutOrNull(again) { back.receive() }; again = minOf(again * 2, 60_000L) }; continue
+                    }
+                    again = SOON
                     // no answer about any of them, or a plain "slow down": leave YouTube alone for an hour
-                    if (got.isEmpty() || data.ask("said", json("answers" to JSONObject().apply { got.forEach { (id, a) -> put(id, a) } })).optBoolean("stop")) { data.keep("askWait", System.currentTimeMillis() + PAUSE); continue }
-                    if (++n % 10 == 0) data.changed()
+                    if (got.isEmpty() || data.ask("said", json("answers" to JSONObject().apply { got.forEach { (id, a) -> put(id, a) } })).optBoolean("stop")) { Log.i("TurboViewer", "sorting: YouTube wants a pause"); data.keep("askWait", System.currentTimeMillis() + PAUSE); continue }
+                    if (++n % 4 == 0) data.changed()
                     delay(1200)
                 }
                 if (n > 0) { tried { data.ask("heal") }; data.changed() }
             } catch (e: CoreError) { error = e.message.orEmpty() } finally { asking = "" }
         }
     }
+    /** How long until YouTube is tried again when it cannot be reached: soon at first, then less and less often. */
+    private var again = SOON
+    /** The app is on screen again. Android cuts a hidden app off from the network and gives it back a moment after this: tried at once, and soon again. */
+    fun resumed() { hidden = false; again = SOON; back.trySend(Unit) }
+    fun left() { hidden = true }
+    private var hidden = false
     fun stopLearning() { ask?.cancel(); data.changed() }
     private fun player(id: String, how: JSONObject): JSONObject {
         val c = URL(how.text("url")).openConnection() as HttpURLConnection
         c.connectTimeout = 8000; c.readTimeout = 10_000; c.requestMethod = "POST"; c.doOutput = true; c.setRequestProperty("Content-Type", "application/json"); c.setRequestProperty("X-Goog-FieldMask", how.text("mask"))
         c.outputStream.use { it.write(JSONObject(how.getJSONObject("body").toString()).put("videoId", id).toString().toByteArray()) }
-        if (c.responseCode != 200) { c.errorStream?.use { it.readBytes() }; if (c.responseCode >= 500) throw java.io.IOException("YouTube answered ${c.responseCode}"); throw CoreError("YouTube answered ${c.responseCode}") }
-        return try { JSONObject(c.inputStream.use { it.readBytes() }.decodeToString()) } catch (e: org.json.JSONException) { throw CoreError("YouTube sent something else") }
+        // only a plain no is YouTube's own: -1 and a half answer are a connection that was cut
+        val code = c.responseCode; if (code != 200) { c.errorStream?.use { it.readBytes() }; if (code in 400..499) throw CoreError("YouTube answered $code"); throw java.io.IOException("YouTube answered $code") }
+        return try { JSONObject(c.inputStream.use { it.readBytes() }.decodeToString()) } catch (e: org.json.JSONException) { throw java.io.IOException("not a whole answer") }
     }
 
     var checking by mutableStateOf(""); private set
@@ -151,5 +166,5 @@ class History(private val m: Model) {
             ""
         } finally { disconnect() }
     }
-    private companion object { const val PAUSE = 3_600_000L; val OG = Regex("<meta[^>]+property=[\"']og:image[\"'][^>]+content=[\"'](https://yt3\\.(?:ggpht|googleusercontent)\\.com/[^\"']+)[\"']", RegexOption.IGNORE_CASE) }
+    private companion object { const val PAUSE = 3_600_000L; const val SOON = 2000L; val OG = Regex("<meta[^>]+property=[\"']og:image[\"'][^>]+content=[\"'](https://yt3\\.(?:ggpht|googleusercontent)\\.com/[^\"']+)[\"']", RegexOption.IGNORE_CASE) }
 }

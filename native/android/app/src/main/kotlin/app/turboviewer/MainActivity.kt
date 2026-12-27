@@ -123,7 +123,8 @@ class MainActivity : ComponentActivity() {
     fun entry(name: String, on: Boolean) = packageManager.setComponentEnabledSetting(entryName(name), if (on) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
     private fun dark(c: Configuration) = c.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
 
-    override fun onResume() { super.onResume(); model.signedIn = tube.signedIn }
+    override fun onResume() { super.onResume(); model.signedIn = tube.signedIn; model.history.resumed() }
+    override fun onStop() { super.onStop(); model.history.left() }
     override fun onDestroy() { unregisterReceiver(heard); turning.disable(); model.links.stop(); model.updates.stop(); tube.destroy(); super.onDestroy() }
 
     // ---- the whole screen, and what is kept on ----

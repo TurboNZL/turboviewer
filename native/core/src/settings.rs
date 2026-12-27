@@ -5,7 +5,7 @@ use serde_json::{json, Map, Value};
 use turbo_screens::*;
 
 /// The settings this screen reads, as the host stores them.
-pub const KEYS: [&str; 11] = ["opens", "look", "nativeLook", "thumbs", "channelPics", "recordOff", "device", "account", "pairedDevices", "autoUpdate", "askOff"];
+pub const KEYS: [&str; 12] = ["opens", "nav", "look", "nativeLook", "thumbs", "channelPics", "recordOff", "device", "account", "pairedDevices", "autoUpdate", "askOff"];
 
 /// What a backup holds besides the history: every setting but this device's name and the devices it is paired with.
 const SAVED: [&str; 6] = ["look", "nativeLook", "thumbs", "channelPics", "recordOff", "account"];
@@ -29,6 +29,8 @@ pub fn restore(v: &Value, kept: &Value) -> Vec<Deed> {
 pub const TABS: [(&str, &str); 4] = [("appearance", "Appearance"), ("youtube", "YouTube"), ("data", "Data"), ("devices", "Devices")];
 /// On a computer Settings also holds the plugins; there the engine draws the page for the looks itself.
 const MORE: (&str, &str) = ("plugins", "Plugins");
+/// Where the computer's page has its navigation: the same entries either way.
+const NAVS: [(&str, &str); 2] = [("rail", "Side rail"), ("dock", "Bottom dock")];
 const OPENS: [(&str, &str); 3] = [("youtube", "YouTube"), ("twitch", "Twitch"), ("settings", "Settings")];
 pub const QUALITIES: [(&str, &str); 9] = [("auto", "Auto"), ("hd2160", "4K"), ("hd1440", "1440p"), ("hd1080", "1080p"), ("hd720", "720p"), ("large", "480p"), ("medium", "360p"), ("small", "240p"), ("tiny", "144p")];
 
@@ -90,7 +92,7 @@ impl World<'_> {
     }
     /// The engine's appearance panel: how it looks, then the look, then the colours.
     fn appearance(&self) -> Section {
-        if self.desk() { return section("appearance", "Appearance", vec![own("looks"), own("packs")]).wide(); }
+        if self.desk() { return section("appearance", "Appearance", vec![own("looks"), text(Tone::Title, "Navigation"), choices(&NAVS, or(s(self.kept, "nav"), "rail"), act("nav")), own("packs")]).wide(); }
         let (worn, follow) = self.worn(); let dark = worn["dark"] == true; let all = self.app["palettes"].as_array().cloned().unwrap_or_default(); let words = |l: &[&str]| l.iter().map(|x| x.to_string()).collect();
         section("appearance", "Appearance", vec![
             Part::LookSample { search: "Search YouTube".into(), button: "Subscribe".into(), title: "Up next".into(), lines: [("How bridges are built", "12:40"), ("A walk in the rain", "1:02:11"), ("Bread in five steps", "8:15")].map(|(a, b)| (a.into(), b.into())).into(), menu: words(&["Watch later", "Play next", "Share"]) },
@@ -107,7 +109,7 @@ impl World<'_> {
         section("entries", "Icons on the home screen", vec![own("YouTube", "entryYouTube"), own("Twitch", "entryTwitch"), quiet("Each opens its own part. While YouTube has its icon, TurboViewer’s own opens these settings. The launcher can take a moment.")])
     }
     fn about(&self) -> Section {
-        let mut t = format!("TurboViewer {}. It holds {}.", s(self.app, "version"), watches(self.watches.len()));
+        let mut t = format!("TurboViewer {}.", s(self.app, "version")); if !self.watches.is_empty() { t += &format!(" It holds {}.", watches(self.watches.len())); }
         if self.unread > 0 { t += &format!(" {} could not be read; they are kept as they are.", watches(self.unread)); }
         let up = &self.app["update"]; let to = s(up, "version"); let look = |l: &str| button(l, act("update").of(json!(false))).part();
         let mut p = vec![quiet(t)];
@@ -184,7 +186,7 @@ impl World<'_> {
         let left = books::to_ask(self.watches).len(); let now = s(self.app, "checking"); let off = self.flag("askOff", false);
         let mut p = vec![quiet(format!("Google’s file does not say what was a Short or a stream, and has no channel pictures. YouTube is asked about each video once, slowly, newest first, while {} is open.", if self.desk() { "the browser" } else { "the app" }))];
         if left > 0 {
-            let n = if left == 1 { "1 video left".to_string() } else { format!("{} videos left", thousands(left)) };
+            let n = match books::told(self.watches) { 0 if left == 1 => "1 video left".to_string(), 0 => format!("{} videos left", thousands(left)), 1 => format!("1 video sorted, {} left", thousands(left)), done => format!("{} videos sorted, {} left", thousands(done), thousands(left)) };
             p.push(match (off, s(self.app, "asking")) { (true, _) => quiet(format!("Stopped, {n}")), (_, "on") => Part::Busy { text: n }, (_, "wait") => quiet(format!("YouTube wants a pause. It goes on within the hour, {n}")), (_, "offline") => quiet(format!("YouTube cannot be reached. It tries again by itself, {n}")), _ => quiet(n) });
         }
         if !now.is_empty() { p.push(Part::Busy { text: now.into() }); }
@@ -254,6 +256,7 @@ impl World<'_> {
             "tone" => skin(&[("palette", self.twin(&self.worn().0, value != "light")["id"].clone()), ("follow", json!(false))]),
             "follow" => skin(&[("palette", self.worn().0["id"].clone()), ("follow", json!(of == true))]),
             "opens" => keep("opens", value.clone()),
+            "nav" => keep("nav", value.clone()),
             "ownPlayer" => look(&|l| { l.insert("ownPlayer".into(), json!(on)); l.insert("playerChosen".into(), json!(true)); }),
             "tint" => look(&|l| { l.insert("page".into(), json!(if on { "app" } else { "off" })); }),
             "quality" => look(&|l| { l.insert("quality".into(), value.clone()); }),
