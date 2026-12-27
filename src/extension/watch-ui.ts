@@ -430,7 +430,7 @@ function cact(o: { act: string; cid?: string; text?: string }, then: (r: { ok: b
   setTimeout(() => { if (acting.delete(n)) then({ ok: false, why: 'refused' }); }, 45_000);
 }
 function writeBox(into: HTMLElement, cid: string, words: string, before = false): void {
-  const old = into.querySelector<HTMLElement>(':scope > .tw-c-write'); if (old) { old.querySelector('textarea')!.focus(); return; }
+  const old = into.querySelector<HTMLElement>(':scope > .tw-c-write'); if (old) { if (cid) old.querySelector('textarea')!.focus(); return; } // the box for a new comment is only there: a list that comes in again must not put the cursor in it
   const f = document.createElement('form'); f.className = 'tw-c-write';
   f.innerHTML = `<textarea class="input" rows="1" maxlength="10000" placeholder="${words}" aria-label="${words}"></textarea><div class="tw-c-wb" hidden><button type="button" class="btn btn-ghost">Cancel</button><button type="submit" class="btn btn-accent">${cid ? 'Reply' : 'Comment'}</button></div>`;
   const t = f.querySelector('textarea')!, bs = f.querySelector<HTMLElement>('.tw-c-wb')!, go = f.querySelector<HTMLButtonElement>('[type=submit]')!;
@@ -594,7 +594,7 @@ if (isDesk()) {
   const bell = document.createElement('button'); bell.type = 'button'; bell.id = 'bell'; bell.className = 'btn btn-ghost tw-bell'; bell.setAttribute('aria-label', 'Notifications'); bell.title = 'Notifications';
   bell.innerHTML = svg('<path d="M10.27 21a2 2 0 0 0 3.46 0"/><path d="M3.26 15.33A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.67C19.41 13.96 18 12.5 18 8A6 6 0 0 0 6 8c0 4.5-1.41 5.96-2.74 7.33"/>', 22) + '<span class="tw-bell-n" hidden></span>';
   const nw = window as unknown as { __tvNotes?: (r: DOMRect) => void; __tvNotesCount?: (n: number) => void };
-  bell.addEventListener('click', () => setTimeout(() => nw.__tvNotes?.(bell.getBoundingClientRect()), 0)); // after this click has passed the page, which closes an open panel
+  bell.addEventListener('click', () => nw.__tvNotes?.(bell.getBoundingClientRect()));
   nw.__tvNotesCount = (n) => { const c = bell.querySelector('span')!; c.hidden = !n; c.textContent = n > 9 ? '9+' : String(n); };
   top.appendChild(bell);
   f.addEventListener('submit', (e) => {
