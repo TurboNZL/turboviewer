@@ -186,6 +186,7 @@ class Model(val act: MainActivity, val data: Data, val scope: CoroutineScope) : 
 
     override fun watch(json: String) {
         val o = JSONObject(json); if (!o.optBoolean("on")) return
+        if (opening.isNotEmpty() && o.optBoolean("old")) return // the address is the new video's, the player still has the last one: the picture of the new one stays over it
         val p = Playing.of(o); val ended = p.ended && !watching.ended && watching.id == p.id
         if (p.id != watching.id && p.id.isNotEmpty()) { if (about?.id != p.id) about = null; if (thread.id != p.id) thread = Talk(p.id) }
         watching = p
