@@ -7,6 +7,11 @@
 import { shortCount } from './numbers.ts';
 
 /** cid: YouTube's id of the comment, and whether you liked or disliked it (24 Dec). pinned: the channel pinned it; hearted: the creator gave it a heart; creator: written by the video's channel; rt: the token that loads its replies (round 23). */
+/** YouTube gives some old accounts no name: what their channel's address calls them (/user/Name, /@handle), else that they have none. */
+function nameless(go: unknown): string {
+  const url = JSON.stringify(go ?? null).match(/"canonicalBaseUrl":"\/(?:user\/|c\/|(?=@))([^"\/\\]{1,60})"/);
+  return url ? url[1] : 'No name';
+}
 export interface Comment { author: string; text: string; likes: string; when: string; avatar: string; replies: string; pinned?: boolean; hearted?: boolean; creator?: boolean; rt?: string; cid?: string; liked?: boolean; disliked?: boolean }
 export interface CommentPage { items: Comment[]; next: string; count: string }
 
@@ -86,7 +91,7 @@ export function parseComments(resp: unknown): CommentPage {
     if (!text) return null;
     const hearted = tb.heartState === 'TOOLBAR_HEART_STATE_HEARTED' || (isObj(tb.heartState) && tb.heartState.hearted === true);
     const cid = typeof pr.commentId === 'string' && /^[\w.-]{10,130}$/.test(pr.commentId) ? pr.commentId : '', st = states.get(typeof pr.toolbarStateKey === 'string' ? pr.toolbarStateKey : '') ?? '';
-    return { ...(cid ? { cid } : {}), ...(/_LIKED$/.test(st) ? { liked: true } : /_DISLIKED$/.test(st) ? { disliked: true } : {}), author: textOf(au.displayName), text, likes: shortCount(textOf(tb.likeCountNotliked) || textOf(tb.likeCountLiked)), when: textOf(pr.publishedTime), avatar: safePicture(au.avatarThumbnailUrl), replies: shortCount(textOf(tb.replyCount)), pinned: !!textOf(pr.pinnedText), hearted, creator: au.isCreator === true };
+    return { ...(cid ? { cid } : {}), ...(/_LIKED$/.test(st) ? { liked: true } : /_DISLIKED$/.test(st) ? { disliked: true } : {}), author: textOf(au.displayName) || nameless(au.channelCommand), text, likes: shortCount(textOf(tb.likeCountNotliked) || textOf(tb.likeCountLiked)), when: textOf(pr.publishedTime), avatar: safePicture(au.avatarThumbnailUrl), replies: shortCount(textOf(tb.replyCount)), pinned: !!textOf(pr.pinnedText), hearted, creator: au.isCreator === true };
   };
   const fromRenderer = (r: Obj): Comment | null => {
     const text = textOf(r.contentText);
@@ -97,7 +102,7 @@ export function parseComments(resp: unknown): CommentPage {
     const btns = isObj(r.actionButtons) && isObj(r.actionButtons.commentActionButtonsRenderer) ? r.actionButtons.commentActionButtonsRenderer : {};
     const pressed = (k: string) => { const b = btns[k]; return isObj(b) && isObj(b.toggleButtonRenderer) && b.toggleButtonRenderer.isToggled === true; };
     const cid = typeof r.commentId === 'string' && /^[\w.-]{10,130}$/.test(r.commentId) ? r.commentId : '';
-    return { ...(cid ? { cid } : {}), ...(pressed('likeButton') ? { liked: true } : pressed('dislikeButton') ? { disliked: true } : {}), author: textOf(r.authorText), text, likes: shortCount(textOf(r.voteCount)), when: textOf(r.publishedTimeText), avatar: lastThumb(r.authorThumbnail), replies: shortCount(textOf(r.replyCount)), pinned: !!r.pinnedCommentBadge, hearted, creator: r.authorIsChannelOwner === true };
+    return { ...(cid ? { cid } : {}), ...(pressed('likeButton') ? { liked: true } : pressed('dislikeButton') ? { disliked: true } : {}), author: textOf(r.authorText) || nameless(r.authorEndpoint), text, likes: shortCount(textOf(r.voteCount)), when: textOf(r.publishedTimeText), avatar: lastThumb(r.authorThumbnail), replies: shortCount(textOf(r.replyCount)), pinned: !!r.pinnedCommentBadge, hearted, creator: r.authorIsChannelOwner === true };
   };
   const seen = new Set<string>();
   walk(resp, (o, path) => {

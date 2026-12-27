@@ -1167,9 +1167,10 @@ function feedStateHtml(): string {
   }
 }
 /** A screen from the app shell (extension): its last in-page tab, Home's list, or YouTube's Shorts in a new tab. */
+const videoUp = (): boolean => { const c = document.documentElement.classList; return c.contains('tv-desk-watch') && !c.contains('tv-desk-mini'); };
 /** The search bar and the navigation stay on screen over the video page: using them sends the video to the corner. True when it did. */
 function videoToCorner(): boolean {
-  const c = document.documentElement.classList; if (!c.contains('tv-desk-watch') || c.contains('tv-desk-mini')) return false;
+  if (!videoUp()) return false;
   (window as unknown as { __tvDeskUi?: (k: string, m: unknown) => void }).__tvDeskUi?.('watch', { t: 'cmd', j: '{"a":"mini"}' });
   return true;
 }
@@ -1992,10 +1993,11 @@ function morph(el: HTMLElement, html: string): void {
 /** The extension's side bar and tab bar (the engine's .bt-side/.bt-nav and .bt-tabbar/.bt-tab): built once, then only the chosen entry moves. */
 function drawNav(screen: Screen): void {
   if (!inExtension()) return;
+  const lit = videoUp() ? null : screen; // a video is none of these screens
   for (const [id, kind] of [['sideNav', 'nav'], ['tabbar', 'tab']] as const) {
     const box = $(id);
-    if (!box.querySelector('[data-screen]')) { box.insertAdjacentHTML('beforeend', navItems(kind, screen)); placeIndicator(box); }
-    else setActive(box, screen);
+    if (!box.querySelector('[data-screen]')) { box.insertAdjacentHTML('beforeend', navItems(kind, lit)); placeIndicator(box); }
+    else setActive(box, lit);
   }
 }
 const applyKind = () => filterWatches(visible(), { ...state.filter, range: 'all', minMs: 0 }); // the range and length are applied inside computeStats
@@ -2376,7 +2378,7 @@ function wire(): void {
   sendProbe('start');
   window.addEventListener('error', (e) => tell(`error: ${String(e.message).slice(0, 160)}`));
   window.addEventListener('unhandledrejection', (e) => tell(`error: ${String((e as PromiseRejectionEvent).reason).slice(0, 160)}`));
-  if (inExtension()) { document.body.classList.add('tv-ext'); const bar = $('deskBar'); bar.innerHTML = searchForm(); bar.hidden = false; wearKeptNav(); }
+  if (inExtension()) { document.body.classList.add('tv-ext'); const bar = $('deskBar'); bar.innerHTML = searchForm(); bar.hidden = false; wearKeptNav(); let was = false; new MutationObserver(() => { if (videoUp() !== was) { was = !was; drawNav(screenOf(state.tab)); } }).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] }); }
   if (framed) document.body.classList.add('tv-framed');
   // Home needs no history: draw it (and take taps) before the history loads, which takes seconds with tens of thousands of watches on a phone.
   // The app opens straight to Home since round 13 and showed a blank page until then (owner: "nothing is loading").

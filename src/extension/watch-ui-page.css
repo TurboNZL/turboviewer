@@ -246,15 +246,13 @@ html:not(.tw-desk) .tw-stage.tw-busy-on .tw-play { visibility: hidden; } /* on a
 .tw-c-say { font-size: 12.5px; color: hsl(var(--accent)); padding: 4px 0; }
 
 /* (26 Dec) On a computer the page's own search bar and navigation stay over this screen (stats.css), and its background shows through: this screen draws the video, the
-   column under it and Up next, and nothing under the dock (--tvb is the strip the dock floats in, 0 beside the rail). */
+   column under it and Up next. The player ends above the dock (--tvb is the strip it floats in, 0 beside the rail); the rest passes behind it. */
 html.tw-desk .tw-top { display: none; }
 html.tw-desk .tw-stage:not(.tw-fs-mode):not(.tw-mini-mode) .tw-video { box-shadow: none; border-radius: var(--radius-lg, 18px); }
 html.tw-desk .tw-stage.tw-wide:not(.tw-mini-mode):not(.tw-fs-mode), html.tw-desk .tw-scroll { background: transparent; }
-html.tw-desk :is(.tw-scroll, .tw-side) { bottom: var(--tvb, 0px); scrollbar-width: none; }
+html.tw-desk :is(.tw-scroll, .tw-side) { bottom: 0; padding-bottom: calc(var(--tvb, 0px) + 24px); scrollbar-width: none; } /* they pass behind the dock; the end of them can be scrolled clear of it */
 html.tw-desk #dsheet.tw-wide { bottom: calc(var(--tvb, 0px) + 12px); animation: tw-over .22s ease; }
 @keyframes tw-over { from { transform: translateX(110%); } }
-/* what reaches the strip fades out instead of being cut */
-html.tw-desk :is(.tw-scroll, .tw-side) { -webkit-mask-image: linear-gradient(#000 calc(100% - min(28px, var(--tvb, 0px))), transparent); mask-image: linear-gradient(#000 calc(100% - min(28px, var(--tvb, 0px))), transparent); }
 html.tw-desk .tw-stat b { font-size: 16px; white-space: nowrap; line-height: 1.5; }
 html.tw-desk .tw-info { padding: 14px 2px 0; }
 html.tw-desk .tw-title { font-size: 1.35rem !important; }

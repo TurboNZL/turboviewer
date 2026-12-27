@@ -90,4 +90,9 @@ describe('pinned comments, creator hearts and replies (round 23, made-up shapes)
     const old = (k: string) => ({ commentThreadRenderer: { comment: { commentRenderer: { commentId: id, contentText: { simpleText: 'hi' }, authorText: { simpleText: 'A' }, actionButtons: { commentActionButtonsRenderer: { [k]: { toggleButtonRenderer: { isToggled: true } } } } } } } });
     expect(parseComments(old('dislikeButton')).items[0]).toMatchObject({ cid: id, disliked: true });
   });
+  it('names someone YouTube gives no name by their channel’s address', () => {
+    const by = (author: object) => parseComments({ frameworkUpdates: { entityBatchUpdate: { mutations: [{ entityKey: 'c1', payload: { commentEntityPayload: { properties: { commentKey: 'c1', content: { content: 'hi' } }, author: { displayName: '', ...author }, toolbar: {} } } }] } } }).items[0].author;
+    const at = (u: string) => ({ channelCommand: { innertubeCommand: { browseEndpoint: { canonicalBaseUrl: u } } } });
+    expect(by(at('/user/MadeUpName'))).toBe('MadeUpName'); expect(by(at('/@made-up'))).toBe('@made-up'); expect(by({})).toBe('No name'); expect(by(at('/channel/UCxxxxxxxxxxxxxxxxxxxxxx'))).toBe('No name');
+  });
 });

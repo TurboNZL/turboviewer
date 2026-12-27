@@ -463,6 +463,12 @@ function writeBox(into: HTMLElement, cid: string, words: string, before = false)
   if (before) into.prepend(f); else into.appendChild(f);
   if (cid) t.focus();
 }
+// the bottom dock floats over the page: a box one writes in comes clear of it
+list.addEventListener('focusin', (e) => {
+  const f = (e.target as HTMLElement).closest('form'), sc = $('scroll'); if (!f || !wide) return;
+  const over = f.getBoundingClientRect().bottom + 70 - (innerHeight - frameNow().b); // 70: its buttons, which come with the first press
+  if (over > 0) sc.scrollBy({ top: over, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+});
 list.addEventListener('click', (e) => {
   const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-cact]'), art = b?.closest<HTMLElement>('.tw-c[data-cid]'); if (!b || !art) return;
   const cid = art.dataset.cid!, body = art.querySelector<HTMLElement>('.tw-c-body')!, act = b.dataset.cact!;
