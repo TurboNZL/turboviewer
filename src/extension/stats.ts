@@ -670,16 +670,21 @@ const actWaiting = new Map<number, string>();
 /** Watch later, Liked videos and other lists as TurboViewer's own screen under You (round 23, owner), instead of YouTube's page. */
 let list: null | { id: string; title: string; cards: FeedCard[]; state: 'loading' | 'ok' | 'failed'; why: string; q?: string; page?: string; path?: string; more?: boolean } = null;
 const LIST_NAMES: Record<string, string> = { WL: 'Watch later', LL: 'Liked videos' };
+/** On a computer: the list on screen, or its next part, asked of YouTube by its own page underneath. */
+function askList(a: 'list' | 'page' | 'more'): void {
+  const l = list!, n = ++actSeq; actWaiting.set(n, (a === 'more' ? 'more:' : 'list:') + l.id);
+  toHost({ tvAct: { a, id: l.id, n } });
+  setTimeout(() => { if (!actWaiting.delete(n) || list !== l) return; if (l.state === 'loading') { l.state = 'failed'; l.why = 'no answer'; } rerenderYou(); }, 15_000);
+}
 function openList(id: string): boolean {
   if (!/^[\w-]{2,64}$/.test(id)) return false;
   const nat = appNative();
   if (!framed && !nat?.loadList) return false; // TurboViewer in its own tab: YouTube's page, as before
+  if (!nat) { videoToCorner(); if (state.tab !== 'you') { listFrom = state.tab === 'home' ? 'home' : 'you'; state.tab = 'you'; } }
   list = { id, title: LIST_NAMES[id] ?? 'Playlist', cards: [], state: 'loading', why: '' };
   if (nat?.loadList) { list.page = 'playlist'; if (!nat.loadList(id)) return false; waitList(); }
   else {
-    const n = ++actSeq; actWaiting.set(n, 'list:' + id);
-    toHost({ tvAct: { a: 'list', id, n } });
-    setTimeout(() => { if (actWaiting.delete(n) && list?.id === id && list.state === 'loading') { list.state = 'failed'; list.why = 'no answer'; rerenderYou(); } }, 15_000);
+    list.page = 'playlist'; askList('list');
   }
   jumpTop(); rerenderYou();
   return true;
@@ -703,6 +708,8 @@ function rerenderYou(): void { if (state.tab === 'you') render(); }
 /** The app: a list YouTube never sent says so instead of loading for ever. */
 let listFrom: Tab = 'you'; // the screen a list was opened from: Back returns there (a channel or a search opened on Home went to You)
 function closeList(): void { list = null; state.tab = listFrom; listFrom = 'you'; render(); jumpTop(); }
+/** The cards that belong in the list on screen; a channel's own videos carry its name. */
+function ofList(c: FeedCard[]): FeedCard[] { const l = list!; return c.filter((x) => l.page === 'playlists' || x.kind !== 'playlist').map((x) => (l.page === 'channel' && !x.channel ? { ...x, channel: l.title } : x)); }
 function waitList(): void { const l = list; setTimeout(() => { if (l && list === l && l.state === 'loading') { l.state = 'failed'; l.why = 'no answer'; rerenderYou(); } }, 20_000); }
 /** The app (Android): YouTube's hidden page has the list now, or more of it */
 (window as unknown as { __tvList?: (page?: string) => void }).__tvList = (page) => {
@@ -714,7 +721,7 @@ function waitList(): void { const l = list; setTimeout(() => { if (l && list ===
   try {
     const o = JSON.parse(appNative()?.feed?.(l.page) || '{}') as { cards?: unknown; more?: unknown }, c = cleanCards(o.cards);
     if (!c) return;
-    l.cards = c.filter((x) => l.page === 'playlists' || x.kind !== 'playlist').map((x) => (l.page === 'channel' && !x.channel ? { ...x, channel: l.title } : x));
+    l.cards = ofList(c);
     l.more = !!o.more; l.state = 'ok'; rerenderYou();
   } catch { /* keep waiting */ }
 };
@@ -730,7 +737,14 @@ function openPath(path: string, title = ''): void {
   if (!path.startsWith('/')) return;
   const pl = /^\/playlist\?(?:.*&)?list=([\w-]{2,64})/.exec(path)?.[1];
   if (pl && openList(pl)) { if (nat) showYou(); if (title && list && !LIST_NAMES[pl]) { list.title = title; render(); } return; }
-  if (!nat?.openYoutube) { openYoutube(path); return; }
+  if (!nat?.openYoutube) {
+    const ch = CHANNEL_PATH.exec(path)?.[0], own = /^\/feed\/(subscriptions|playlists)\b/.exec(path)?.[1];
+    if (!framed || !(ch || own)) { openYoutube(path); return; }
+    videoToCorner(); // first: it puts Home round the corner player
+    if (state.tab !== 'you') { listFrom = state.tab === 'home' ? 'home' : 'you'; state.tab = 'you'; }
+    list = { id: ch ?? '/feed/' + own, title: title || (own ? OWN_PAGES[own]! : channelName(ch!)), cards: [], state: 'loading', why: '', page: ch ? 'channel' : own, path };
+    askList('page'); jumpTop(); render(); return;
+  }
   if (/^\/(watch\?|shorts(\/|$)|$)/.test(path)) { nat.openYoutube(path); return; }
   const q = /^\/results\?(?:.*&)?search_query=([^&]+)/.exec(path)?.[1];
   if (q) { let text = q; try { text = decodeURIComponent(q.replace(/\+/g, ' ')); } catch { /* as it is */ } if (openSearch(text)) return; }
@@ -871,11 +885,19 @@ if (!inExtension() && !embed) { const s = document.createElement('script'); s.sr
 onHost((data) => {
   const d = data as { tvActDone?: { n?: number; ok?: boolean; why?: string }; tvQueued?: number } | null;
   const was = d?.tvActDone ? actWaiting.get(Number(d.tvActDone.n)) : undefined;
+  if (d?.tvActDone && was?.startsWith('more:') && actWaiting.delete(Number(d.tvActDone.n))) {
+    const r = d.tvActDone as { ok?: boolean; cards?: unknown; more?: unknown };
+    if (list && 'more:' + list.id === was) {
+      const l = list, have = new Set(l.cards.map((c) => c.kind + c.id)), c = r.ok ? ofList(cleanCards(r.cards) ?? []).filter((x) => !have.has(x.kind + x.id)) : [];
+      l.cards = [...l.cards, ...c]; l.more = r.ok === true && r.more === true; rerenderYou();
+    }
+    return;
+  }
   if (d?.tvActDone && was?.startsWith('list:') && actWaiting.delete(Number(d.tvActDone.n))) {
-    const r = d.tvActDone as { ok?: boolean; why?: string; cards?: unknown; title?: unknown };
+    const r = d.tvActDone as { ok?: boolean; why?: string; cards?: unknown; title?: unknown; more?: unknown };
     if (list && 'list:' + list.id === was) {
       const c = r.ok ? cleanCards(r.cards) : null;
-      if (c) { list.cards = c.filter((x) => x.kind !== 'playlist'); list.state = 'ok'; if (typeof r.title === 'string' && r.title && !LIST_NAMES[list.id]) list.title = r.title.slice(0, 120); }
+      if (c) { if (typeof r.title === 'string' && r.title && !LIST_NAMES[list.id]) list.title = r.title.slice(0, 120); list.cards = ofList(c); list.more = r.more === true; list.state = 'ok'; }
       else { list.state = 'failed'; list.why = String(r.why ?? ''); }
       rerenderYou();
     }
@@ -2183,7 +2205,7 @@ function wire(): void {
       if (pa) { packs.input = (document.getElementById('packIn') as HTMLInputElement | null)?.value.trim() ?? ''; await packAdd(pa.dataset.packAdd || packs.input); return; }
       if (pd) { packs.msg = themes.packs.remove(pd.dataset.packDrop!) ? 'Removed.' : 'It was not there any more.'; render(); return; } }
     if ((e.target as HTMLElement).closest('[data-list-back]')) { closeList(); return; }
-    { const lm = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-list-more]'); if (lm) { lm.textContent = 'Loading…'; lm.disabled = true; appNative()?.listMore?.(); setTimeout(() => { if (lm.isConnected && lm.disabled) { lm.textContent = 'Nothing new yet. Try again'; lm.disabled = false; } }, 8000); return; } }
+    { const lm = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-list-more]'); if (lm) { lm.textContent = 'Loading…'; lm.disabled = true; const nat = appNative(); if (nat) nat.listMore?.(); else if (list) askList('more'); setTimeout(() => { if (lm.isConnected && lm.disabled) { lm.textContent = 'Nothing new yet. Try again'; lm.disabled = false; } }, 8000); return; } }
     const si = (e.target as HTMLElement).closest<HTMLElement>('[data-signin]');
     if (si) { signIn(si.dataset.signin!); return; }
     const ab = (e.target as HTMLElement).closest<HTMLElement>('[data-acct]');
@@ -2202,7 +2224,7 @@ function wire(): void {
     { const nl = (e.target as HTMLElement).closest<HTMLElement>('.note-link[data-ni]'); const x = nl ? notes.items[Number(nl.dataset.ni)] : null; if (x && !x.read && x.rd) noteAct(x, 'read'); } // opening one marks it read, as on YouTube
     // (16 Dec) inside youtube.com a YouTube link opens in this tab, the way YouTube's own links do (owner: a channel in a list opened a new tab)
     const ext = (e.target as HTMLElement).closest<HTMLAnchorElement>('a[target=_blank][href^="https://www.youtube.com/"]');
-    if (ext && hosted && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.button === 0) { e.preventDefault(); const u = new URL(ext.href); openYoutube(u.pathname + u.search); return; }
+    if (ext && hosted && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.button === 0) { e.preventDefault(); const u = new URL(ext.href); openPath(u.pathname + u.search); return; }
     const yl = (e.target as HTMLElement).closest<HTMLElement>('[data-yt]');
     if (yl) {
       e.preventDefault();

@@ -371,7 +371,7 @@ acts.addEventListener('click', (e) => {
   const a = bt.dataset.act!;
   if (a === 'comments') openSheet(); else if (a === 'share') { if (info.id) native()?.share?.(info.id); } else cmd({ a });
 });
-$('channel').addEventListener('click', () => { if (!isDesk() && /^UC[\w-]{20,24}$/.test(info.channelId)) cmd({ a: 'open', path: '/channel/' + info.channelId }); else cmd({ a: 'channel' }); }); // the app opens its own list of the channel's videos
+$('channel').addEventListener('click', () => { if (!isDesk() && /^UC[\w-]{20,24}$/.test(info.channelId)) cmd({ a: 'open', path: '/channel/' + info.channelId }); else { const go = (window as unknown as { __tvOpenPath?: (p: string) => void }).__tvOpenPath; if (go && /^UC[\w-]{20,24}$/.test(info.channelId)) go('/channel/' + info.channelId); else cmd({ a: 'channel' }); } }); // the app opens its own list of the channel's videos
 
 // up next: the videos YouTube suggests, as our own cards
 let related: FeedCard[] = [];
