@@ -101,7 +101,8 @@ class History(private val m: Model) {
                     if (until > now) { asking = "wait"; delay(minOf(until - now, PAUSE)); continue }
                     val next = data.ask("toAsk", json("limit" to 8)); val ids = next.optJSONArray("ids").words(); if (ids.isEmpty()) break
                     asking = "on"
-                    val got = try { coroutineScope { ids.map { id -> async(Dispatchers.IO) { id to player(id, next.getJSONObject("how")) } }.awaitAll() } } catch (e: CoreError) { emptyList() } catch (e: java.io.IOException) { asking = "offline"; withTimeoutOrNull(60_000) { back.receive() }; continue }
+                    val got = try { coroutineScope { ids.map { id -> async(Dispatchers.IO) { id to player(id, next.getJSONObject("how")) } }.awaitAll() } } catch (e: CoreError) { emptyList() } catch (e: java.io.IOException) { asking = "offline"; withTimeoutOrNull(again) { back.receive() }; again = minOf(again * 2, 60_000L); continue }
+                    again = SOON
                     // no answer about any of them, or a plain "slow down": leave YouTube alone for an hour
                     if (got.isEmpty() || data.ask("said", json("answers" to JSONObject().apply { got.forEach { (id, a) -> put(id, a) } })).optBoolean("stop")) { data.keep("askWait", System.currentTimeMillis() + PAUSE); continue }
                     if (++n % 4 == 0) data.changed()
@@ -111,8 +112,10 @@ class History(private val m: Model) {
             } catch (e: CoreError) { error = e.message.orEmpty() } finally { asking = "" }
         }
     }
-    /** The app is on screen again. Android cuts a hidden app off from the network, so the asking has stopped: it goes on at once, not at the next try. */
-    fun resumed() { if (asking == "offline") back.trySend(Unit) }
+    /** How long until YouTube is tried again when it cannot be reached: soon at first, then less and less often. */
+    private var again = SOON
+    /** The app is on screen again. Android cuts a hidden app off from the network and gives it back a moment after this: tried at once, and soon again. */
+    fun resumed() { again = SOON; back.trySend(Unit) }
     fun stopLearning() { ask?.cancel(); data.changed() }
     private fun player(id: String, how: JSONObject): JSONObject {
         val c = URL(how.text("url")).openConnection() as HttpURLConnection
@@ -156,5 +159,5 @@ class History(private val m: Model) {
             ""
         } finally { disconnect() }
     }
-    private companion object { const val PAUSE = 3_600_000L; val OG = Regex("<meta[^>]+property=[\"']og:image[\"'][^>]+content=[\"'](https://yt3\\.(?:ggpht|googleusercontent)\\.com/[^\"']+)[\"']", RegexOption.IGNORE_CASE) }
+    private companion object { const val PAUSE = 3_600_000L; const val SOON = 2000L; val OG = Regex("<meta[^>]+property=[\"']og:image[\"'][^>]+content=[\"'](https://yt3\\.(?:ggpht|googleusercontent)\\.com/[^\"']+)[\"']", RegexOption.IGNORE_CASE) }
 }
