@@ -12,11 +12,13 @@ import java.util.zip.ZipInputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -87,6 +89,7 @@ class History(private val m: Model) {
     /** Whether YouTube is being asked what the imported watches were: "on", "wait" (it wants a pause), "offline", or "". */
     var asking by mutableStateOf(""); private set
     private var ask: Job? = null
+    private val back = Channel<Unit>(Channel.CONFLATED)
     /** Asks what the core wants to know next, a few videos at a time, until nothing is left or the person stops it; every answer is written down at once, so it goes on where it was. */
     fun learn() {
         if (ask?.isActive == true) return
@@ -98,16 +101,18 @@ class History(private val m: Model) {
                     if (until > now) { asking = "wait"; delay(minOf(until - now, PAUSE)); continue }
                     val next = data.ask("toAsk", json("limit" to 8)); val ids = next.optJSONArray("ids").words(); if (ids.isEmpty()) break
                     asking = "on"
-                    val got = try { coroutineScope { ids.map { id -> async(Dispatchers.IO) { id to player(id, next.getJSONObject("how")) } }.awaitAll() } } catch (e: CoreError) { emptyList() } catch (e: java.io.IOException) { asking = "offline"; delay(60_000); continue }
+                    val got = try { coroutineScope { ids.map { id -> async(Dispatchers.IO) { id to player(id, next.getJSONObject("how")) } }.awaitAll() } } catch (e: CoreError) { emptyList() } catch (e: java.io.IOException) { asking = "offline"; withTimeoutOrNull(60_000) { back.receive() }; continue }
                     // no answer about any of them, or a plain "slow down": leave YouTube alone for an hour
                     if (got.isEmpty() || data.ask("said", json("answers" to JSONObject().apply { got.forEach { (id, a) -> put(id, a) } })).optBoolean("stop")) { data.keep("askWait", System.currentTimeMillis() + PAUSE); continue }
-                    if (++n % 10 == 0) data.changed()
+                    if (++n % 4 == 0) data.changed()
                     delay(1200)
                 }
                 if (n > 0) { tried { data.ask("heal") }; data.changed() }
             } catch (e: CoreError) { error = e.message.orEmpty() } finally { asking = "" }
         }
     }
+    /** The app is on screen again. Android cuts a hidden app off from the network, so the asking has stopped: it goes on at once, not at the next try. */
+    fun resumed() { if (asking == "offline") back.trySend(Unit) }
     fun stopLearning() { ask?.cancel(); data.changed() }
     private fun player(id: String, how: JSONObject): JSONObject {
         val c = URL(how.text("url")).openConnection() as HttpURLConnection

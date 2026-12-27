@@ -138,6 +138,8 @@ fn imported_watches_say_what_is_not_known() {
     let s = at(&mut c, "data", &json!({ "askOff": true }), &app()).to_string(); assert!(s.contains("Stopped, 2 videos left") && s.contains("\"Go on\""), "{s}");
     let stats = |c: &mut Core| { let s = call(c, "screen", json!({ "name": "stats", "now": 1_772_355_999_000u64, "kept": {} })); (labels(&s), s.to_string()) }; let (l, s) = stats(&mut c); assert_eq!(l, ["Videos 1 · 25%", "Not checked yet 3 · 75%"]); assert!(s.contains("YouTube is asked, newest first"));
     let how = call(&mut c, "toAsk", json!({})); assert_eq!((how["ids"][0].as_str(), how["left"].as_u64()), (Some("ccccccccccc"), Some(2))); assert!(how["how"]["url"].as_str().unwrap().starts_with("https://www.youtube.com/"));
+    call(&mut c, "said", json!({ "answers": { "ccccccccccc": { "playabilityStatus": { "status": "ERROR" } } } }));
+    let s = at(&mut c, "data", &json!({}), &asking).to_string(); assert!(s.contains("\"1 video sorted, 1 left\""), "{s}");
     call(&mut c, "said", json!({ "answers": { "bbbbbbbbbbb": { "videoDetails": { "videoId": "bbbbbbbbbbb", "lengthSeconds": "30" }, "microformat": { "playerMicroformatRenderer": { "isShortsEligible": true } } }, "ccccccccccc": { "playabilityStatus": { "status": "ERROR" } } } }));
     let (l, s) = stats(&mut c); assert_eq!(l, ["Videos 1 · 25%", "Shorts 2 · 50%", "No longer there 1 · 25%"]); assert!(!s.contains("YouTube is asked")); assert!(!at(&mut c, "data", &json!({}), &app()).to_string().contains(" left"));
 }

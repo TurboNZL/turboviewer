@@ -138,6 +138,8 @@ pub fn to_ask(all: &[Watch]) -> Vec<&str> {
     let mut l: Vec<&Watch> = all.iter().filter(|w| w.asked.is_none() && w.platform.is_none() && w.video_id.len() == 11 && word(&w.video_id) && ((w.source == "takeout" && w.kind == "video") || unknown_channel(&w.channel))).collect(); l.sort_by(|a, b| b.ts.0.total_cmp(&a.ts.0));
     let mut seen = HashSet::new(); l.into_iter().map(|w| w.video_id.as_str()).filter(|v| seen.insert(*v)).collect()
 }
+/// How many different videos YouTube has answered about: the other half of `to_ask`.
+pub fn told(all: &[Watch]) -> usize { all.iter().filter(|w| w.asked.is_some()).map(|w| w.video_id.as_str()).collect::<HashSet<_>>().len() }
 /// How YouTube is asked: its player's own question, cut down to what `read_answer` reads (some 300 bytes). It needs no sign-in, and says nothing about the person.
 pub fn question() -> Value {
     serde_json::json!({ "url": "https://www.youtube.com/youtubei/v1/player?prettyPrint=false", "mask": "playabilityStatus.status,videoDetails(videoId,lengthSeconds,isLiveContent,channelId,author),microformat.playerMicroformatRenderer.isShortsEligible",

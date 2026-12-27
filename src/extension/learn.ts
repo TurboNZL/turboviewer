@@ -37,7 +37,7 @@ export function learner(on: Learning): Learner {
         catch (e) { if (!(e instanceof Refused)) { say('offline'); await on.wait(60_000); continue; } got = null; }
         // a plain "slow down", or no answer about any of them: YouTube is left alone for an hour
         if (!got || (await on.core('said', { answers: got }))?.stop) { await on.set('askWait', Date.now() + HOUR); continue; }
-        on.told(++n % 10 === 0); await on.wait(1200);
+        on.told(++n % 4 === 0); await on.wait(1200);
       }
       if (n) { await on.core('heal', {}); on.told(true); }
     } finally { busyKinds = false; asking = ''; on.told(false); }

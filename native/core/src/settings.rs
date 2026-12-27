@@ -186,7 +186,7 @@ impl World<'_> {
         let left = books::to_ask(self.watches).len(); let now = s(self.app, "checking"); let off = self.flag("askOff", false);
         let mut p = vec![quiet(format!("Google’s file does not say what was a Short or a stream, and has no channel pictures. YouTube is asked about each video once, slowly, newest first, while {} is open.", if self.desk() { "the browser" } else { "the app" }))];
         if left > 0 {
-            let n = if left == 1 { "1 video left".to_string() } else { format!("{} videos left", thousands(left)) };
+            let n = match books::told(self.watches) { 0 if left == 1 => "1 video left".to_string(), 0 => format!("{} videos left", thousands(left)), 1 => format!("1 video sorted, {} left", thousands(left)), done => format!("{} videos sorted, {} left", thousands(done), thousands(left)) };
             p.push(match (off, s(self.app, "asking")) { (true, _) => quiet(format!("Stopped, {n}")), (_, "on") => Part::Busy { text: n }, (_, "wait") => quiet(format!("YouTube wants a pause. It goes on within the hour, {n}")), (_, "offline") => quiet(format!("YouTube cannot be reached. It tries again by itself, {n}")), _ => quiet(n) });
         }
         if !now.is_empty() { p.push(Part::Busy { text: now.into() }); }
