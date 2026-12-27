@@ -139,3 +139,9 @@ fn over_a_real_pipe() {
     let big = "y".repeat(2_000_000); let b = big.clone(); let sent = std::thread::spawn(move || ask(lan::PORT, "POST", PATH, Some(&b)).unwrap().0); let mut t = String::new(); while { let m = o.hear(); t += m["data"].as_str().unwrap(); m["i"].as_u64().unwrap() + 1 < m["of"].as_u64().unwrap() } {} assert_eq!(serde_json::from_str::<Value>(&t).unwrap(), json!({ "type": "received", "json": big }));
     assert_eq!(sent.join().unwrap(), 200); o.close(); std::thread::sleep(Duration::from_millis(1500)); assert_eq!(serde_json::from_str::<Value>(&ask(lan::PORT, "GET", &format!("{PATH}/hello"), None).unwrap().1).unwrap()["open"], false); l.close(); let _ = release::PROGRAM;
 }
+#[test]
+fn an_installer_hands_over_a_backup() {
+    let d = tempfile::tempdir().unwrap(); let f = d.path().join("b.json"); std::fs::write(&f, json!({ "format": "turboviewer-backup", "version": 2, "watches": [watch("a", 1000), watch("b", 2000)] }).to_string()).unwrap();
+    let take = |f: &Path| { let o = Command::new(env!("CARGO_BIN_EXE_turboviewer-helper")).arg("--take").arg(f).env("XDG_DATA_HOME", d.path()).env("LOCALAPPDATA", d.path()).output().unwrap(); (o.status.success(), String::from_utf8(o.stdout).unwrap().trim().to_string()) };
+    assert_eq!(take(&f), (true, "2".into())); assert_eq!(take(&f), (true, "0".into()), "twice adds nothing"); assert!(!take(&d.path().join("none.json")).0);
+}

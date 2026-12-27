@@ -89,6 +89,11 @@ pub fn main(args: &[String]) -> i32 {
         let e = files::ext_dir(); return match release::install(&e, &release::get, &mut |s| println!("{s}")) { Ok((v, done)) => { let _ = release::update_self(&e); println!("{}", if done { format!("Installed {v} into {}.", e.display()) } else { format!("Already up to date ({v}).") }); 0 } Err(e) => { eprintln!("Update failed: {e}"); 1 } };
     }
     if has("--status") { println!("{:#}", status()); return 0; }
+    // for an installer: adds the watches of a backup file to the history (the test version starts with a copy of the usual one's)
+    if let Some(i) = args.iter().position(|a| a == "--take") {
+        let took = (|| { let t = std::fs::read_to_string(args.get(i + 1).ok_or("Which file?")?).map_err(|e| e.to_string())?; History::open(&files::data_dir())?.ask("restore", json!({ "text": t })) })();
+        return match took { Ok(r) => { println!("{}", r["added"].as_u64().unwrap_or(0)); 0 } Err(e) => { eprintln!("{e}"); 1 } };
+    }
     if has("--id") {
         let at = args.iter().position(|a| a == "--id").and_then(|i| args.get(i + 1)).map_or_else(files::ext_dir, PathBuf::from);
         let id = fs::read(at.join("manifest.json")).ok().and_then(|t| serde_json::from_slice::<Value>(&t).ok()).and_then(|m| release::extension_id(m["key"].as_str()?)); return match id { Some(i) => { println!("{i}"); 0 } None => { eprintln!("No TurboViewer in {}.", at.display()); 1 } };

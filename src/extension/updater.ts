@@ -2,7 +2,7 @@ import { RELEASES_API, checkFolder, isNewer, parseRelease, planUpdate, writeFile
 import { getMeta, setMeta } from './db.ts';
 
 type Port = { postMessage: (m: unknown) => void; disconnect: () => void; onMessage: { addListener: (f: (m: unknown) => void) => void }; onDisconnect: { addListener: (f: () => void) => void } };
-type Api = { runtime: { getManifest: () => { version: string }; reload: () => void; id?: string; connectNative?: (host: string) => Port; lastError?: { message?: string } }; action?: { setBadgeText: (o: { text: string }) => void; setBadgeBackgroundColor?: (o: { color: string }) => void } };
+type Api = { runtime: { getManifest: () => { version: string; name?: string }; reload: () => void; id?: string; connectNative?: (host: string) => Port; lastError?: { message?: string } }; action?: { setBadgeText: (o: { text: string }) => void; setBadgeBackgroundColor?: (o: { color: string }) => void } };
 const api = ((globalThis as unknown as { browser?: Api }).browser ?? (globalThis as unknown as { chrome: Api }).chrome);
 
 /** In the Android app the page has no extension API: the app says its own version and installs its own updates. */
@@ -15,6 +15,8 @@ export interface UpdateState { checkedAt: number; latest: Release | null; error?
 /** The only network request this extension makes by itself: one anonymous GET of the latest release of its own repository. Nothing identifying is sent. */
 export async function checkNow(): Promise<UpdateState> {
   let state: UpdateState;
+  // a test version (scripts/tryout.mjs) is never offered a release: that would put the released extension into its folder
+  if (/ test$/.test(api?.runtime?.getManifest?.().name ?? '')) { state = { checkedAt: Date.now(), latest: null }; await setMeta('update', state); return state; }
   try {
     const r = await fetch(RELEASES_API, { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store', credentials: 'omit' });
     if (!r.ok) throw new Error(`GitHub answered ${r.status}`);
