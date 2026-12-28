@@ -33,7 +33,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: pnpm }
       - name: The scripts for YouTube's page
-        run: pnpm install --frozen-lockfile --ignore-scripts && node scripts/build.mjs && node scripts/native-assets.mjs
+        run: pnpm install --frozen-lockfile --ignore-scripts && pnpm typecheck && pnpm test && node scripts/screens-gate.mjs && node scripts/build.mjs && node scripts/native-assets.mjs
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21 }
       - uses: gradle/actions/setup-gradle@v4

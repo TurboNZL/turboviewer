@@ -53,11 +53,11 @@ import turbonzl.kit.*
 
 /** Two and two, the chosen one with a tick. */
 @Composable
-fun Tiles(all: List<JSONObject>, chosen: String, choose: (String) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+fun Tiles(all: List<JSONObject>, chosen: List<String>, choose: (String) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
     val p = LocalPalette.current; val shape = RoundedCornerShape(8.dp)
     for (pair in all.chunked(2)) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         for (o in pair) {
-            val on = o.text("id") == chosen
+            val on = o.text("id") in chosen
             Row(Modifier.weight(1f).height(44.dp).clip(shape).background(p.raised.copy(alpha = 0.4f)).border(if (on) 2.dp else 1.dp, if (on) p.accent else p.line, shape).selectable(on, role = Role.RadioButton) { choose(o.text("id")) }.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(o.text("label"), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, maxLines = 1)
                 if (on) Glyph(R.drawable.ic_l_check, null, Modifier.size(16.dp), p.accent)
@@ -69,11 +69,11 @@ fun Tiles(all: List<JSONObject>, chosen: String, choose: (String) -> Unit) = Col
 
 /** A few in one pill, the chosen one filled. */
 @Composable
-fun Pill(all: List<JSONObject>, chosen: String, choose: (String) -> Unit) {
+fun Pill(all: List<JSONObject>, chosen: List<String>, choose: (String) -> Unit) {
     val p = LocalPalette.current
     Row(Modifier.height(36.dp).clip(RoundedCornerShape(18.dp)).border(1.dp, p.line, RoundedCornerShape(18.dp)).padding(2.dp)) {
         for (o in all) {
-            val on = o.text("id") == chosen; val fill by animateColorAsState(if (on) p.accent else p.accent.copy(alpha = 0f), label = "pill")
+            val on = o.text("id") in chosen; val fill by animateColorAsState(if (on) p.accent else p.accent.copy(alpha = 0f), label = "pill")
             Box(Modifier.fillMaxHeight().clip(RoundedCornerShape(16.dp)).background(fill).selectable(on, role = Role.RadioButton) { choose(o.text("id")) }.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) { Text(o.text("label"), color = if (on) p.accentInk else p.muted, style = MaterialTheme.typography.labelMedium) }
         }
     }

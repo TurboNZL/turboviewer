@@ -127,6 +127,7 @@ impl Core {
                 let at = link.as_ref().map_or(String::new(), |l| l.address.clone()); r["peers"] = json!(Self::remember(&peers, link, &p.name, if at.is_empty() { &p.address } else { &at }, Some(&key), now)); r
             }
             // the screens described here (turbo-screens): which settings one reads, what is on it, and what using a part does
+            "words" => json!(turbo_screens::Words::of("TurboViewer")),
             "screenKeys" => json!({ "keys": settings::KEYS }),
             "screen" => match text(a, "name") {
                 "settings" => json!(self.settings(a).screen(&self.settings_tab)), "twitch" => json!(settings::twitch(&a["app"])),

@@ -14,6 +14,8 @@ class Described(private val m: Model) {
     private val data = m.data
     private val turn = Mutex()
     private var keys: List<String> = emptyList()
+    /** What the painter says that belongs to no single page. There before the first screen is. */
+    lateinit var words: Words private set
     private val drawn = mutableStateMapOf<String, JSONObject>()
     /** The screen `name` (about `id`) as it was last described; null until the first time. */
     operator fun get(name: String, id: String = ""): JSONObject? = drawn["$name $id"]
@@ -30,7 +32,7 @@ class Described(private val m: Model) {
     fun run(deeds: List<JSONObject>) = deeds.forEach(::run)
     /** The core, told what the phone knows and what it keeps. */
     suspend fun ask(name: String, more: JSONObject = JSONObject()): JSONObject {
-        if (keys.isEmpty()) keys = data.ask("screenKeys").optJSONArray("keys").words()
+        if (keys.isEmpty()) { words = Words(data.ask("words")); keys = data.ask("screenKeys").optJSONArray("keys").words() }
         return data.ask(name, more.put("app", facts()).put("kept", JSONObject().apply { for (k in keys) data.meta(k)?.let { put(k, it) } }))
     }
     /** The tabs' screens are described before anybody opens them, so that they slide in whole. */

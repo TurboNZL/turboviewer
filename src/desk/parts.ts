@@ -3,17 +3,23 @@
  * person did. No words and no rules here; Painter.kt is the same thing for the phone.
  */
 import { qrSvg } from '../extension/qr.ts';
+import type { Words } from './words.ts';
 export interface Act { act: string; of?: unknown; ask?: Ask }
-export interface Ask { title: string; text?: string; yes: string; no: string; bad?: boolean; field?: Input }
-interface Input { id: string; label: string; text: string; secret?: boolean }
+export interface Ask { title: string; text?: string; yes: string; no?: string; bad?: boolean; field?: Input }
+interface Input { id: string; label: string; text: string; lines: number; kind: string }
 interface Choice { id: string; label: string }
-interface Btn { label: string; tone: string; wide?: boolean; enabled: boolean; act: Act }
+interface Btn { label: string; tone: string; wide?: boolean; enabled: boolean; icon?: string; act: Act }
+interface Key { icon: string; label: string; word?: string; on?: boolean; enabled: boolean; bad?: boolean; act?: Act; menu?: Item[] }
+interface Amount { text: string; unit?: string; of: string; less?: Act; more?: Act }
 interface Item { label: string; act: Act; icon?: string; on?: boolean; bad?: boolean; group?: boolean }
-interface Pic { url: string; name: string; round?: boolean }
+interface Pic { url: string; name?: string; round?: boolean }
 interface Bar { label: string; said: string; value: number; line?: number }
+interface Line { lead?: string; title: string; note?: string; rank?: string; picture?: Pic; icon?: string; share?: number; value?: string; mark: string; guess?: boolean; dim?: boolean; ticked?: boolean; long?: boolean; act?: Act; amount?: Amount; buttons?: Btn[]; keys?: Key[]; menu?: Item[] }
 export type Part = { part: string; act?: Act } & Record<string, unknown>;
-export interface Section { id: string; title: string; parts: Part[]; bare?: boolean; wide?: boolean }
-export interface Screen { title: string; tabs?: Choice[]; tab: string; go?: Act; tools?: Item[]; top?: Part[]; sections: Section[]; more?: Act; sheet?: { title: string; button?: Btn; parts: Part[]; close: Act }; asking?: { ask: Ask; yes: Act; no: Act } }
+export interface Section { id: string; title: string; parts: Part[]; set: 'card' | 'bare' | 'lines' | 'grid'; wide?: boolean }
+export interface Screen { title: string; places?: { all: Choice[]; at: string; go: Act }; tools?: Key[]; top?: Part[]; sections: Section[]; more?: Act; sheet?: { key: string; title: string; button?: Btn; parts: Part[]; foot?: Part[]; close: Act }; asking?: { ask: Ask; yes: Act; no: Act } }
+/** Its parts stand on the page by themselves, without a card round them. */
+const loose = (x: Section): boolean => x.set === 'bare' || x.set === 'grid';
 /** `value`: what the part gives; `fields`: the text of every field on the screen. */
 export type Send = (act: Act, value?: unknown, fields?: Record<string, string>) => void;
 
@@ -50,6 +56,8 @@ export class Painter {
   packed = false;
   private sizes?: ResizeObserver;
   private own?: Own;
+  /** The core's words that belong to no single page; there before the first screen is. */
+  says?: Words;
   private owned = new Map<HTMLElement, () => void>();
   constructor(host: HTMLElement, out: Send, own?: Own) { this.host = host; this.out = out; this.own = own; }
   close(): void { this.sizes?.disconnect(); this.sizes = undefined; for (const f of this.owned.values()) f(); this.owned.clear(); }
@@ -58,13 +66,13 @@ export class Painter {
 
   /** Draws the screen. A section that did not change is left as it is, so nothing flickers and what is being typed stays. */
   draw(s: Screen): void {
-    const head = JSON.stringify([this.back?.title, s.title, s.tabs, s.tab, s.tools, s.top]);
+    const head = JSON.stringify([this.back?.title, s.title, s.places, s.tools, s.top]);
     let h = this.host.querySelector<HTMLElement>(':scope > .dk-head'), g = this.host.querySelector<HTMLElement>(':scope > .dk-cards');
     if (!h || !g) { h = el('header', 'dk-head'); g = el('div', 'dk-cards'); this.host.replaceChildren(h, g); this.last.clear(); }
     if (this.last.get('head') !== head) { h.replaceChildren(...this.head(s)); this.last.set('head', head); }
     const ids = new Set(s.sections.map((x) => x.id)); for (const c of [...g.children]) if (!ids.has((c as HTMLElement).dataset.id ?? '')) { this.last.delete((c as HTMLElement).dataset.id ?? ''); c.remove(); }
     // cards stand in pairs; one that has no partner takes the whole width
-    let half = false; const alone = s.sections.map((x, i) => { if (x.wide || x.bare) { half = false; return false; } half = !half; const n = s.sections[i + 1]; return half && (!n || !!n.wide || !!n.bare); });
+    let half = false; const alone = s.sections.map((x, i) => { if (x.wide || loose(x)) { half = false; return false; } half = !half; const n = s.sections[i + 1]; return half && (!n || !!n.wide || loose(n)); });
     s.sections.forEach((given, i) => {
       const x = alone[i] ? { ...given, wide: true } : given, text = JSON.stringify(x); let c = [...g!.children].find((n) => (n as HTMLElement).dataset.id === x.id) as HTMLElement | undefined;
       if (!c || this.last.get(x.id) !== text) { const n = this.section(x); if (c) c.replaceWith(n); c = n; this.last.set(x.id, text); }
@@ -82,18 +90,36 @@ export class Painter {
   private send(a: Act, value?: unknown): void { if (a.ask) this.ask(a.ask, () => this.out({ act: a.act, of: a.of }, value, this.fields)); else this.out({ act: a.act, of: a.of }, value, this.fields); }
 
   private head(s: Screen): HTMLElement[] {
-    const tabs = s.tabs?.length ? el('div', 'dk-tabs', s.tabs.map((t) => this.chip(t.label, t.id === s.tab, () => this.send(s.go!, t.id))), { role: 'tablist' }) : null;
-    const tools = el('div', 'dk-tools', (s.tools ?? []).map((t) => el('button', `btn dk-round${t.on ? ' btn-accent' : ''}`, [icon(t.icon ?? 'dots')], { type: 'button', 'aria-label': t.label, title: t.label, onclick: () => this.send(t.act) })));
+    const tabs = s.places ? el('div', 'dk-tabs', s.places.all.map((t) => this.chip(t.label, t.id === s.places!.at, () => this.send(s.places!.go, t.id))), { role: 'tablist' }) : null;
+    const tools = el('div', 'dk-tools', (s.tools ?? []).map((t) => this.key(t)));
     const b = this.back;
-    return [el('div', 'dk-title', [b ? el('button', 'btn btn-ghost dk-round', [icon('back')], { type: 'button', 'aria-label': 'Back', onclick: b.run }) : null, el('div', 'dk-page-name', [b?.title ?? s.title], { role: 'heading', 'aria-level': 1 }), tabs, el('span', 'dk-gap'), ...(s.top ?? []).map((p) => this.part(p)), tools])];
+    return [el('div', 'dk-title', [b ? el('button', 'btn btn-ghost dk-round', [icon('back')], { type: 'button', 'aria-label': this.word('back'), onclick: b.run }) : null, el('div', 'dk-page-name', [b?.title ?? s.title], { role: 'heading', 'aria-level': 1 }), tabs, el('span', 'dk-gap'), ...(s.top ?? []).map((p) => this.part(p)), tools])];
   }
-  private section(x: Section): HTMLElement { return el('section', `${x.bare ? 'dk-bare' : 'card dk-card'}${x.wide || x.bare ? ' dk-wide' : ''}`, [x.title ? el('h2', '', [x.title]) : null, ...x.parts.map((p) => this.part(p))], { 'data-id': x.id }); }
+  private section(x: Section): HTMLElement { return el('section', `${loose(x) ? 'dk-bare' : 'card dk-card'}${x.set === 'grid' ? ' dk-grid' : ''}${x.wide || loose(x) ? ' dk-wide' : ''}`, [x.title ? el('h2', '', [x.title]) : null, ...x.parts.map((p) => this.part(p))], { 'data-id': x.id }); }
+  private word(k: Exclude<keyof Words, 'how'>, of = ''): string { return (this.says?.[k] ?? '').replace('{}', of); }
+  /** A button with only an icon; with a menu it opens that. */
+  private key(k: Key, plain = false): HTMLElement {
+    if (k.menu?.length) return this.menu(k.menu, k.label, k.icon)!;
+    return el('button', `btn dk-round${k.on ? ' btn-accent' : plain ? ' btn-ghost' : ''}${k.bad ? ' dk-bad' : ''}`, [icon(k.icon), k.word], { type: 'button', disabled: !k.enabled, 'aria-label': k.label, title: k.label, onclick: () => k.act && this.send(k.act) });
+  }
+  private amount(a: Amount): HTMLElement {
+    const key = (x: Act | undefined, sign: string, name: string) => el('button', 'btn dk-round', [sign], { type: 'button', disabled: !x, 'aria-label': name, onclick: () => x && this.send(x) });
+    return el('div', 'dk-stepper', [key(a.less, '−', this.word('less', a.of)), el('b', '', [[a.text, a.unit].filter(Boolean).join(' ')]), key(a.more, '+', this.word('more', a.of))]);
+  }
+  /** The one row of every list. */
+  private line(l: Line): HTMLElement {
+    const a = l.act, tick = l.ticked == null ? '' : this.word(l.ticked ? 'ticked' : 'not_ticked'), mark = l.mark && l.mark !== 'none' ? ` dk-mark-${l.mark}` : '', name = [l.lead, l.title].filter(Boolean).join(' ');
+    const inner = [l.ticked == null ? null : el('span', `dk-tick${l.ticked ? ' dk-on' : ''}`, [l.ticked ? icon('check', 14) : null], { role: 'img', 'aria-label': tick }), l.rank ? el('span', 'dk-rank', [l.rank]) : null, l.icon ? icon(l.icon) : null, l.picture ? this.picture(l.picture) : null,
+      el('span', `dk-words${l.long ? ' dk-long' : ''}`, [el('b', '', [name]), l.note ? el('small', '', [l.note]) : null, l.share != null ? el('i', 'dk-track', [el('i', '', [], { style: `width:${l.share * 100}%` })]) : null]),
+      l.value ? el('span', `dk-value${mark}`, [l.value]) : mark ? el('i', `dk-dot${mark}${l.guess ? ' dk-guess' : ''}`) : null];
+    return el('div', `dk-row bt-row${l.dim ? ' dk-dim' : ''}`, [a ? el('button', 'dk-media', inner, { type: 'button', onclick: () => this.send(a) }) : el('div', 'dk-media', inner), l.amount ? this.amount(l.amount) : null, ...(l.buttons ?? []).map((b) => this.button(b)), ...(l.keys ?? []).map((k) => this.key(k, true)), this.menu(l.menu ?? [], this.word('change', name))]);
+  }
   private chip(label: string, on: boolean, run: () => void): HTMLElement { return el('button', `btn dk-chip${on ? ' btn-accent' : ''}`, [label], { type: 'button', 'aria-pressed': on, onclick: run }); }
-  private button(b: Btn): HTMLElement { return el('button', `btn${b.tone === 'strong' ? ' btn-accent' : b.tone === 'bad' ? ' dk-bad' : ''}${b.wide ? ' dk-full' : ''}`, [b.label], { type: 'button', disabled: !b.enabled, onclick: () => this.send(b.act) }); }
-  private picture(p: Pic): HTMLElement { const e = el('span', p.round ? 'dk-face' : 'dk-thumb', [p.url ? el('img', '', [], { src: p.url, alt: '', loading: 'lazy' }) : (p.name.trim()[0] ?? '').toUpperCase()]); return e; }
-  private menu(items: Item[], name: string): HTMLElement | null {
+  private button(b: Btn): HTMLElement { return el('button', `btn${b.tone === 'strong' ? ' btn-accent' : b.tone === 'bad' ? ' dk-bad' : ''}${b.wide ? ' dk-full' : ''}`, [b.icon ? icon(b.icon, 17) : null, b.label], { type: 'button', disabled: !b.enabled, onclick: () => this.send(b.act) }); }
+  private picture(p: Pic): HTMLElement { const e = el('span', p.round ? 'dk-face' : 'dk-thumb', [p.url ? el('img', '', [], { src: p.url, alt: '', loading: 'lazy' }) : (p.name?.trim()[0] ?? '').toUpperCase()]); return e; }
+  private menu(items: Item[], name: string, sign = 'dots'): HTMLElement | null {
     if (!items.length) return null;
-    const box = el('span', 'dk-more'), b = el('button', 'btn btn-ghost dk-round', [icon('dots', 18)], { type: 'button', 'aria-label': name, 'aria-haspopup': 'menu' });
+    const box = el('span', 'dk-more'), b = el('button', 'btn btn-ghost dk-round', [icon(sign, 18)], { type: 'button', 'aria-label': name, 'aria-haspopup': 'menu' });
     b.addEventListener('click', () => {
       const open = box.querySelector('.bt-menu'); if (open) { open.remove(); return; }
       const m = el('div', 'bt-menu dk-menu', items.map((i) => el('button', `${i.bad ? 'dk-bad ' : ''}${i.group ? 'dk-line' : ''}`, [i.icon ? icon(i.icon, 17) : null, i.label, i.on ? icon('check', 16) : null], { type: 'button', role: 'menuitem', onclick: () => { m.remove(); this.send(i.act); } })), { role: 'menu' });
@@ -102,7 +128,7 @@ export class Painter {
     box.append(b); return box;
   }
   private input(f: Input, live?: (t: string) => void): HTMLInputElement {
-    this.fields[f.id] ??= f.text; const i = el('input', 'input', [], { type: f.secret ? 'password' : 'text', placeholder: f.label, 'aria-label': f.label, autocomplete: 'off' }) as HTMLInputElement; i.value = this.fields[f.id]!;
+    this.fields[f.id] ??= f.text; const i = el(f.lines > 1 ? 'textarea' : 'input', 'input', [], { type: f.lines > 1 ? null : f.kind === 'secret' ? 'password' : 'text', rows: f.lines > 1 ? f.lines : null, inputmode: f.kind === 'number' ? 'decimal' : f.kind === 'address' ? 'url' : null, placeholder: f.label, 'aria-label': f.label, autocomplete: 'off' }) as HTMLInputElement; i.value = this.fields[f.id]!;
     i.addEventListener('input', () => { this.fields[f.id] = i.value; live?.(i.value); }); return i;
   }
 
@@ -110,17 +136,17 @@ export class Painter {
     const t = (k: string) => String(p[k] ?? ''), list = <T,>(k: string) => (p[k] as T[] | undefined) ?? [], a = p.act;
     switch (p.part) {
       case 'text': return el('p', `dk-text dk-${t('tone')}`, [t('text')]);
-      case 'switch': { const i = el('input', '', [], { type: 'checkbox', role: 'switch' }) as HTMLInputElement; i.checked = p.on === true; i.addEventListener('change', () => this.send(a!, i.checked)); return el('label', 'dk-switch', [t('label'), i]); }
-      case 'choices': { const b = p.beside as Btn | undefined; return el('div', `dk-choices dk-${t('set')}`, [...list<Choice>('options').map((o) => this.chip(o.label, o.id === p.on, () => this.send(a!, o.id))), b ? this.button(b) : null]); }
+      case 'switch': { const i = el('input', '', [], { type: 'checkbox', role: 'switch' }) as HTMLInputElement; i.checked = p.on === true; i.addEventListener('change', () => this.send(a!, i.checked)); return el('label', 'dk-switch', [t('note') ? el('span', 'dk-words', [t('label'), el('small', '', [t('note')])]) : t('label'), i]); }
+      case 'choices': { const b = p.beside as Btn | undefined, on = list<string>('on'); return el('div', `dk-choices dk-${t('set')}`, [...list<Choice>('options').map((o) => this.chip(o.label, on.includes(o.id), () => this.send(a!, o.id))), b ? this.button(b) : null]); }
       case 'swatches': return el('div', 'dk-swatches', list<{ id: string; label: string; colour: string; inner?: string }>('options').map((o) => el('button', 'dk-swatch', [], { type: 'button', 'aria-label': o.label, title: o.label, 'aria-pressed': o.id === p.on, style: `background:${o.inner ? `linear-gradient(90deg, ${o.colour} 50%, ${o.inner} 50%)` : o.colour}`, onclick: () => this.send(a!, o.id) })));
       case 'slider': { const i = el('input', 'bt-range', [], { type: 'range', min: p.min, max: p.max, step: 'any', 'aria-label': t('label') }) as HTMLInputElement; i.value = t('value'); const fill = () => i.style.setProperty('--p', `${((+i.value - +i.min) / (+i.max - +i.min)) * 100}%`); fill(); i.addEventListener('input', fill); i.addEventListener('change', () => this.send(a!, +i.value)); return el('label', 'dk-slider', [t('label'), i]); }
-      case 'stepper': { const key = (x: Act | undefined, l: string) => el('button', 'btn dk-round', [l], { type: 'button', disabled: !x, 'aria-label': l === '−' ? 'Less' : 'More', onclick: () => x && this.send(x) }); return el('div', 'dk-stepper', [key(p.less as Act | undefined, '−'), el('b', '', [t('text')]), key(p.more as Act | undefined, '+')]); }
+      case 'number': return el('div', 'dk-number', [t('label') ? el('span', 'dk-words', [t('label'), t('note') ? el('small', '', [t('note')]) : null]) : null, this.amount(p.amount as Amount)]);
       case 'buttons': return el('div', 'dk-buttons', list<Btn>('buttons').map((b) => this.button(b)));
       case 'field': {
         const f = p.field as Input, save = p.save as Btn | undefined, live = p.live as Act | undefined; let wait = 0; const b = save ? this.button(save) : null;
         const show = (x: string) => { if (b) b.hidden = x === f.text; }; const i = this.input(f, (x) => { show(x); if (live) { clearTimeout(wait); wait = window.setTimeout(() => this.send(live, x), 180); } }); show(i.value); return el('div', 'dk-field', [i, b]);
       }
-      case 'row': return el('div', 'dk-row bt-row', [el('span', 'dk-words', [el('b', '', [t('title')]), t('note') ? el('small', '', [t('note')]) : null]), ...list<Btn>('buttons').map((b) => this.button(b)), this.menu(list<Item>('menu'), `Change ${t('title')}`)]);
+      case 'line': return this.line(p as unknown as Line);
       case 'busy': return el('p', 'dk-busy', [el('i', 'dk-spin'), t('text')], { role: 'status' });
       case 'code': { const c = el('div', 'dk-code', [], { role: 'img', 'aria-label': t('label') }); c.innerHTML = qrSvg(t('text')); return c; }
       case 'own': { const box = el('div', `dk-own dk-own-${t('name')}`); const off = this.own?.(t('name'), box); if (off) this.owned.set(box, off); return box; }
@@ -128,10 +154,6 @@ export class Painter {
       case 'bars': return this.bars(list<Bar>('bars'), Number(p.most), list<{ name: string; most: string }>('scales'));
       case 'heat': return this.heat(p);
       case 'meter': return el('div', 'dk-meter', [el('span', 'dk-words', [el('b', '', [t('label')]), el('small', '', [t('note')])]), el('i', 'dk-track', [el('i', '', [], { style: `width:${Math.max(0.5, Number(p.share) * 100)}%` })])]);
-      case 'media': {
-        const pic = p.picture as Pic | undefined, inner = [t('rank') ? el('span', 'dk-rank', [t('rank')]) : null, pic ? this.picture(pic) : null, el('span', 'dk-words', [el('b', '', [t('title')]), t('note') ? el('small', '', [t('note')]) : null, p.share != null ? el('i', 'dk-track', [el('i', '', [], { style: `width:${Number(p.share) * 100}%` })]) : null])];
-        return el('div', 'dk-row bt-row', [a ? el('button', 'dk-media', inner, { type: 'button', onclick: () => this.send(a) }) : el('div', 'dk-media', inner), this.menu(list<Item>('menu'), `Change ${t('title')}`)]);
-      }
       case 'links': return el('div', 'dk-links', list<{ title: string; note: string; icon: string; act: Act }>('links').map((l) => el('button', 'card dk-link', [icon(l.icon), el('span', 'dk-words', [el('b', '', [l.title]), el('small', '', [l.note])])], { type: 'button', onclick: () => this.send(l.act) })));
       case 'shelf': return el('div', 'dk-shelf', list<{ title: string; note: string; picture: Pic; act?: Act }>('items').map((i) => el('button', 'card bt-tile dk-tile', [el('span', 'bt-cover', [i.picture.url ? el('img', '', [], { src: i.picture.url, alt: '', loading: 'lazy' }) : null]), el('span', 'bt-cap', [el('span', 'bt-cap-t', [i.title]), el('small', '', [i.note])])], { type: 'button', onclick: () => i.act && this.send(i.act) })));
       case 'lookSample': return el('div', 'dk-look card', [el('div', 'dk-field', [el('span', 'input', [t('search')]), el('span', 'btn btn-accent', [t('button')])]), el('b', '', [t('title')]), ...list<[string, string]>('lines').map(([l, r]) => el('div', 'dk-row', [el('span', 'dk-words', [l]), el('small', '', [r])]))], { 'aria-hidden': 'true' });
@@ -142,7 +164,7 @@ export class Painter {
   }
   /** Bars, and over them a line with a scale of its own. What a bar stands for is told under the pointer; at rest, the highest. */
   private bars(bars: Bar[], most: number, scales: { name: string; most: string }[]): HTMLElement {
-    const top = Math.max(...bars.map((b) => b.value), 1e-9), high = Math.max(...bars.map((b) => b.line ?? 0), 1e-9), n = bars.length, said = el('p', 'dk-text dk-quiet', [bars[most]?.said ?? '']);
+    const top = Math.max(...bars.map((b) => b.value), 1e-9), high = Math.max(...bars.map((b) => b.line ?? 0), 1e-9), n = bars.length, said = el('p', 'dk-text dk-quiet', [this.word('most', bars[most]?.said)]);
     const plot = el('div', 'dk-plot', bars.map((b, i) => { const c = el('span', 'dk-col', [el('i', '', [], { style: `height:${(b.value / top) * 100}%` })], { tabindex: 0, 'aria-label': b.said }); const tell = () => { said.textContent = b.said; plot.querySelector('.dk-at')?.classList.remove('dk-at'); c.classList.add('dk-at'); }; c.addEventListener('pointerenter', tell); c.addEventListener('focus', tell); if (i === most && !scales.length) c.classList.add('dk-at'); return c; }));
     if (scales.length > 1) {
       // the line stops where nothing was measured
@@ -150,16 +172,16 @@ export class Painter {
       const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 100 100'); s.setAttribute('preserveAspectRatio', 'none'); s.innerHTML = `<path d="${d}" vector-effect="non-scaling-stroke"/>`; plot.append(s);
     }
     const step = Math.max(1, Math.ceil(n / 14)), axis = el('div', 'dk-axis', bars.map((b, i) => el('small', '', [i % step ? '' : b.label])));
-    return el('div', 'dk-chart', [el('div', 'dk-legend', [said, ...scales.map((x, i) => el('span', '', [el('i', i ? 'dk-l' : 'dk-b'), `${x.name}, up to ${x.most}`]))]), plot, axis]);
+    return el('div', 'dk-chart', [el('div', 'dk-legend', [said, ...scales.map((x, i) => el('span', '', [el('i', i ? 'dk-l' : 'dk-b'), `${x.name}, ${this.word('up_to', x.most)}`]))]), plot, axis]);
   }
   private heat(p: Part): HTMLElement {
-    const cells = p.cells as number[][], words = p.said as string[][], rows = p.rows as string[], [r0, c0] = p.most as [number, number], told = el('p', 'dk-text dk-quiet', [words[r0]?.[c0] ?? '']);
+    const cells = p.cells as number[][], words = p.said as string[][], rows = p.rows as string[], [r0, c0] = p.most as [number, number], told = el('p', 'dk-text dk-quiet', [this.word('most', words[r0]?.[c0])]);
     return el('div', 'dk-heat', [told, ...rows.map((r, i) => el('div', 'dk-hours', [el('small', '', [r]), ...cells[i]!.map((v, j) => el('i', '', [], { style: `--v:${v.toFixed(3)}`, onpointerenter: () => { told.textContent = words[i]![j]!; } }))])), el('div', 'dk-axis dk-under', (p.columns as string[]).map((c) => el('small', '', [c])))]);
   }
   private sheet(s: Screen): void {
     const old = document.querySelector<HTMLElement>('.dk-sheet'), text = JSON.stringify(s.sheet ?? null); if (!s.sheet) { old?.remove(); this.last.delete('sheet'); return; }
     if (old && this.last.get('sheet') === text) return; this.last.set('sheet', text); const close = () => this.send(s.sheet!.close), b = s.sheet.button;
-    const box = el('aside', 'bt-window dk-sheet', [el('div', 'bt-titlebar', [el('h2', '', [s.sheet.title]), el('span', 'dk-gap'), b ? this.button(b) : null, el('button', 'btn btn-ghost dk-round', [icon('x')], { type: 'button', 'aria-label': 'Close', onclick: close })]), el('div', 'bt-body', s.sheet.parts.map((p) => this.part(p)))], { role: 'dialog', 'aria-label': s.sheet.title });
+    const box = el('aside', 'bt-window dk-sheet', [el('div', 'bt-titlebar', [el('h2', '', [s.sheet.title]), el('span', 'dk-gap'), b ? this.button(b) : null, el('button', 'btn btn-ghost dk-round', [icon('x')], { type: 'button', 'aria-label': this.word('close'), onclick: close })]), el('div', 'bt-body', [...s.sheet.parts, ...(s.sheet.foot ?? [])].map((p) => this.part(p)))], { role: 'dialog', 'aria-label': s.sheet.title });
     if (old) { const at = old.querySelector('.bt-body')?.scrollTop ?? 0; old.replaceWith(box); box.classList.add('dk-still'); box.querySelector('.bt-body')!.scrollTop = at; } else this.host.append(box);
   }
   /** A question the screen has open: it stays until it is answered, and goes when the screen no longer asks. */
@@ -169,7 +191,7 @@ export class Painter {
   }
   private ask(q: Ask, yes: () => void, no: () => void = () => {}, cls = ''): void {
     const go = el('button', `btn ${q.bad ? 'dk-bad' : 'btn-accent'}`, [q.yes], { type: 'button' }) as HTMLButtonElement, f = q.field ? this.input(q.field, (t) => { go.disabled = !t.trim(); }) : null; if (f) go.disabled = !f.value.trim();
-    const leave = () => { back.remove(); no(); }; const back = el('div', `bt-backdrop dk-back ${cls}`, [el('div', 'bt-window dk-ask', [q.title ? el('div', 'bt-titlebar', [el('h2', '', [q.title])]) : null, el('div', 'bt-body', [q.text ? el('p', '', [q.text]) : null, f]), el('div', 'bt-footer', [el('button', 'btn', [q.no], { type: 'button', onclick: leave }), go])], { role: 'alertdialog', 'aria-modal': 'true', 'aria-label': q.title || q.text || '' })]);
+    const leave = () => { back.remove(); no(); }; const back = el('div', `bt-backdrop dk-back ${cls}`, [el('div', 'bt-window dk-ask', [q.title ? el('div', 'bt-titlebar', [el('h2', '', [q.title])]) : null, el('div', 'bt-body', [q.text ? el('p', '', [q.text]) : null, f]), el('div', 'bt-footer', [el('button', 'btn', [q.no || this.word('cancel')], { type: 'button', onclick: leave }), go])], { role: 'alertdialog', 'aria-modal': 'true', 'aria-label': q.title || q.text || '' })]);
     go.addEventListener('click', () => { back.remove(); yes(); }); back.addEventListener('click', (e) => { if (e.target === back) leave(); }); this.host.append(back); (f ?? go).focus();
   }
 }

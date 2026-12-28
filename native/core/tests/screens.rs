@@ -8,7 +8,7 @@ fn call(c: &mut Core, name: &str, a: Value) -> Value { serde_json::from_str(&c.c
 fn app() -> Value { json!({ "version": "1", "styles": [{ "id": "liquid", "label": "Liquid Glass" }], "night": true, "entryYouTube": true, "entryTwitch": false, "signedIn": true, "palettes": [{ "id": "ink", "label": "Ink", "dark": true, "pair": "paper", "bg": "#000000", "accent": "#ff0000" }, { "id": "paper", "label": "Paper", "dark": false, "pair": "ink", "bg": "#ffffff", "accent": "#ff0000" }], "ads": true, "pip": false, "doing": "", "error": "", "checking": "", "link": { "busy": "", "error": "", "code": "", "address": "" } }) }
 fn watch(id: &str) -> Value { json!({ "id": id, "ts": 1_772_355_900_000u64, "ms": 60_000, "exact": true, "videoId": "aaaaaaaaaaa", "title": "A", "channel": "B", "source": "extension" }) }
 fn core() -> Core { let mut c = Core::default(); call(&mut c, "load", json!({ "watches": [watch("a"), watch("b"), { "ts": "broken" }], "tz": [[0, 3_600_000]] })); c }
-fn at(c: &mut Core, tab: &str, kept: &Value, app: &Value) -> Value { call(c, "act", json!({ "name": "settings", "act": "tab", "value": tab })); let s = call(c, "screen", json!({ "name": "settings", "kept": kept, "app": app })); assert!(s["error"].is_null(), "{s}"); assert_eq!(s["tab"], tab); s }
+fn at(c: &mut Core, tab: &str, kept: &Value, app: &Value) -> Value { call(c, "act", json!({ "name": "settings", "act": "tab", "value": tab })); let s = call(c, "screen", json!({ "name": "settings", "kept": kept, "app": app })); assert!(s["error"].is_null(), "{s}"); assert_eq!(s["places"]["at"], tab); s }
 /// Every action on a screen, wherever it stands.
 fn acts(v: &Value, out: &mut Vec<Value>) { match v { Value::Object(o) => { if o.get("act").is_some_and(Value::is_string) { out.push(v.clone()); } o.values().for_each(|x| acts(x, out)) } Value::Array(l) => l.iter().for_each(|x| acts(x, out)), _ => {} } }
 fn parts(s: &Value) -> Vec<Value> { s["sections"].as_array().unwrap().iter().flat_map(|x| x["parts"].as_array().unwrap().clone()).collect() }
@@ -16,6 +16,8 @@ fn labelled(s: &Value, l: &str) -> Value { parts(s).into_iter().find(|p| p["labe
 
 fn act_json(name: &str, of: Value) -> Value { json!({ "act": name, "of": of }) }
 
+/// What this app describes with, and so what its own painters draw until the shared ones do.
+const DRAWN: [&str; 21] = ["text", "switch", "choices", "swatches", "slider", "number", "buttons", "field", "line", "shelf", "links", "numbers", "bars", "heat", "meter", "code", "busy", "blank", "lookSample", "textSample", "own"];
 #[test]
 fn every_action_on_every_tab_is_answered() {
     let mut c = core();
@@ -37,7 +39,7 @@ fn every_action_on_every_tab_is_answered() {
     // the Twitch side has its own; nothing of Twitch's is left on the YouTube side but the icon and the history
     let s = call(&mut c, "screen", json!({ "name": "twitch", "kept": kept, "app": app() })); let mut all = vec![]; acts(&s, &mut all); assert_eq!(all.len(), 2);
     for x in &all { let r = call(&mut c, "act", json!({ "name": "twitch", "act": x["act"], "of": x["of"], "value": true, "kept": kept, "app": app() })); assert_eq!(r["deeds"].as_array().map(Vec::len), Some(1), "{x} gave {r}"); }
-    let mut locked = app(); locked["locked"] = json!(true); let s = at(&mut c, "data", &kept, &locked); assert_eq!(s["asking"]["ask"]["field"]["secret"], true);
+    let mut locked = app(); locked["locked"] = json!(true); let s = at(&mut c, "data", &kept, &locked); assert_eq!(s["asking"]["ask"]["field"]["kind"], "secret");
     assert!(n > 60);
     // Stats, over the made-up history the extension's own tests use, reading what changes the screen as well as what leaves it
     let v: Value = serde_json::from_str(include_str!("vectors.json")).unwrap(); let mut c = Core::default(); call(&mut c, "load", json!({ "watches": v["watches"], "imports": v["imports"], "tz": v["tz"] })); let now = &v["now"];
@@ -46,22 +48,22 @@ fn every_action_on_every_tab_is_answered() {
     use_it(&mut c, &act_json("filters", json!(true)), Value::Null);
     let mut some = Value::Null;
     for (tab, _) in stats_screen::TABS {
-        use_it(&mut c, &act_json("tab", Value::Null), json!(tab)); let s = stats(&mut c); assert_eq!(s["tab"], tab); assert!(!s["sections"].as_array().unwrap().is_empty());
+        use_it(&mut c, &act_json("tab", Value::Null), json!(tab)); let s = stats(&mut c); assert_eq!(s["places"]["at"], tab); assert!(!s["sections"].as_array().unwrap().is_empty());
         for p in parts(&s) { kinds.insert(p["part"].as_str().unwrap().to_string()); } let mut all = vec![]; acts(&json!(s["sections"]), &mut all);
         for x in all.iter().filter(|x| x["act"] != "filter") { assert_eq!(use_it(&mut c, x, Value::Null)["deeds"].as_array().unwrap().len(), 1); if x["act"] == "channelStats" { some = x["of"].clone(); } }
-        for p in s["sheet"]["parts"].as_array().unwrap().iter().filter(|p| p["part"] == "choices") { for o in p["options"].as_array().unwrap() { use_it(&mut c, &p["act"], o["id"].clone()); stats(&mut c); } use_it(&mut c, &p["act"], p["on"].clone()); }
+        for p in s["sheet"]["parts"].as_array().unwrap().iter().filter(|p| p["part"] == "choices") { for o in p["options"].as_array().unwrap() { use_it(&mut c, &p["act"], o["id"].clone()); stats(&mut c); } use_it(&mut c, &p["act"], p["on"][0].clone()); }
     }
     let s = call(&mut c, "screen", json!({ "name": "channel", "id": some["key"], "now": now, "kept": {} })); assert_eq!(parts(&s)[0]["title"], some["name"]);
     let last = v["watches"].as_array().unwrap().iter().filter_map(|w| w["ts"].as_f64()).fold(0.0, f64::max);
     let s = call(&mut c, "screen", json!({ "name": "you", "now": last, "kept": {}, "app": app() })); kinds.extend(parts(&s).iter().map(|p| p["part"].as_str().unwrap().to_string())); assert_eq!(parts(&s)[1]["part"], "numbers", "today has figures");
     let mut all = vec![]; acts(&s, &mut all); assert!(all.len() > 8); assert!(!s.to_string().contains("Who is live")); for x in &all { let r = call(&mut c, "act", json!({ "name": "you", "act": x["act"], "of": x["of"] })); assert_eq!(r["deeds"].as_array().map(Vec::len), Some(1), "{x} gave {r}"); }
     use_it(&mut c, &act_json("filter", json!("kind")), json!("live")); use_it(&mut c, &act_json("filter", json!("text")), json!("no such thing")); kinds.extend(parts(&stats(&mut c)).iter().map(|p| p["part"].as_str().unwrap().to_string()));
-    assert_eq!(kinds, Part::VARIANTS.iter().map(|x| x.to_string()).collect(), "a part nobody uses, or one that was not tried");
+    assert_eq!(kinds, DRAWN.iter().map(|x| x.to_string()).collect(), "a part the painter has no way to draw, or one that was not tried");
 }
 #[test]
 fn a_caption_setting_keeps_the_rest() {
     let mut c = core(); let kept = json!({ "look": { "quality": "hd720", "captions": { "size": 120, "own": { "size": true } } } });
-    let s = at(&mut c, "youtube", &kept, &app()); let step = parts(&s).into_iter().find(|p| p["part"] == "stepper").unwrap(); assert_eq!(step["text"], "120%");
+    let s = at(&mut c, "youtube", &kept, &app()); let step = parts(&s).into_iter().find(|p| p["part"] == "number").unwrap()["amount"].clone(); assert_eq!(step["text"], "120%");
     let r = call(&mut c, "act", json!({ "name": "settings", "act": "caption", "of": step["more"]["of"], "kept": kept })); assert_eq!(r["deeds"], json!([{ "do": "keep", "key": "look", "value": { "quality": "hd720", "captions": { "size": 130, "own": { "size": true }, "ownV": 2 } } }]));
     let r = call(&mut c, "act", json!({ "name": "settings", "act": "caption", "of": "bgOpacity", "value": 35.000001, "kept": kept })); assert_eq!(r["deeds"][0]["value"]["captions"]["bgOpacity"].to_string(), "35");
 }
@@ -98,9 +100,17 @@ fn a_backup_brings_the_settings_along() {
 #[test]
 fn the_painters_names_are_up_to_date() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../android/app/src/main/kotlin/app/turboviewer/Kinds.kt");
-    let want = format!("// Written by native/core/tests/screens.rs (WRITE=1 cargo test -p tv-core --test screens). Do not edit.\n@file:Suppress(\"EnumEntryName\")\npackage app.turboviewer\n\n{}{}{}{}{}{}{}", kotlin("PartKind", Part::VARIANTS), kotlin("Tone", Tone::VARIANTS), kotlin("Spread", Spread::VARIANTS), kotlin("Lettering", Lettering::VARIANTS), kotlin("Edge", Edge::VARIANTS), kotlin("Icon", Icon::VARIANTS), kotlin("Deed", Deed::VARIANTS));
+    let want = format!("// Written by native/core/tests/screens.rs (WRITE=1 cargo test -p tv-core --test screens). Do not edit.\n@file:Suppress(\"EnumEntryName\")\npackage app.turboviewer\n\n{}{}{}{}{}{}{}{}{}", kotlin("PartKind", &DRAWN), kotlin("Tone", Tone::VARIANTS), kotlin("Spread", Spread::VARIANTS), kotlin("Lettering", Lettering::VARIANTS), kotlin("Edge", Edge::VARIANTS), kotlin("Icon", Icon::VARIANTS), kotlin("SetKind", Set::VARIANTS), kotlin("Typing", Typing::VARIANTS), kotlin("Deed", Deed::VARIANTS)) + &kotlin("Mark", Mark::VARIANTS) + &kotlin_words();
     if std::env::var("WRITE").is_ok() { std::fs::write(path, &want).unwrap(); }
     assert_eq!(std::fs::read_to_string(path).unwrap_or_default().replace("\r\n", "\n"), want, "run: WRITE=1 cargo test -p tv-core --test screens");
+}
+
+#[test]
+fn the_web_painters_words_are_up_to_date() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../src/desk/words.ts"); let want = format!("// Written by native/core/tests/screens.rs (WRITE=1 cargo test -p tv-core --test screens). Do not edit.\n{}", typescript_words());
+    if std::env::var("WRITE").is_ok() { std::fs::write(path, &want).unwrap(); }
+    assert_eq!(std::fs::read_to_string(path).unwrap_or_default().replace("\r\n", "\n"), want, "run: WRITE=1 cargo test -p tv-core --test screens");
+    assert_eq!(call(&mut Core::default(), "words", json!({}))["back"], "Back");
 }
 
 #[test]
@@ -148,7 +158,7 @@ fn labels(s: &Value) -> Vec<String> { parts(s).iter().filter(|p| p["part"] == "m
 #[test]
 fn a_computer_chooses_where_the_navigation_is() {
     let mut c = core(); let mut desk = app(); desk["desk"] = json!(true);
-    let nav = |s: &Value| parts(s).into_iter().find(|p| p["act"]["act"] == "nav" || p["act"]["name"] == "nav").map(|p| p["on"].as_str().unwrap().to_string());
+    let nav = |s: &Value| parts(s).into_iter().find(|p| p["act"]["act"] == "nav" || p["act"]["name"] == "nav").map(|p| p["on"][0].as_str().unwrap().to_string());
     assert_eq!(nav(&at(&mut c, "appearance", &json!({}), &desk)).as_deref(), Some("rail"));
     assert_eq!(nav(&at(&mut c, "appearance", &json!({ "nav": "dock" }), &desk)).as_deref(), Some("dock"));
     assert_eq!(nav(&at(&mut c, "appearance", &json!({}), &app())), None);

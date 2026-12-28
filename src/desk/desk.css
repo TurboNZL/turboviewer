@@ -120,3 +120,7 @@ body.tv-ext :is(#feedShortsTitle, main > h2) { font-size: 1.25rem; margin: 1.8re
 
 /* a question: read at once, so what lies behind it does not show through its words */
 .dk-ask { background-color: hsl(var(--panel, var(--bg)) / .94) !important; } .dk-ask h2 { margin: 0; font-size: 1.15rem; font-weight: 600; text-transform: none; letter-spacing: 0; color: hsl(var(--fg)); } .dk-ask .bt-body { padding: 1.2rem 1.25rem; } .dk-ask .bt-titlebar + .bt-body { padding-top: .3rem; } .dk-ask p { margin: 0; line-height: 1.5; } .dk-ask p + * { margin-top: .9rem; }
+/* the shared line of a list (native/screens): its tick, value and mark */
+.dk-grid { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); } .dk-number { display: flex; align-items: center; gap: .8rem; } .dk-warn { color: var(--warn); font-size: .85rem; } .dk-dim { opacity: .55; } .dk-long > * { white-space: normal; }
+.dk-tick { flex: none; display: grid; place-items: center; width: 1.35rem; height: 1.35rem; border-radius: 50%; border: 2px solid var(--line); } .dk-tick.dk-on { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+.dk-value { font-variant-numeric: tabular-nums; } .dk-dot { flex: none; width: .65rem; height: .65rem; border-radius: 50%; background: currentColor; } .dk-dot.dk-guess { background: none; border: 2px solid; } .dk-mark-good { color: var(--good); } .dk-mark-warn { color: var(--warn); } .dk-mark-bad { color: var(--bad); } .dk-mark-accent { color: var(--accent); }

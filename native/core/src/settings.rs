@@ -38,23 +38,23 @@ pub struct World<'a> { pub kept: &'a Value, pub app: &'a Value, pub watches: &'a
 
 fn account(name: &str, on: bool, yes: (&str, &str), no: (&str, &str)) -> Part {
     let (l, p) = if on { yes } else { no };
-    Part::Row { title: name.into(), note: if on { "Signed in" } else { "Not signed in" }.into(), buttons: vec![button(l, act("visit").of(json!(p))).tone(if on { Tone::Plain } else { Tone::Strong })], menu: vec![] }
+    Line { title: name.into(), note: if on { "Signed in" } else { "Not signed in" }.into(), buttons: vec![button(l, act("visit").of(json!(p))).tone(if on { Tone::Plain } else { Tone::Strong })], ..Line::default() }.into()
 }
 /// YouTube's; Twitch has its own on its own side of the app.
 pub fn accounts(app: &Value) -> Section {
     let mut all = vec![account("YouTube", app["signedIn"] == true, ("Switch account", "switchAccount"), ("Sign in", "signIn"))];
-    if app["signedIn"] == true { all.push(Part::Row { title: "Channel".into(), note: "A brand account, or another channel of yours".into(), buttons: vec![button("Switch channel", act("visit").of(json!("switchChannel")))], menu: vec![] }); }
-    section("accounts", "Account", all)
+    if app["signedIn"] == true { all.push(Line { title: "Channel".into(), note: "A brand account, or another channel of yours".into(), buttons: vec![button("Switch channel", act("visit").of(json!("switchChannel")))], ..Line::default() }.into()); }
+    card("accounts", "Account", all)
 }
 /// The settings of the Twitch side, which only the Twitch icon opens (owner, 25 Dec: Twitch is not to be inside the YouTube app).
 pub fn twitch(app: &Value) -> Screen {
     Screen { title: "Settings".into(), sections: vec![
-        section("alerts", "Alerts", vec![
+        card("alerts", "Alerts", vec![
             switch("Tell me when a channel I watch goes live", app["alerts"] == true, act("switch").of(json!("alerts"))),
             quiet("Twitch is asked every 15 minutes, about the channels you watched most and, when you are signed in, the ones you follow."),
         ]),
-        section("accounts", "Account", vec![account("Twitch", app["twitchIn"] == true, ("Open Twitch", "twitchSite"), ("Sign in", "twitchSignIn"))]),
-        section("rest", "", vec![quiet("Colours, your history and paired devices are in TurboViewer’s own settings.")]).bare(),
+        card("accounts", "Account", vec![account("Twitch", app["twitchIn"] == true, ("Open Twitch", "twitchSite"), ("Sign in", "twitchSignIn"))]),
+        card("rest", "", vec![quiet("Colours, your history and paired devices are in TurboViewer’s own settings.")]).bare(),
     ], ..Screen::default() }
 }
 
@@ -69,13 +69,13 @@ impl World<'_> {
         let sections = match tab {
             "youtube" if self.desk() => vec![self.video(), self.captions(), self.pages(), accounts(self.app)],
             "youtube" => vec![self.video(), self.captions(), accounts(self.app)],
-            "plugins" if self.desk() => vec![section("plugins", "", vec![own("plugins")]).bare()],
+            "plugins" if self.desk() => vec![card("plugins", "", vec![own(OwnPart::Plugins)]).bare()],
             "data" => vec![self.bring_in(), self.files(), self.backup(), self.look_up(), self.recording()],
             "devices" => vec![self.pair(), self.peers()],
             _ if self.newer() => vec![self.about(), self.appearance(), self.entries()], // what waits to be done comes first
             _ => vec![self.appearance(), self.entries(), self.about()],
         };
-        Screen { title: "Settings".into(), tabs: TABS.iter().chain(self.desk().then_some(&MORE)).map(|(i, l)| Choice { id: (*i).into(), label: (*l).into() }).collect(), tab: or(tab, "appearance").into(), go: Some(act("tab")), sections, asking: self.asking(), ..Screen::default() }
+        Screen { title: "Settings".into(), places: Some(Places { all: options(TABS.into_iter().chain(self.desk().then_some(MORE))), at: or(tab, "appearance").into(), go: act("tab") }), sections, asking: self.asking(), ..Screen::default() }
     }
 
     /// The palette on screen: the chosen one or, following the phone, whichever of it and its twin matches the phone. With it: following, and dark.
@@ -92,21 +92,21 @@ impl World<'_> {
     }
     /// The engine's appearance panel: how it looks, then the look, then the colours.
     fn appearance(&self) -> Section {
-        if self.desk() { return section("appearance", "Appearance", vec![own("looks"), text(Tone::Title, "Navigation"), choices(&NAVS, or(s(self.kept, "nav"), "rail"), act("nav")), own("packs")]).wide(); }
+        if self.desk() { return card("appearance", "Appearance", vec![own(OwnPart::Looks), text(Tone::Title, "Navigation"), choices(options(NAVS), or(s(self.kept, "nav"), "rail"), act("nav")), own(OwnPart::Packs)]).wide(); }
         let (worn, follow) = self.worn(); let dark = worn["dark"] == true; let all = self.app["palettes"].as_array().cloned().unwrap_or_default(); let words = |l: &[&str]| l.iter().map(|x| x.to_string()).collect();
-        section("appearance", "Appearance", vec![
+        card("appearance", "Appearance", vec![
             Part::LookSample { search: "Search YouTube".into(), button: "Subscribe".into(), title: "Up next".into(), lines: [("How bridges are built", "12:40"), ("A walk in the rain", "1:02:11"), ("Bread in five steps", "8:15")].map(|(a, b)| (a.into(), b.into())).into(), menu: words(&["Watch later", "Play next", "Share"]) },
             text(Tone::Title, "Look"), quiet("The shape, type and motion of everything."),
-            Part::Choices { options: self.app["styles"].as_array().map_or(vec![], |l| l.iter().map(|x| Choice { id: s(x, "id").into(), label: s(x, "label").into() }).collect()), on: or(s(&self.kept["nativeLook"], "style"), "liquid").into(), act: act("style"), set: Spread::Tiles, beside: None },
+            Part::Choices { options: self.app["styles"].as_array().map_or(vec![], |l| l.iter().map(|x| Choice { id: s(x, "id").into(), label: s(x, "label").into(), ..Choice::default() }).collect()), on: vec![or(s(&self.kept["nativeLook"], "style"), "liquid").into()], many: false, act: act("style"), set: Spread::Tiles, beside: None },
             text(Tone::Title, "Colours"), quiet("Any colour works with any look."),
-            Part::Choices { options: vec![Choice { id: "dark".into(), label: "Dark".into() }, Choice { id: "light".into(), label: "Light".into() }], on: if dark { "dark" } else { "light" }.into(), act: act("tone"), set: Spread::Pill, beside: Some(button("Follow my phone’s light or dark", act("follow").of(json!(!follow))).tone(if follow { Tone::Strong } else { Tone::Plain })) },
+            Part::Choices { options: vec![Choice { id: "dark".into(), label: "Dark".into(), ..Choice::default() }, Choice { id: "light".into(), label: "Light".into(), ..Choice::default() }], on: vec![if dark { "dark" } else { "light" }.into()], many: false, act: act("tone"), set: Spread::Pill, beside: Some(button("Follow my phone’s light or dark", act("follow").of(json!(!follow))).tone(if follow { Tone::Strong } else { Tone::Plain })) },
             Part::Swatches { options: all.iter().filter(|x| (x["dark"] == true) == dark).map(|x| Swatch { id: s(x, "id").into(), label: s(x, "label").into(), colour: s(x, "bg").into(), inner: s(x, "accent").into() }).collect(), on: s(&worn, "id").into(), act: act("palette") },
         ])
     }
     fn entries(&self) -> Section {
-        if self.desk() { return section("entries", "The button in the toolbar", vec![quiet("What a click on it opens. The others are in its right-click menu."), choices(&OPENS, or(s(self.kept, "opens"), "youtube"), act("opens"))]); }
+        if self.desk() { return card("entries", "The button in the toolbar", vec![quiet("What a click on it opens. The others are in its right-click menu."), choices(options(OPENS), or(s(self.kept, "opens"), "youtube"), act("opens"))]); }
         let own = |label, name: &str| switch(label, self.app[name] == true, act("switch").of(json!(name)));
-        section("entries", "Icons on the home screen", vec![own("YouTube", "entryYouTube"), own("Twitch", "entryTwitch"), quiet("Each opens its own part. While YouTube has its icon, TurboViewer’s own opens these settings. The launcher can take a moment.")])
+        card("entries", "Icons on the home screen", vec![own("YouTube", "entryYouTube"), own("Twitch", "entryTwitch"), quiet("Each opens its own part. While YouTube has its icon, TurboViewer’s own opens these settings. The launcher can take a moment.")])
     }
     fn about(&self) -> Section {
         let mut t = format!("TurboViewer {}.", s(self.app, "version")); if !self.watches.is_empty() { t += &format!(" It holds {}.", watches(self.watches.len())); }
@@ -123,18 +123,18 @@ impl World<'_> {
             _ => p.push(look("Look for an update")),
         }
         p.push(switch("Look for updates by itself", self.flag("autoUpdate", true), act("flag").of(json!("autoUpdate"))));
-        section("about", "This app", p)
+        card("about", "This app", p)
     }
     fn newer(&self) -> bool { ["found", "downloading", "ready"].contains(&s(&self.app["update"], "status")) }
 
     fn video(&self) -> Section {
         let own = |label, name: &str| switch(label, self.app[name] == true, act("switch").of(json!(name))); let kept = |label, key: &str| switch(label, self.flag(key, true), act("flag").of(json!(key)));
-        section("video", "Video", vec![text(Tone::Title, "Quality"), choices(&QUALITIES, or(s(&self.kept["look"], "quality"), "auto"), act("quality"))].into_iter().chain(if self.desk() { vec![] } else { vec![own("Block ads", "ads"), own("Picture in picture when you leave the app", "pip")] }).chain([kept("Thumbnails", "thumbs"), kept("Channel pictures", "channelPics")]).collect())
+        card("video", "Video", vec![text(Tone::Title, "Quality"), choices(options(QUALITIES), or(s(&self.kept["look"], "quality"), "auto"), act("quality"))].into_iter().chain(if self.desk() { vec![] } else { vec![own("Block ads", "ads"), own("Picture in picture when you leave the app", "pip")] }).chain([kept("Thumbnails", "thumbs"), kept("Channel pictures", "channelPics")]).collect())
     }
     /// What becomes of YouTube's own pages in the browser.
     fn pages(&self) -> Section {
         let look = &self.kept["look"]; let mine = look["playerChosen"] != true || look["ownPlayer"] != false;
-        section("pages", "YouTube’s own pages", vec![switch("TurboViewer’s player and Shorts", mine, act("ownPlayer")), switch("Your colours on the pages TurboViewer does not replace", look["page"] != "off", act("tint"))])
+        card("pages", "YouTube’s own pages", vec![switch("TurboViewer’s player and Shorts", mine, act("ownPlayer")), switch("Your colours on the pages TurboViewer does not replace", look["page"] != "off", act("tint"))])
     }
     /// Each setting has a switch: off leaves it to the video, whose maker may colour captions by speaker.
     fn captions(&self) -> Section {
@@ -146,14 +146,14 @@ impl World<'_> {
             colour: word(shown("color", json!("#ffffff"))), back: word(shown("bg", json!("#000000"))), strength: shown("bgOpacity", json!(if own("bgOpacity") { 0 } else { 75 })).as_f64().unwrap_or(75.0) }, quiet("What is off is left to the video.")];
         let set = |k: &str| act("caption").of(json!(k)); let row = |label: &str, k: &str| switch(label, own(k), act("captionOwn").of(json!(k)));
         p.push(row("Size", "size"));
-        if own("size") { let n = c["size"].as_i64().unwrap_or(100); let to = |n: i64| act("caption").of(json!({ "k": "size", "v": n })); p.push(Part::Stepper { text: format!("{n}%"), less: (n > 50).then(|| to(n - 10)), more: (n < 300).then(|| to(n + 10)) }); }
-        for (k, label, first, all) in [("font", "Font", "default", &[("default", "YouTube"), ("smallcaps", "Small caps"), ("mono", "Mono")]), ("edge", "Edge", "shadow", &[("none", "None"), ("shadow", "Shadow"), ("outline", "Outline")])] { p.push(row(label, k)); if own(k) { p.push(choices(all, or(s(c, k), first), set(k))); } }
+        if own("size") { let n = c["size"].as_i64().unwrap_or(100); let to = |n: i64| act("caption").of(json!({ "k": "size", "v": n })); p.push(Part::Number { label: String::new(), note: String::new(), amount: Amount { text: format!("{n}%"), of: "Size".into(), less: (n > 50).then(|| to(n - 10)), more: (n < 300).then(|| to(n + 10)), ..Amount::default() } }); }
+        for (k, label, first, all) in [("font", "Font", "default", &[("default", "YouTube"), ("smallcaps", "Small caps"), ("mono", "Mono")]), ("edge", "Edge", "shadow", &[("none", "None"), ("shadow", "Shadow"), ("outline", "Outline")])] { p.push(row(label, k)); if own(k) { p.push(choices(options(all.iter().copied()), or(s(c, k), first), set(k))); } }
         let mut colours = |k: &str, label: &str, first: &str, all: &[(&str, &str)]| { p.push(row(label, k)); if own(k) { p.push(Part::Swatches { options: all.iter().map(|(v, l)| Swatch { id: (*v).into(), label: (*l).into(), colour: (*v).into(), inner: String::new() }).collect(), on: or(s(c, k), first).into(), act: set(k) }); } };
         colours("color", "Text colour", "#ffffff", &[("#ffffff", "White"), ("#ffff00", "Yellow"), ("#00ffff", "Cyan"), ("#00ff00", "Green"), ("#ff79c6", "Pink"), ("#000000", "Black")]);
         colours("bg", "Background colour", "#000000", &[("#000000", "Black"), ("#1f1f26", "Grey"), ("#ffffff", "White"), ("#003366", "Blue"), ("#4a0033", "Purple")]);
         p.push(row("Background strength", "bgOpacity"));
         if own("bgOpacity") { p.push(Part::Slider { label: "Background strength".into(), value: c["bgOpacity"].as_f64().unwrap_or(0.0), min: 0.0, max: 100.0, act: set("bgOpacity") }); }
-        section("captions", "Captions", p)
+        card("captions", "Captions", p)
     }
 
     // ---------- the history's files ----------
@@ -162,7 +162,7 @@ impl World<'_> {
         let mut p = vec![quiet("A TurboViewer backup, or Google Takeout’s watch history in JSON (the zip will do). Watches that are here already are not added twice."), button("Choose a file", act("chooseFile")).tone(Tone::Strong).when(self.idle()).part()];
         if !self.idle() { p.push(Part::Busy { text: format!("{}…", s(self.app, "doing")) }); }
         if !s(self.app, "error").is_empty() { p.push(text(Tone::Bad, s(self.app, "error"))); }
-        section("bring", "Bring history in", p)
+        card("bring", "Bring history in", p)
     }
     fn files(&self) -> Section {
         let groups = books::groups(&self.watches.iter().collect::<Vec<_>>(), self.imports); let names: Vec<String> = books::accounts(self.watches).into_iter().map(|a| a.name).filter(|n| !n.is_empty()).chain([String::new()]).collect();
@@ -170,16 +170,16 @@ impl World<'_> {
             let to = |a: &str| act("assign").of(json!({ "group": g.id, "to": a }));
             let mut menu = vec![MenuItem { icon: Some(Icon::EyeOff), ..item(if g.hidden { "Show in stats" } else { "Hide from stats" }, act("hide").of(json!({ "id": g.id, "hidden": !g.hidden }))) }];
             menu.extend(names.iter().enumerate().map(|(i, a)| MenuItem { on: g.account == *a, group: i == 0, ..item(if a.is_empty() { "No profile".to_string() } else { format!("Profile: {a}") }, to(a)) }));
-            menu.push(MenuItem { icon: Some(Icon::Plus), ..item("New profile", act("assignNew").of(json!({ "group": g.id })).after(Ask { title: "New profile".into(), yes: "Add".into(), no: "Cancel".into(), icon: Some(Icon::UserRound), field: Some(Input { id: "newProfile".into(), label: "Name".into(), ..Input::default() }), ..Ask::default() })) });
+            menu.push(MenuItem { icon: Some(Icon::Plus), ..item("New profile", act("assignNew").of(json!({ "group": g.id })).after(Ask { title: "New profile".into(), yes: "Add".into(), no: "Cancel".into(), icon: Some(Icon::UserRound), field: Some(input("newProfile", "Name", "", Typing::Words)), ..Ask::default() })) });
             if g.kind != "recorded" { menu.push(MenuItem { icon: Some(Icon::Trash2), bad: true, group: true, ..item("Remove this file’s watches", act("removeFile").of(json!({ "id": g.id, "name": g.name })).after(Ask { text: format!("Remove {} that came from {}? The file itself is not touched, so you can add it again.", watches(g.count), g.name), yes: "Remove".into(), no: "Cancel".into(), bad: true, icon: Some(Icon::Trash2), ..Ask::default() })) }); }
-            Part::Row { title: g.name.clone(), note: [watches(g.count), g.account.clone(), if g.hidden { "hidden from stats".into() } else { String::new() }].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" · "), buttons: vec![], menu }
+            Line { title: g.name.clone(), note: [watches(g.count), g.account.clone(), if g.hidden { "hidden from stats".into() } else { String::new() }].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" · "), menu, ..Line::default() }.into()
         }).collect();
         if p.is_empty() { p.push(quiet("Nothing yet.")); }
-        section("files", "Your history", p)
+        card("files", "Your history", p)
     }
     fn backup(&self) -> Section {
-        section("backup", "Backup", vec![quiet("Everything in one file: every profile, every import, and the settings. With a password only that password opens it, and nobody can recover it."),
-            Part::Field { field: Input { id: "backupPass".into(), label: "Password (leave empty for none)".into(), secret: true, ..Input::default() }, save: None, live: None }, button("Back up", act("backup")).tone(Tone::Strong).when(self.idle()).part()])
+        card("backup", "Backup", vec![quiet("Everything in one file: every profile, every import, and the settings. With a password only that password opens it, and nobody can recover it."),
+            Part::Field { field: input("backupPass", "Password (leave empty for none)", "", Typing::Secret), save: None, live: None }, button("Back up", act("backup")).tone(Tone::Strong).when(self.idle()).part()])
     }
     /// It runs by itself after an import; `askOff` is the person's own Stop. `asking`: "on", "wait" (YouTube wants a pause), "offline" or "".
     fn look_up(&self) -> Section {
@@ -192,11 +192,11 @@ impl World<'_> {
         if !now.is_empty() { p.push(Part::Busy { text: now.into() }); }
         let mut b = vec![]; if left > 0 { b.push(if off { button("Go on", act("lookUp").of(json!("kinds"))) } else { button("Stop", act("stopLookUp").of(json!("kinds"))) }); }
         b.push(if now.is_empty() { button("Get channel pictures", act("lookUp").of(json!("pictures"))) } else { button("Stop the pictures", act("stopLookUp").of(json!("pictures"))) }); p.push(Part::Buttons { buttons: b });
-        section("lookup", "What the files do not say", p)
+        card("lookup", "What the files do not say", p)
     }
     fn recording(&self) -> Section {
-        let field = |id: &str, label: &str| Part::Field { field: Input { id: id.into(), label: label.into(), text: Some(s(self.kept, id).trim()).filter(|t| !t.is_empty()).unwrap_or(s(self.app, id)).into(), secret: false }, save: Some(button("Save", act("name").of(json!(id))).tone(Tone::Strong)), live: None };
-        section("recording", "Recording", vec![switch("Keep what I watch here", !self.flag("recordOff", false), act("record")), field("device", &format!("Name of this {}", self.here())), field("account", "Profile for new watches"),
+        let field = |id: &str, label: &str| Part::Field { field: input(id, label, Some(s(self.kept, id).trim()).filter(|t| !t.is_empty()).unwrap_or(s(self.app, id)), Typing::Words), save: Some(button("Save", act("name").of(json!(id))).tone(Tone::Strong)), live: None };
+        card("recording", "Recording", vec![switch("Keep what I watch here", !self.flag("recordOff", false), act("record")), field("device", &format!("Name of this {}", self.here())), field("account", "Profile for new watches"),
             button(&format!("Delete the history on this {}", self.here()), act("clear").after(Ask { text: "Delete everything in TurboViewer’s history? Make a backup first if you may want it back.".into(), yes: "Delete".into(), no: "Cancel".into(), bad: true, icon: Some(Icon::Trash2), ..Ask::default() })).tone(Tone::Bad).part()])
     }
 
@@ -212,29 +212,29 @@ impl World<'_> {
         p.push(button("Look for devices", act("findDevices")).wide().when(free).part());
         if let Some(all) = l["found"].as_array() {
             if all.is_empty() { p.push(quiet("None found. Open the pairing screen on the other device first.")); }
-            p.extend(all.iter().map(|f| Part::Row { title: s(f, "name").into(), note: s(f, "address").into(), buttons: vec![button("Pair", act("askDevice").of(f["address"].clone())).when(free)], menu: vec![] }));
+            p.extend(all.iter().map(|f| Line { title: s(f, "name").into(), note: s(f, "address").into(), buttons: vec![button("Pair", act("askDevice").of(f["address"].clone())).when(free)], ..Line::default() }.into()));
         }
-        p.push(Part::Field { field: Input { id: "address".into(), label: "Or type its address".into(), ..Input::default() }, save: Some(button("Ask to pair", act("askDevice")).when(free)), live: None });
+        p.push(Part::Field { field: input("address", "Or type its address", "", Typing::Words), save: Some(button("Ask to pair", act("askDevice")).when(free)), live: None });
         if !free { p.push(Part::Busy { text: format!("{}…", s(l, "busy").trim_end_matches('.')) }); }
         if !s(l, "error").is_empty() { p.push(text(Tone::Bad, s(l, "error"))); }
         if !s(l, "said").is_empty() { p.push(quiet(s(l, "said"))); }
-        section("pair", "Pair a device", p)
+        card("pair", "Pair a device", p)
     }
     fn peers(&self) -> Section {
         let free = s(&self.app["link"], "busy").is_empty();
         let mut p: Vec<Part> = list::<Peer>(&self.kept["pairedDevices"]).iter().enumerate().map(|(i, d)| {
             let linked = d.id.as_deref().is_some_and(|x| !x.is_empty()) && d.key.as_deref().is_some_and(|x| !x.is_empty());
-            Part::Row { title: d.name.clone(), note: if linked { format!("Last synced {}", moment(d.last.0, self.tz)) } else { "Pair it once more to keep it linked".into() }, buttons: if linked { vec![button("Sync now", act("sync").of(json!(d.id))).when(free)] } else { vec![] },
-                menu: vec![MenuItem { icon: Some(Icon::Trash2), bad: true, ..item("Forget this device", act("forget").of(json!(i))) }] }
+            Line { title: d.name.clone(), note: if linked { format!("Last synced {}", moment(d.last.0, self.tz)) } else { "Pair it once more to keep it linked".into() }, buttons: if linked { vec![button("Sync now", act("sync").of(json!(d.id))).when(free)] } else { vec![] },
+                menu: vec![MenuItem { icon: Some(Icon::Trash2), bad: true, ..item("Forget this device", act("forget").of(json!(i))) }], ..Line::default() }.into()
         }).collect();
         if p.is_empty() { p.push(quiet("None yet.")); }
-        section("peers", "Paired devices", p)
+        card("peers", "Paired devices", p)
     }
     fn asking(&self) -> Option<Asking> {
         if let Some(who) = self.app["link"]["asking"].as_str() {
             return Some(Asking { ask: Ask { title: format!("Pair with {who}?"), text: format!("It gets this {0}’s watch history, and this {0} gets its history. Only say yes if you asked for this.", self.here()), yes: "Pair".into(), no: "No".into(), icon: Some(Icon::Link2), ..Ask::default() }, yes: act("answer").of(json!(true)), no: act("answer").of(json!(false)) });
         }
-        (self.app["locked"] == true && self.idle()).then(|| Asking { ask: Ask { title: "This backup has a password".into(), text: s(self.app, "error").into(), yes: "Open".into(), no: "Cancel".into(), icon: Some(Icon::Shield), field: Some(Input { id: "unlock".into(), label: "Password".into(), secret: true, ..Input::default() }), ..Ask::default() }, yes: act("unlock"), no: act("forgetFile") })
+        (self.app["locked"] == true && self.idle()).then(|| Asking { ask: Ask { title: "This backup has a password".into(), text: s(self.app, "error").into(), yes: "Open".into(), no: "Cancel".into(), icon: Some(Icon::Shield), field: Some(input("unlock", "Password", "", Typing::Secret)), ..Ask::default() }, yes: act("unlock"), no: act("forgetFile") })
     }
 
     /// `u` is what a painter sends: {act, of, value, fields}.
