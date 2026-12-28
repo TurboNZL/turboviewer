@@ -67,7 +67,7 @@ fun App(m: Model) = KitTheme(m.style, m.palette, m.follow, m.palettes, m::wear) 
     val view = LocalView.current; val night = LocalPalette.current.dark; val dark = night || m.place == Place.WATCH || m.place == Place.SHORTS
     val edge = LocalLook.current.let { !it.glass && !it.grouped } // the dock runs under the phone's own bar
     SideEffect { WindowCompat.getInsetsController(m.act.window, view).apply { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !night && (m.place != Place.SHORTS || edge) } }
-    CompositionLocalProvider(LocalMenus provides menus, LocalLayers provides layers, LocalFaces provides m.flag("channelPics", true)) {
+    CompositionLocalProvider(LocalMenus provides menus, LocalLayers provides layers, LocalFaces provides m.flag("channelPics", true), *painterLocals(m)) {
         when {
             m.twitching -> TwitchSide(m)
             m.place == Place.SIGNIN -> SignIn(m)

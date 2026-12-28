@@ -1,6 +1,9 @@
 package app.turboviewer
 
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -16,7 +19,7 @@ class Described(private val m: Model) {
     private val turn = Mutex()
     private var keys: List<String> = emptyList()
     /** What the painter says that belongs to no single page. There before the first screen is. */
-    lateinit var words: Words private set
+    var words by mutableStateOf<Words?>(null); private set
     private val drawn = mutableStateMapOf<String, JSONObject>()
     /** The screen `name` (about `id`) as it was last described; null until the first time. */
     operator fun get(name: String, id: String = ""): JSONObject? = drawn["$name $id"]

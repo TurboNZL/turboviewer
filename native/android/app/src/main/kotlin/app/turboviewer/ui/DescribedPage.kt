@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.*
 import app.turboviewer.Model
 import app.turboviewer.R
+import turbonzl.kit.LocalWords
 import turbonzl.kit.paint.*
 
 private fun picture(name: String): Int? = when (name) {
@@ -28,6 +29,16 @@ private fun picture(name: String): Int? = when (name) {
     else -> null
 }
 
+/**
+ * What the painter needs, once the core has said its words. Provided at the root of the app: a sheet or a question is drawn there, not inside its page.
+ */
+@Composable
+fun painterLocals(m: Model): Array<ProvidedValue<*>> {
+    val say = m.described.words ?: return emptyArray()
+    val kitchen = remember(say) { Kitchen(say, icon = ::picture, wearing = { Wearing(m.style, m.palette, m.follow, m.palettes) }, photo = { url, modifier -> Picture(url, modifier) }) }
+    return arrayOf(LocalKitchen provides kitchen, LocalWords provides turbonzl.kit.Words(say.back, say.cancel))
+}
+
 /** One screen of the core's: asked for again whenever something it may show has changed. */
 @Composable
 fun DescribedPage(m: Model, name: String, room: PaddingValues, id: String = "") {
@@ -40,9 +51,6 @@ fun DescribedPage(m: Model, name: String, room: PaddingValues, id: String = "") 
     LaunchedEffect(m.toTop) { if (was[0] != m.toTop.hashCode()) state.scrollToItem(0); was[0] = m.toTop.hashCode() }
     val send = remember(name, id) { { a: org.json.JSONObject, v: Any?, f: Map<String, String> -> m.described.act(name, id, a, v, f) } }
     val desk = remember(name, id, tab) { Desk(send) }
-    val kitchen = remember { Kitchen(m.described.words, icon = ::picture, wearing = { Wearing(m.style, m.palette, m.follow, m.palettes) }, photo = { url, modifier -> Picture(url, modifier) }) }
-    CompositionLocalProvider(LocalKitchen provides kitchen) {
-        Page(s, desk, room, state, tools = true)
-        Over(s, desk) { Desk(send) }
-    }
+    Page(s, desk, room, state, tools = true)
+    Over(s, desk) { Desk(send) }
 }
