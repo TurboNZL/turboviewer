@@ -29,8 +29,12 @@ impl Key {
     pub fn bad(mut self) -> Key { self.bad = true; self }
     pub fn named(mut self, n: impl PageName) -> Key { self.name = n.name(); self }
 }
-pub fn item(label: impl Into<String>, a: Act) -> MenuItem { MenuItem { label: label.into(), act: a, icon: None, on: false, bad: false, group: false } }
+pub fn item(label: impl Into<String>, a: Act) -> MenuItem { MenuItem { label: label.into(), act: a, icon: None, on: false, bad: false, group: false, switch: None, amount: None, under: vec![] } }
+/// Several under one name.
+pub fn group(label: impl Into<String>, icon: Icon, under: Vec<MenuItem>) -> MenuItem { MenuItem { under, ..item(label, Act::default()).icon(icon) } }
 impl MenuItem {
+    pub fn switch(mut self, on: bool) -> MenuItem { self.switch = Some(on); self }
+    pub fn amount(mut self, a: Amount) -> MenuItem { self.amount = Some(a); self }
     pub fn icon(mut self, i: Icon) -> MenuItem { self.icon = Some(i); self }
     pub fn lit(mut self, on: bool) -> MenuItem { self.on = on; self }
     pub fn bad(mut self) -> MenuItem { self.bad = true; self }
@@ -40,7 +44,7 @@ pub fn text(tone: Tone, t: impl Into<String>) -> Part { Part::Text { text: t.int
 pub fn quiet(t: impl Into<String>) -> Part { text(Tone::Quiet, t) }
 pub fn switch(label: &str, on: bool, a: Act) -> Part { Part::Switch { label: label.into(), note: String::new(), on, act: a } }
 pub fn input(id: &str, label: &str, now: impl Into<String>, kind: Typing) -> Input { Input { id: id.into(), label: label.into(), text: now.into(), lines: 1, kind } }
-impl From<Input> for Part { fn from(field: Input) -> Part { Part::Field { field, save: None, live: None } } }
+impl From<Input> for Part { fn from(field: Input) -> Part { Part::Field { field, save: None, live: None, left: None } } }
 pub fn field(id: &str, label: &str, now: impl Into<String>, kind: Typing) -> Part { input(id, label, now, kind).into() }
 pub fn area(id: &str, label: &str, now: impl Into<String>, lines: u32) -> Part { Input { lines, ..input(id, label, now, Typing::Words) }.into() }
 pub fn options<'a>(all: impl IntoIterator<Item = (&'a str, &'a str)>) -> Vec<Choice> { all.into_iter().map(|(i, l)| Choice { id: i.into(), label: l.into(), group: String::new() }).collect() }
@@ -50,6 +54,7 @@ pub fn choices(all: Vec<Choice>, on: &str, a: Act) -> Part { Part::Choices { opt
 pub fn own(name: OwnPart) -> Part { Part::Own { name } }
 impl From<Line> for Part { fn from(l: Line) -> Part { Part::Line(Box::new(l)) } }
 impl From<Tile> for Part { fn from(t: Tile) -> Part { Part::Tile(Box::new(t)) } }
+impl From<Remark> for Part { fn from(r: Remark) -> Part { Part::Remark(Box::new(r)) } }
 pub fn section(id: impl Into<String>, title: impl Into<String>, set: Set, parts: Vec<Part>) -> Section { Section { id: id.into(), title: title.into(), set, parts, ..Section::default() } }
 /// The foot of a page or sheet: buttons beside each other. `text` can stand between them.
 pub fn foot(all: impl IntoIterator<Item = Button>) -> Vec<Part> { all.into_iter().map(Button::part).collect() }

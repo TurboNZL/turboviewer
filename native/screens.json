@@ -6,6 +6,6 @@
     "Plugins": "The plugins page of the browser version, which is the engine's own page."
   },
   "copies": ["screens"],
-  "painters": ["native/android/app/src/main/kotlin/app/turboviewer/ui/Painter.kt", "src/desk/parts.ts"],
+  "painters": ["native/android/app/src/main/kotlin/app/turboviewer/ui/DescribedPage.kt", "src/desk/parts.ts"],
   "says": {}
 }

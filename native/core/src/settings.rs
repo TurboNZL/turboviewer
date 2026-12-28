@@ -152,7 +152,7 @@ impl World<'_> {
         colours("color", "Text colour", "#ffffff", &[("#ffffff", "White"), ("#ffff00", "Yellow"), ("#00ffff", "Cyan"), ("#00ff00", "Green"), ("#ff79c6", "Pink"), ("#000000", "Black")]);
         colours("bg", "Background colour", "#000000", &[("#000000", "Black"), ("#1f1f26", "Grey"), ("#ffffff", "White"), ("#003366", "Blue"), ("#4a0033", "Purple")]);
         p.push(row("Background strength", "bgOpacity"));
-        if own("bgOpacity") { p.push(Part::Slider { label: "Background strength".into(), value: c["bgOpacity"].as_f64().unwrap_or(0.0), min: 0.0, max: 100.0, act: set("bgOpacity") }); }
+        if own("bgOpacity") { p.push(Part::Slider { label: "Background strength".into(), said: String::new(), steps: None, value: c["bgOpacity"].as_f64().unwrap_or(0.0), min: 0.0, max: 100.0, act: set("bgOpacity") }); }
         card("captions", "Captions", p)
     }
 
@@ -179,7 +179,7 @@ impl World<'_> {
     }
     fn backup(&self) -> Section {
         card("backup", "Backup", vec![quiet("Everything in one file: every profile, every import, and the settings. With a password only that password opens it, and nobody can recover it."),
-            Part::Field { field: input("backupPass", "Password (leave empty for none)", "", Typing::Secret), save: None, live: None }, button("Back up", act("backup")).tone(Tone::Strong).when(self.idle()).part()])
+            Part::Field { field: input("backupPass", "Password (leave empty for none)", "", Typing::Secret), save: None, live: None, left: None }, button("Back up", act("backup")).tone(Tone::Strong).when(self.idle()).part()])
     }
     /// It runs by itself after an import; `askOff` is the person's own Stop. `asking`: "on", "wait" (YouTube wants a pause), "offline" or "".
     fn look_up(&self) -> Section {
@@ -195,7 +195,7 @@ impl World<'_> {
         card("lookup", "What the files do not say", p)
     }
     fn recording(&self) -> Section {
-        let field = |id: &str, label: &str| Part::Field { field: input(id, label, Some(s(self.kept, id).trim()).filter(|t| !t.is_empty()).unwrap_or(s(self.app, id)), Typing::Words), save: Some(button("Save", act("name").of(json!(id))).tone(Tone::Strong)), live: None };
+        let field = |id: &str, label: &str| Part::Field { field: input(id, label, Some(s(self.kept, id).trim()).filter(|t| !t.is_empty()).unwrap_or(s(self.app, id)), Typing::Words), save: Some(button("Save", act("name").of(json!(id))).tone(Tone::Strong)), live: None, left: None };
         card("recording", "Recording", vec![switch("Keep what I watch here", !self.flag("recordOff", false), act("record")), field("device", &format!("Name of this {}", self.here())), field("account", "Profile for new watches"),
             button(&format!("Delete the history on this {}", self.here()), act("clear").after(Ask { text: "Delete everything in TurboViewer’s history? Make a backup first if you may want it back.".into(), yes: "Delete".into(), no: "Cancel".into(), bad: true, icon: Some(Icon::Trash2), ..Ask::default() })).tone(Tone::Bad).part()])
     }
@@ -214,7 +214,7 @@ impl World<'_> {
             if all.is_empty() { p.push(quiet("None found. Open the pairing screen on the other device first.")); }
             p.extend(all.iter().map(|f| Line { title: s(f, "name").into(), note: s(f, "address").into(), buttons: vec![button("Pair", act("askDevice").of(f["address"].clone())).when(free)], ..Line::default() }.into()));
         }
-        p.push(Part::Field { field: input("address", "Or type its address", "", Typing::Words), save: Some(button("Ask to pair", act("askDevice")).when(free)), live: None });
+        p.push(Part::Field { field: input("address", "Or type its address", "", Typing::Words), save: Some(button("Ask to pair", act("askDevice")).when(free)), live: None, left: None });
         if !free { p.push(Part::Busy { text: format!("{}…", s(l, "busy").trim_end_matches('.')) }); }
         if !s(l, "error").is_empty() { p.push(text(Tone::Bad, s(l, "error"))); }
         if !s(l, "said").is_empty() { p.push(quiet(s(l, "said"))); }

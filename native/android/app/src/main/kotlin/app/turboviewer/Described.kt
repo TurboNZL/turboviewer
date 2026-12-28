@@ -8,6 +8,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import turbonzl.kit.LOOKS
 import turbonzl.kit.hex
+import turbonzl.kit.paint.Words
 
 /** The screens the core describes (native/screens): asks for one, sends back what the person did, and does the deeds the core answers with. No words and no rules here. */
 class Described(private val m: Model) {

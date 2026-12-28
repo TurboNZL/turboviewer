@@ -118,7 +118,7 @@ impl World<'_> {
     }
     fn history(&self, st: &State, rows: &[&Watch], out: &mut Screen) {
         let f = &st.filter; let mut l = stats::select(rows, f.range(self.now, self.tz), f.min_ms.0); stats::by_time(&mut l); l.reverse(); let today = self.tz.day(self.now); let n = st.shown.max(PAGE);
-        out.sections.push(card("find", "", vec![Part::Field { field: input("find", "Find a title or channel", f.text.clone(), Typing::Words), save: None, live: Some(act("filter").of(json!("text"))) }, quiet(watches(l.len()))]).bare());
+        out.sections.push(card("find", "", vec![Part::Field { field: input("find", "Find a title or channel", f.text.clone(), Typing::Words), save: None, live: Some(act("filter").of(json!("text"))), left: None }, quiet(watches(l.len()))]).bare());
         if l.is_empty() { out.sections.push(card("none", "", vec![Part::Blank { icon: Icon::History, text: "Nothing here.".into() }]).bare()); }
         for w in l.iter().take(n) {
             let d = self.tz.day(w.ts.0); let id = day_key(d); if out.sections.last().is_none_or(|x| x.id != id) { out.sections.push(card(&id, &day_name(d, today), vec![]).bare()); }

@@ -203,3 +203,17 @@ fun Notice(message: String?, behind: LayerBackdrop, act: String, onAct: (() -> U
             action = n.second?.let { { TextButton(onClick = it) { Text(act, color = p.bg) } } }) { Text(n.first) }
     }
 }
+
+/**
+ * For what scrolls, not for what lies behind it: it is gone before it reaches the phone's clock. Nothing is painted there, so the page's ground runs on behind the
+ * clock without a band, and no line of text is cut in half. Goes on the page's content, inside the box that has `wash`.
+ */
+@Composable
+fun Modifier.underClock(): Modifier {
+    val top = WindowInsets.statusBars.getTop(LocalDensity.current).toFloat()
+    if (top <= 0f) return this
+    return graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+        drawContent(); val end = top + 14.dp.toPx()
+        drawRect(Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Black, startY = top - 4.dp.toPx(), endY = end), size = Size(size.width, end), blendMode = BlendMode.DstIn)
+    }
+}
