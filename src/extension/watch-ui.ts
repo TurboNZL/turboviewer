@@ -443,7 +443,7 @@ function cact(o: { act: string; cid?: string; text?: string }, then: (r: { ok: b
   setTimeout(() => { if (acting.delete(n)) then({ ok: false, why: 'refused' }); }, 45_000);
 }
 function writeBox(into: HTMLElement, cid: string, words: string, before = false): void {
-  const old = into.querySelector<HTMLElement>(':scope > .tw-c-write'); if (old) { old.querySelector('textarea')!.focus(); return; }
+  const old = into.querySelector<HTMLElement>(':scope > .tw-c-write'); if (old) { if (cid) old.querySelector('textarea')!.focus(); return; } // the box for a new comment is only there: a list that comes in again must not put the cursor in it
   const f = document.createElement('form'); f.className = 'tw-c-write';
   f.innerHTML = `<textarea class="input" rows="1" maxlength="10000" placeholder="${words}" aria-label="${words}"></textarea><div class="tw-c-wb" hidden><button type="button" class="btn btn-ghost">Cancel</button><button type="submit" class="btn btn-accent">${cid ? 'Reply' : 'Comment'}</button></div>`;
   const t = f.querySelector('textarea')!, bs = f.querySelector<HTMLElement>('.tw-c-wb')!, go = f.querySelector<HTMLButtonElement>('[type=submit]')!;

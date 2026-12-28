@@ -786,9 +786,9 @@ function toast(text: string): void {
   t.textContent = text; t.classList.remove('tv-toast-in'); void t.offsetWidth; t.classList.add('tv-toast-in');
   clearTimeout(Number(t.dataset.timer)); t.dataset.timer = String(window.setTimeout(() => t!.classList.remove('tv-toast-in'), 3200));
 }
-function openCardMenu(btn: HTMLElement): void {
+function openCardMenu(btn: HTMLElement, at?: { x: number; y: number }): void {
   const id = btn.dataset.more ?? '', kind = btn.dataset.mk ?? 'video';
-  if (cardMenu?.dataset.for === id) { closeCardMenu(); return; }
+  if (cardMenu?.dataset.for === id && !at) { closeCardMenu(); return; }
   closeCardMenu();
   const card = state.feed?.cards.find((c) => c.id === id);
   // round 23 (owner): "Not interested" dislikes a video and uses YouTube's own Not interested for a Short; "Don't recommend channel" when YouTube offers it
@@ -801,6 +801,7 @@ function openCardMenu(btn: HTMLElement): void {
   const r = btn.getBoundingClientRect(), mw = m.offsetWidth, mh = m.offsetHeight;
   m.style.left = Math.max(8, Math.min(innerWidth - mw - 8, r.right - mw)) + 'px';
   m.style.top = (r.bottom + mh + 8 > innerHeight ? Math.max(8, r.top - mh - 4) : r.bottom + 4) + 'px';
+  if (at) { m.style.left = Math.max(8, Math.min(innerWidth - mw - 8, at.x)) + 'px'; m.style.top = (at.y + mh + 8 > innerHeight ? Math.max(8, at.y - mh) : at.y) + 'px'; }
   cardMenu = m;
   m.querySelector<HTMLElement>('button')?.focus();
 }
@@ -832,6 +833,8 @@ function cardAction(a: string, id: string, kind: string): void {
     void navigator.clipboard.writeText(url).then(() => toast('Link copied'), () => toast('The browser did not allow copying here.'));
   } else if (a === 'tab') window.open(url, '_blank', 'noopener');
 }
+/** The right mouse button on a card opens the same menu as its ⋮, where the pointer is; with Shift held the browser's own comes. */
+document.addEventListener('contextmenu', (e) => { const b = (e.target as HTMLElement | null)?.closest?.('.feed-card')?.querySelector<HTMLElement>('[data-more]'); if (!b || e.shiftKey || nativeApp()) return; e.preventDefault(); openCardMenu(b, { x: e.clientX, y: e.clientY }); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.target as HTMLElement)?.id === 'twChatIn') { e.preventDefault(); startChat(); return; } if (e.key === 'Escape' && cardMenu) closeCardMenu(); else if ((e.key === 'Enter' || e.key === ' ') && (e.target as HTMLElement)?.matches?.('.note-link')) { e.preventDefault(); (e.target as HTMLElement).click(); } else if (e.key === 'Escape' && acctMenu) closeAcctMenu(); else if ((e.key === 'Enter' || e.key === ' ') && (e.target as HTMLElement)?.matches?.('[data-more]')) { e.preventDefault(); e.stopPropagation(); openCardMenu(e.target as HTMLElement); } }, true);
 addEventListener('scroll', () => closeCardMenu(), true);
 // (2026-12-15, owner: the feedback toolbar sat behind the video) the toolbar plugin draws in this page, which is under TurboViewer's watch and Shorts
@@ -1203,7 +1206,7 @@ function goScreen(s: Screen): void {
     const sh = state.feed?.cards.find((c) => c.kind === 'short' && /^[\w-]{6,20}$/.test(c.id));
     openYoutube(framed && sh ? '/shorts/' + sh.id : '/shorts'); return;
   } // inside youtube.com: TurboViewer's Shorts screen in this tab (a new tab only when this page is on its own)
-  const t: Tab = s === 'home' ? 'home' : s === 'you' ? 'you' : lastTab[s] ?? (s === 'settings' ? 'app' : 'overview');
+  const t: Tab = s === 'home' ? 'home' : s === 'you' ? 'you' : s === screenOf(state.tab) ? (s === 'settings' ? 'app' : 'overview') /* pressed where you are: its first page */ : lastTab[s] ?? (s === 'settings' ? 'app' : 'overview');
   if (t === state.tab && t === 'home') { state.feed = null; void fetchHomeExt(); jumpTop(true); return; } // Home again: fresh suggestions
   state.tab = t; state.notice = null;
   if (t === 'home') void loadFeed();
@@ -1381,17 +1384,16 @@ function appOnly(): string {
   <h2>Picture in picture</h2><div class="card">${sw('pipOn', n.pipAuto?.() ?? true, 'Keep a video playing in a small window when I leave the app')}</div>`;
 }
 
-/** (feedback 13 Dec: "You should be able to download the theme packs like turbomusic.") Extra looks from a GitHub folder, the engine's own packs (its PACKS.md): style
- *  sheets only, checked by the engine, fetched when the person adds one. */
-const PACK_MORE = 'TurboNZL/turboengine-extras/themes-more/dist';
+/** Extra looks from the GitHub folder the person types (the engine's PACKS.md): style sheets only, checked by the engine, fetched when added. Packs are licensed works of
+ *  their authors: no pack is named or offered here (owner, 27 Dec). */
 const packs = { busy: false, msg: '', input: '' };
 /** The same in a card that is there already: no box in a box. */
 const packsPart = (): string => packsCard().replace('<div class="card">', '<div class="dk-packs">');
 function packsCard(): string {
-  const list = themes.packs.list(), have = list.some((p) => `${p.repo}/${p.dir}`.toLowerCase() === PACK_MORE.toLowerCase());
+  const list = themes.packs.list();
   const rows = list.map((p) => `<div class="row"><span class="grow"><b>${esc(p.repo)}${p.dir ? '/' + esc(p.dir) : ''}</b><br><span class="muted">${p.styles.length} looks · ${p.palettes.length} colours${p.trusted ? '' : ' · from outside TurboNZL, limited to a safe part of CSS'}</span></span><button class="btn btn-ghost" data-pack-drop="${esc(p.repo)}">Remove</button></div>`).join('');
-  return `<h2>Extra looks</h2><div class="card">${rows ? `<div class="list">${rows}</div>` : ''}${have ? '' : `<div class="form"><button class="btn" data-pack-add="${PACK_MORE}"${packs.busy ? ' disabled' : ''}>${packs.busy ? 'Adding…' : 'Add TurboNZL’s extra looks'}</button></div>`}
-    <details class="more"><summary>Add a pack from someone else</summary><div class="form"><input class="input" id="packIn" value="${esc(packs.input)}" placeholder="Author/Repo/Folder" aria-label="Theme pack, as Author/Repo/Folder" autocomplete="off" spellcheck="false"><button class="btn" data-pack-add=""${packs.busy ? ' disabled' : ''}>Add</button></div></details>
+  return `<h2>Extra looks</h2><div class="card">${rows ? `<div class="list">${rows}</div>` : ''}
+    <div class="form"><input class="input" id="packIn" value="${esc(packs.input)}" placeholder="Author/Repo/Folder" aria-label="Theme pack, as Author/Repo/Folder" autocomplete="off" spellcheck="false"><button class="btn" data-pack-add${packs.busy ? ' disabled' : ''}>${packs.busy ? 'Adding…' : 'Add'}</button></div>
     ${packs.msg ? `<div class="notice" role="status">${esc(packs.msg)}</div>` : ''}<p class="muted">A pack adds its looks and colours to the lists above. It is downloaded from GitHub once and kept on this device; it cannot change the looks you have.</p></div>`;
 }
 async function packAdd(what: string): Promise<void> {
@@ -2202,7 +2204,7 @@ function wire(): void {
     const cp = (e.target as HTMLElement).closest<HTMLElement>('[data-chpic]');
     if (cp) void pictureFor(cp.dataset.chpic!); // the link still opens the channel
     { const pa = (e.target as HTMLElement).closest<HTMLElement>('[data-pack-add]'), pd = (e.target as HTMLElement).closest<HTMLElement>('[data-pack-drop]');
-      if (pa) { packs.input = (document.getElementById('packIn') as HTMLInputElement | null)?.value.trim() ?? ''; await packAdd(pa.dataset.packAdd || packs.input); return; }
+      if (pa) { packs.input = (document.getElementById('packIn') as HTMLInputElement | null)?.value.trim() ?? ''; await packAdd(packs.input); return; }
       if (pd) { packs.msg = themes.packs.remove(pd.dataset.packDrop!) ? 'Removed.' : 'It was not there any more.'; render(); return; } }
     if ((e.target as HTMLElement).closest('[data-list-back]')) { closeList(); return; }
     { const lm = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-list-more]'); if (lm) { lm.textContent = 'Loading…'; lm.disabled = true; const nat = appNative(); if (nat) nat.listMore?.(); else if (list) askList('more'); setTimeout(() => { if (lm.isConnected && lm.disabled) { lm.textContent = 'Nothing new yet. Try again'; lm.disabled = false; } }, 8000); return; } }
@@ -2210,7 +2212,7 @@ function wire(): void {
     if (si) { signIn(si.dataset.signin!); return; }
     const ab = (e.target as HTMLElement).closest<HTMLElement>('[data-acct]');
     if (ab) { e.preventDefault(); toggleAcctMenu(ab); return; }
-    if (acctMenu && !acctMenu.contains(e.target as Node)) closeAcctMenu();
+    if (acctMenu && !acctMenu.contains(e.target as Node) && !e.composedPath().some((x) => (x as HTMLElement).id === 'bell')) closeAcctMenu(); // the bell over a video opens and closes it itself
     const two = (e.target as HTMLElement).closest<HTMLElement>('[data-twopen]');
     if (two) { e.preventDefault(); openTwitchChannel(two.dataset.twopen!); return; }
     const twc = (e.target as HTMLElement).closest<HTMLElement>('[data-twchat]');

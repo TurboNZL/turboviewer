@@ -49,7 +49,10 @@ if (process.env.ONLY === 'leave') {
   console.log(sh('logcat -d -s TurboViewer').split('\n').filter((l) => /sorting:/.test(l)).map((l) => 'LEAVE log ' + l.slice(6, 18) + l.split('TurboViewer')[1]).join('\n'));
   finish(); process.exit();
 }
-console.log('DNS', sh('ping -c 1 -W 2 api.github.com | head -1')); open(); if (process.env.ONLY === 'line') { await sleep(20_000); await tap('Shorts', 0.3, 0.94); await sleep(8000); await clip('/shorts', '#shorts-player', 360, 640); for (const look of ['Liquid Glass', 'Expressive', 'Groove']) { await tap('Settings', 0.9, 0.94); await sleep(2500); await tap(look, 0.5, 0.4); await sleep(1500); await tap('Shorts', 0.3, 0.94); await sleep(3000); await line(); } finish(); process.exit(); }
+/** One video after another: the address changes at once, the player keeps the last one for a while. The pictures show whether the last one is still seen then. */
+const after = async () => { open('https://www.youtube.com/watch?v=aqz-KE-bpKQ'); await sleep(9000); await clip('/watch', '#movie_player', 640, 360); await sleep(1500); shot('next-before'); open('https://www.youtube.com/watch?v=WhWc3b3KhnY');
+  for (let i = 0; i < 8; i++) { await sleep(350); shot(`next-${i}`); const v = await page('/watch'); console.log('NEXT', i, v ? await ask(v, "location.search+' '+(document.querySelector('#movie_player video')?.currentSrc||'none').slice(0,24)") : 'no page'); } };
+console.log('DNS', sh('ping -c 1 -W 2 api.github.com | head -1')); open(); if (process.env.ONLY === 'next') { await sleep(20_000); await after(); finish(); process.exit(); } if (process.env.ONLY === 'line') { await sleep(20_000); await tap('Shorts', 0.3, 0.94); await sleep(8000); await clip('/shorts', '#shorts-player', 360, 640); for (const look of ['Liquid Glass', 'Expressive', 'Groove']) { await tap('Settings', 0.9, 0.94); await sleep(2500); await tap(look, 0.5, 0.4); await sleep(1500); await tap('Shorts', 0.3, 0.94); await sleep(3000); await line(); } finish(); process.exit(); }
 await sleep(6000); shot('start'); await sleep(18_000); await state('home'); said('home');
 if (brought) { await tap('Settings', 0.9, 0.94); await sleep(2000); shot('taken-over'); sh('input swipe 540 1900 540 300 300'); sh('input swipe 540 1900 540 300 300'); await sleep(1500); shot('taken-over-about'); const t = texts().map((x) => x.t).join(' '); check('the web app\'s history is here', t.replace(/,/g, '').includes(`${brought} watches`), (/It holds [^.]*/.exec(t) || [])[0]);
   const look = (() => { try { return adb('shell', `su 0 sqlite3 /data/data/${APP}/databases/turboviewer.db "select v from meta where k='nativeLook'"`).toString().trim(); } catch { return 'not readable'; } })(); check('and its look', /groove/.test(look) && /blue/.test(look), look); sh('input swipe 540 500 540 2100 200'); sh('input swipe 540 500 540 2100 200'); await sleep(800); }
@@ -141,4 +144,5 @@ sh('input swipe 540 250 540 1300 250'); await sleep(1500); await tilt(true); che
     sh('input tap 200 420'); await sleep(600); shot('seek-' + n);
     await sleep(3500); sh('input tap 200 420'); await sleep(300); const held = spawn('adb', ['shell', `input swipe 300 ${y} 700 ${y} 3500`]); await sleep(1800); shot('seek-' + n + '-held'); await new Promise((r) => held.on('close', r)); await sleep(3500); } }
 sh('input keyevent KEYCODE_HOME'); await sleep(3000); shot('watch-pip'); await sleep(4000); shot('watch-pip-later');
+await after();
 finish();
