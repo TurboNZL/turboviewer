@@ -25,6 +25,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 import app.turboviewer.*
 import app.turboviewer.R
 import kotlinx.coroutines.launch
@@ -36,7 +39,9 @@ fun Number(big: String, small: String) = Column { Text(big, style = MaterialThem
 @Composable
 fun BellPage(m: Model, room: PaddingValues) {
     val menus = LocalMenus.current
-    LaunchedEffect(Unit) { m.loadNotes() }
+    // asked again every minute while this page is in front, and on coming back to the app (notes of 26 Dec: "by themselves")
+    val owner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    LaunchedEffect(owner) { owner.repeatOnLifecycle(Lifecycle.State.RESUMED) { while (true) { m.loadNotes(); delay(60_000) } } }
     val notes = m.notes
     Grid(rememberLazyGridState(), room) {
         if (notes == null) whole("busy") { Busy() }

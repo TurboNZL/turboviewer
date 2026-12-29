@@ -116,9 +116,10 @@ fun WatchPage(m: Model, high: Dp, low: Dp) {
                     if (m.queue.isNotEmpty()) { item("queue") { Head("Playing next") }; items(m.queue.toList(), { "q" + it.id }) { VideoRow(m, it) { _, _ -> m.queue.remove(it) } } }
                     val shorts = m.related.filter { it.short }; val videos = m.related.filter { !it.short }
                     if (videos.isNotEmpty()) item("next") { Head("Up next") }
-                    items(videos.take(6), { it.id }) { VideoRow(m, it, menu) }
-                    if (shorts.isNotEmpty()) item("shorts") { LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(shorts, { it.id }) { ShortCard(m, it, menu, Modifier.width(140.dp)) } } }
-                    items(videos.drop(6), { it.id }) { VideoRow(m, it, menu) }
+                    // Home's cards, with the Shorts in their row after the first few, as there
+                    items(videos.take(4), { it.id }) { VideoCard(m, it, menu) }
+                    if (shorts.isNotEmpty()) item("shorts") { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { Head("Shorts"); LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(shorts, { it.id }) { ShortCard(m, it, menu, Modifier.width(158.dp)) } } } }
+                    items(videos.drop(4), { it.id }) { VideoCard(m, it, menu) }
                     if (videos.isEmpty()) item("busy") { Busy() }
                 }
             }
