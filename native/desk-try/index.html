@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>TurboViewer desktop try-out</title>
+<meta name="claude:search" content="TurboViewer's You, Stats and Settings pages for a computer, drawn by a new painter, to try by clicking around. The history in it is made up and nothing is saved. Dark, Liquid Glass.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>html,body{margin:0;height:100%;background:#0b0b0e;overflow:hidden;color:#eee;font:14px system-ui}canvas{width:100%;height:100%;display:block;outline:none}#wait{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none}</style>
+</head>
+<body>
+<div id="wait">Loading…</div>
+<script type="module">
+const wait = document.getElementById('wait');
+import('./tv-desk-try.js').then((m) => m.default()).then(() => wait.remove()).catch((e) => { if (!String(e).includes('Using exceptions for control flow')) wait.textContent = 'It could not start here: ' + e; else wait.remove(); });
+</script>
+</body>
+</html>

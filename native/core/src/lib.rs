@@ -129,12 +129,18 @@ impl Core {
             // the screens described here (turbo-screens): which settings one reads, what is on it, and what using a part does
             "words" => json!(turbo_screens::Words::of("TurboViewer")),
             "screenKeys" => json!({ "keys": settings::KEYS }),
-            "screen" => match text(a, "name") {
-                "settings" => json!(self.settings(a).screen(&self.settings_tab)), "twitch" => json!(settings::twitch(&a["app"])),
-                n => { let vis = books::visible(&self.watches, &self.imports); let w = stats_screen::World { watches: &vis, all: &self.watches, kept: &a["kept"], tz: &self.tz, now }; match n { "stats" => json!(w.screen(&self.stats)), "you" => json!(you::screen(&vis, &a["kept"], &a["app"], &self.tz, now)), "channel" => json!(w.channel(&self.stats, text(a, "id"))), _ => return Err(format!("the core has no screen \"{n}\"")) } }
-            },
+            "screen" => json!(self.screen(text(a, "name"), a)?),
             "act" => json!({ "deeds": match (text(a, "name"), text(a, "act")) { ("settings", "tab") => { self.settings_tab = text(a, "value").into(); vec![] } ("settings" | "twitch", _) => self.settings(a).act(a)?, ("stats", _) => self.stats.act(a)?, ("you", _) => you::go(a)?, _ => stats_screen::go(a)? } }),
             _ => return Err(format!("the core has no \"{name}\"")),
+        })
+    }
+
+    /// A described screen as the type itself, for a host that paints it without going through words (the computer's try-out).
+    pub fn screen(&mut self, name: &str, a: &Value) -> Result<turbo_screens::Screen, String> {
+        let now = arg::<N>(a, "now").0;
+        Ok(match name {
+            "settings" => self.settings(a).screen(&self.settings_tab), "twitch" => settings::twitch(&a["app"]),
+            n => { let vis = books::visible(&self.watches, &self.imports); let w = stats_screen::World { watches: &vis, all: &self.watches, kept: &a["kept"], tz: &self.tz, now }; match n { "stats" => w.screen(&self.stats), "you" => you::screen(&vis, &a["kept"], &a["app"], &self.tz, now), "channel" => w.channel(&self.stats, text(a, "id")), _ => return Err(format!("the core has no screen \"{n}\"")) } }
         })
     }
 

@@ -1,5 +1,5 @@
 {
-  "icons": ["ChartColumn", "Clock", "EyeOff", "Filter", "Heart", "History", "Link2", "ListVideo", "Plus", "Rss", "Shield", "Trash2", "Tv", "UserRound"],
+  "icons": ["ChartColumn", "Clock", "EyeOff", "Filter", "Heart", "History", "Link2", "ListVideo", "Plus", "Rss", "Settings", "Shield", "Trash2", "Tv", "UserRound"],
   "own": {
     "Looks": "The engine's look picker for web pages, which every web app has. Until the web painter has a panel of its own.",
     "Packs": "The engine's extra looks for web pages, installed and removed in the browser. Phones have no extra looks yet.",

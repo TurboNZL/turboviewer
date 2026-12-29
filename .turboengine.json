@@ -1,7 +1,7 @@
 {
   "engine": {
     "repo": "TurboNZL/turboengine",
-    "ref": "89aebfd"
+    "ref": "668c33c"
   },
   "modules": [
     "logos",
@@ -10,7 +10,9 @@
     "plugins",
     "p2p-sync",
     "compose-kit",
-    "screens"
+    "screens",
+    "egui-kit",
+    "egui-paint"
   ],
   "themes": "on",
   "syncCheck": "pnpm install --frozen-lockfile --ignore-scripts && pnpm typecheck && pnpm test && cd native && cargo test --locked --workspace",

@@ -58,12 +58,14 @@ export function words(app, list) {
 }
 /** Where the app keeps a file of the engine: `moved` names files or whole folders. */
 export const place = (moved, f) => { if (moved?.[f]) return moved[f]; const d = Object.keys(moved ?? {}).filter((k) => f.startsWith(k + '/')).sort((a, b) => b.length - a.length)[0]; return d ? moved[d] + f.slice(d.length) : f; };
+/** Where the engine may keep a module. */
+export const FOLDERS = ['core', 'optional-modules', 'leaving', 'modules'];
 export async function copies(app, list, pin, read) {
   const out = [];
   for (const m of list.copies ?? ['screens']) {
     if (!pin.modules?.includes(m)) { out.push(`${m} is not under "modules" in .turboengine.json`); continue; }
-    const mod = await read(`modules/${m}/module.json`); if (!mod) { out.push(`the engine has no ${m} at ${pin.engine.ref}`); continue; }
-    const files = JSON.parse(mod).files, theirs = await Promise.all(files.map((f) => read(`modules/${m}/files/${f}`)));
+    let at = null, mod = null; for (const d of FOLDERS) if ((mod = await read(`${d}/${m}/module.json`))) { at = `${d}/${m}`; break; } if (!mod) { out.push(`the engine has no ${m} at ${pin.engine.ref}`); continue; }
+    const files = JSON.parse(mod).files, theirs = await Promise.all(files.map((f) => read(`${at}/files/${f}`)));
     files.forEach((f, i) => { const p = place(pin.moved, f), at = join(app, p); if (!existsSync(at)) out.push(`${p} of ${m} is missing`); else if (!theirs[i] || !readFileSync(at).equals(theirs[i])) out.push(`${p} is not as the engine has it. Change it in the engine, not here`); });
   }
   return out;

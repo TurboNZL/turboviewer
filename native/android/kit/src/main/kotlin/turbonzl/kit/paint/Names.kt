@@ -1,4 +1,4 @@
-// Written by the screens module (WRITE=1 cargo test, in modules/screens/files/native/screens). Do not edit.
+// Written by the screens module (WRITE=1 cargo test, in core/screens/files/native/screens). Do not edit.
 @file:Suppress("EnumEntryName")
 
 package turbonzl.kit.paint

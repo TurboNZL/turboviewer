@@ -64,7 +64,7 @@ fn nothing_can_be_forgotten() {
 fn the_kits_names_are_up_to_date() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../compose-kit/files/apps/android/kit/src/main/kotlin/turbonzl/kit/paint"); if !dir.exists() { return; }
     let all = [("PartKind", Part::VARIANTS), ("Tone", Tone::VARIANTS), ("MarkKind", Mark::VARIANTS), ("SetKind", Set::VARIANTS), ("Spread", Spread::VARIANTS), ("Typing", Typing::VARIANTS), ("Step", Step::VARIANTS), ("Lettering", Lettering::VARIANTS), ("Edges", Edge::VARIANTS), ("Area", Area::VARIANTS)];
-    let want = format!("// Written by the screens module (WRITE=1 cargo test, in modules/screens/files/native/screens). Do not edit.\n@file:Suppress(\"EnumEntryName\")\n\npackage turbonzl.kit.paint\n\n{}\n{}", all.iter().map(|(n, v)| kotlin(n, v)).collect::<String>(), kotlin_words());
+    let want = format!("// Written by the screens module (WRITE=1 cargo test, in core/screens/files/native/screens). Do not edit.\n@file:Suppress(\"EnumEntryName\")\n\npackage turbonzl.kit.paint\n\n{}\n{}", all.iter().map(|(n, v)| kotlin(n, v)).collect::<String>(), kotlin_words());
     let file = dir.join("Names.kt"); if std::env::var_os("WRITE").is_some() { std::fs::write(&file, &want).unwrap(); }
     assert!(std::fs::read_to_string(&file).unwrap_or_default() == want, "the kit's Names.kt is old: WRITE=1 cargo test");
 }

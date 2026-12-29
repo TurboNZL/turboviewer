@@ -1,4 +1,4 @@
-// The TurboSuite's design kit for Compose, a module of TurboNZL/turboengine (modules/compose-kit): change it there, apps get it by engine sync.
+// The TurboSuite's design kit for Compose, a module of TurboNZL/turboengine (core/compose-kit): change it there, apps get it by engine sync.
 plugins {
     id("com.android.library")
     kotlin("plugin.compose")

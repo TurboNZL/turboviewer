@@ -1,0 +1,154 @@
+//! The painter without a window or a graphics card: every example is drawn, and what is pressed by its spoken name sends what the description says.
+
+use egui::{Event, PointerButton, Pos2, RawInput, Rect, accesskit, pos2, vec2};
+use serde_json::{Value, json};
+use turbo_egui_paint::{Kitchen, Painter, Sent};
+use turbo_screens::*;
+
+struct Desk { ctx: egui::Context, painter: Painter, window: Window, time: f64, nodes: Vec<(String, Rect)>, sent: Vec<Sent>, size: egui::Vec2 }
+impl Desk {
+    fn new(window: Window, size: egui::Vec2) -> Desk {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let painter = Painter::new(&ctx, "purple", Kitchen::new(Words::of("Test")));
+        let mut d = Desk { ctx, painter, window, time: 0.0, nodes: Vec::new(), sent: Vec::new(), size };
+        d.run(20);
+        d
+    }
+    fn frame(&mut self, events: Vec<Event>) {
+        self.time += 1.0 / 60.0;
+        let input = RawInput { time: Some(self.time), screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)), events, focused: true, ..Default::default() };
+        let (painter, window, sent) = (&mut self.painter, &self.window, &mut self.sent);
+        let mut out = self.ctx.run_ui(input, |ui| sent.extend(painter.draw(ui, window).1));
+        if let Some(t) = out.platform_output.accesskit_update.take() {
+            self.nodes = t.nodes.iter().filter_map(|(_, n): &(accesskit::NodeId, accesskit::Node)| { let b = n.bounds()?; Some((n.label()?.to_owned(), Rect::from_min_max(pos2(b.x0 as f32, b.y0 as f32), pos2(b.x1 as f32, b.y1 as f32)))) }).collect();
+        }
+        out.drop_without_applying_deltas();
+    }
+    fn run(&mut self, n: usize) { for _ in 0..n { self.frame(Vec::new()); } }
+    fn press(&mut self, name: &str) {
+        let at = self.nodes.iter().rfind(|n| n.0 == name).unwrap_or_else(|| panic!("nothing is called {name:?}; there is {:?}", self.nodes.iter().map(|n| &n.0).collect::<Vec<_>>())).1.center();
+        let button = |pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Default::default() };
+        self.frame(vec![Event::PointerMoved(at)]);
+        self.frame(vec![button(true)]);
+        self.frame(vec![button(false)]);
+        self.run(60);
+    }
+    fn took(&mut self) -> Vec<(String, Value)> { std::mem::take(&mut self.sent).into_iter().map(|s| (s.act, s.value)).collect() }
+}
+
+fn page(parts: Vec<Part>) -> Window {
+    Window { key: "t".into(), depth: 0, tab: "one".into(), tabs: vec![Tab { id: "one".into(), label: "One".into(), icon: Icon::Check, count: String::new() }, Tab { id: "two".into(), label: "Two".into(), icon: Icon::Plus, count: String::new() }],
+        screen: Screen { title: "Page".into(), sections: vec![card("c", "Card", parts)], ..Screen::default() }, running: Vec::new(), again: None }
+}
+
+#[test] fn every_example_is_drawn_on_a_phone_and_on_a_desktop() {
+    let all = examples::examples(|_| unreachable!("the engine has no parts of an app's own"));
+    assert!(all.len() > 40);
+    for (name, window) in all {
+        println!("{name}");
+        for size in [vec2(380.0, 700.0), vec2(1200.0, 800.0)] { Desk::new(window.clone(), size); }
+    }
+}
+
+#[test] fn what_is_pressed_sends_what_the_description_says() {
+    let sure = Act { act: "forget".into(), ..Act::default() }.sure("Forget it?", "", "Yes, forget");
+    let mut d = Desk::new(page(vec![
+        switch("Shuffle", false, act("shuffle")),
+        choices(options([("a", "First"), ("b", "Second")]), "a", act("which")),
+        pick("Sort", options([("t", "Title"), ("n", "Newest")]), "t", act("sort")),
+        button("Forget", sure).part(),
+        Line { id: "l".into(), title: "A song".into(), menu: vec![group("Add to", Icon::Plus, vec![item("Morning", act("add"))]), item("Loop", act("loop")).switch(true)], act: Some(act("play")), ..Line::default() }.into(),
+    ]), vec2(700.0, 800.0));
+    assert!(d.sent.is_empty(), "nothing is sent by itself: {:?}", d.sent);
+    d.press("Shuffle");
+    assert_eq!(d.took(), [("shuffle".into(), json!(true))]);
+    d.press("Second");
+    assert_eq!(d.took(), [("which".into(), json!("b"))]);
+    d.press("Title");
+    assert_eq!(d.took(), [], "a pick opens its menu");
+    d.press("Newest");
+    assert_eq!(d.took(), [("sort".into(), json!("n"))]);
+    // asked first: nothing goes until the yes
+    d.press("Forget");
+    assert_eq!(d.took(), []);
+    d.press("Cancel");
+    assert_eq!(d.took(), []);
+    d.press("Forget");
+    d.press("Yes, forget");
+    assert_eq!(d.took(), [("forget".into(), Value::Null)]);
+    d.press("A song");
+    assert_eq!(d.took(), [("play".into(), Value::Null)]);
+    d.press("Change A song");
+    d.press("Add to");
+    d.press("Morning");
+    assert_eq!(d.took(), [("add".into(), Value::Null)]);
+    d.press("Change A song");
+    d.press("Loop");
+    assert_eq!(d.took(), [("loop".into(), json!(false))], "a switch in a menu gives the new side");
+    // the switch left its menu open; Escape puts it away
+    d.frame(vec![Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() }]);
+    d.run(60);
+    d.press("Two");
+    assert_eq!(d.took(), [("tab".into(), json!("two"))]);
+}
+
+/// A touchpad's tap, or a slow picture: press and release arrive together.
+#[test] fn a_tap_that_is_over_within_one_picture_counts() {
+    let mut d = Desk::new(page(vec![switch("Shuffle", false, act("shuffle")), button("Go", act("go")).part()]), vec2(700.0, 800.0));
+    for (name, sends) in [("Go", "go"), ("Shuffle", "shuffle"), ("Two", "tab")] {
+        let at = d.nodes.iter().rfind(|n| n.0 == name).expect(name).1.center();
+        d.frame(vec![Event::PointerMoved(at)]);
+        d.frame([true, false].map(|pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Default::default() }).into());
+        d.run(60);
+        assert_eq!(d.took().into_iter().map(|s| s.0).collect::<Vec<_>>(), [sends], "{name}");
+    }
+}
+
+#[test] fn pictures_reading_and_drawings_send_what_they_should() {
+    let tile = |t: &str| Tile { id: t.into(), title: t.into(), picture: Picture::default(), act: Some(act(t)), menu: vec![item(format!("Play {t}"), act("play"))], ..Tile::default() };
+    let mut groups = options([("a", "Ant"), ("b", "Bee")]);
+    groups[0].group = "Small".into();
+    groups[1].group = "Smaller".into();
+    let mut d = Desk::new(page(vec![
+        tile("Album").into(),
+        Part::Shelf { items: vec![tile("Shelved")] },
+        Part::Step { number: 1, spans: vec![Span { text: "Mix".into(), ..Span::default() }], done: false, now: false, act: Some(act("step")) },
+        Remark { id: "r".into(), by: By { picture: Picture::default(), label: "Go to Bo".into(), act: act("by") }, name: "Bo".into(), strong: false, note: String::new(), above: None, spans: vec![], keys: vec![], signs: vec![], fold: Some(Fold { label: "2 replies".into(), open: Some(false), act: act("fold") }), inset: false, menu: vec![] }.into(),
+        Part::Map { boxes: vec![Solid { w: 2.0, d: 2.0, h: 2.0, colour: "#5588cc".into(), label: "Fridge".into(), act: Some(act("fridge")), ..Solid::default() }], path: vec![], label: "Map".into(), front: false },
+        pick("Animal", groups, "a", act("animal")),
+    ]), vec2(500.0, 2400.0));
+    for (name, sends, value) in [("Album", "Album", Value::Null), ("Shelved", "Shelved", Value::Null), ("1", "step", Value::Null), ("Go to Bo", "by", Value::Null), ("2 replies", "fold", Value::Null), ("Fridge", "fridge", Value::Null)] {
+        d.press(name);
+        assert_eq!(d.took(), [(sends.into(), value)], "{name}");
+    }
+    d.press("Change Album");
+    d.press("Play Album");
+    assert_eq!(d.took(), [("play".into(), Value::Null)]);
+    d.press("Ant");
+    d.press("Bee");
+    assert_eq!(d.took(), [("animal".into(), json!("b"))], "a choice with headings opens as a sheet");
+}
+
+#[test] fn the_first_screen_takes_a_code() {
+    let screen = examples::examples(|_| unreachable!()).into_iter().find(|x| x.0 == "join Welcome").expect("the example").1;
+    let mut d = Desk::new(screen, vec2(500.0, 900.0));
+    d.press("The code");
+    d.press("Connect");
+    assert_eq!(d.took(), [], "nothing is sent for an empty box");
+    d.press("Where do I find it?");
+    d.press("Other ways to connect");
+    assert!(d.nodes.iter().any(|n| n.0 == "Address"), "the app's own fields");
+}
+
+/// Rows far out of sight are not laid out, so that a long list costs what is seen of it.
+#[test] fn a_long_list_costs_what_is_seen_of_it() {
+    let rows = (0..2000).map(|i| Line { id: i.to_string(), title: format!("Song {i}"), note: "Somebody".into(), act: Some(act("play")), ..Line::default() }.into()).collect();
+    let mut window = page(vec![]);
+    window.screen.sections = vec![section("s", "", Set::Lines, rows)];
+    let mut d = Desk::new(window, vec2(400.0, 700.0));
+    let t = std::time::Instant::now();
+    d.run(60);
+    println!("one picture of 2000 rows: {:.2} ms", t.elapsed().as_secs_f64() * 1000.0 / 60.0);
+    assert!(d.nodes.iter().any(|n| n.0 == "Song 0") && !d.nodes.iter().any(|n| n.0 == "Song 1500"));
+}
