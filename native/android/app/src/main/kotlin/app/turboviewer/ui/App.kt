@@ -124,7 +124,7 @@ private fun Shell(m: Model) {
         val over = if (shorts) rememberGlowBehind(m, low) else if (m.full) rememberPageBehind() else behind
         Box(Modifier.fillMaxSize().layerBackdrop(behind)) { Box(Modifier.fillMaxSize().then(under)) {
             if (veil > 0f) Box(Modifier.fillMaxSize().graphicsLayer { alpha = veil }.wash())
-            AnimatedContent(m.tab to m.page, label = "page", transitionSpec = {
+            AnimatedContent(m.tab to m.page, Modifier.fillMaxSize().underClock(), label = "page", transitionSpec = {
                 val right = if (targetState.first != initialState.first) targetState.first > initialState.first else targetState.second != null
                 (slideInHorizontally(spring(dampingRatio = 0.9f, stiffness = 500f)) { if (right) it / 5 else -it / 5 } + fadeIn()) togetherWith fadeOut(spring(stiffness = 1500f))
             }) { (tab, page) ->
@@ -143,10 +143,9 @@ private fun Shell(m: Model) {
         }; if (m.open) WatchPage(m, high, low) }
         val right = slideInHorizontally(spring(dampingRatio = 0.9f, stiffness = 500f)) { it / 5 } + fadeIn()
         AnimatedVisibility(shorts, Modifier.fillMaxSize(), enter = right, exit = fadeOut(tween(90))) { ShortsScreen(m, low, panel) }
-        // what scrolls under the clock fades out
+        // what scrolls is gone before it reaches the clock (the kit's underClock, on the pages above)
         val bg = LocalPalette.current.bg
         if (!shorts) {
-            Box(Modifier.graphicsLayer { alpha = if (video) m.fold.coerceIn(0f, 1f) else 1f }.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars.add(WindowInsets(top = 14.dp))).background(Brush.verticalGradient(0f to bg.copy(alpha = 0.92f), 0.6f to bg.copy(alpha = 0.75f), 1f to bg.copy(alpha = 0f))))
             if (look.grouped) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(low + 18.dp).background(Brush.verticalGradient(0f to bg.copy(alpha = 0f), 0.22f to bg, 1f to bg)))
         }
         AnimatedContent(m.tab to m.page, Modifier.align(Alignment.TopCenter).graphicsLayer { alpha = if (video) m.fold.coerceIn(0f, 1f) else 1f }.then(if (video) Modifier.clearAndSetSemantics {} else Modifier), contentKey = { (tab, page) -> if (tab == Tab.SHORTS || !barred(m, tab, page)) 0 else page?.let { System.identityHashCode(it) } ?: 1 }, contentAlignment = Alignment.TopCenter, label = "bar",

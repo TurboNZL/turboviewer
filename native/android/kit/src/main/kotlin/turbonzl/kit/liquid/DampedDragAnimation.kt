@@ -26,6 +26,7 @@ class DampedDragAnimation(
     val pressedScale: Float,
     val onDragStarted: DampedDragAnimation.(position: Offset) -> Unit,
     val onDragStopped: DampedDragAnimation.() -> Unit,
+    private val onLetGo: DampedDragAnimation.(heldFor: Long) -> Unit = {}, // changed here: ms, by the times the finger itself has
     val onDrag: DampedDragAnimation.(size: IntSize, dragAmount: Offset) -> Unit,
 ) {
 
@@ -63,13 +64,17 @@ class DampedDragAnimation(
     val scaleY: Float get() = scaleYAnimation.value
     val velocity: Float get() = velocityAnimation.value
 
+    private var downAt = 0L
+
     val modifier: Modifier = Modifier.pointerInput(Unit) {
         inspectDragGestures(
             onDragStart = { down ->
+                downAt = down.uptimeMillis
                 onDragStarted(down.position)
                 press()
             },
-            onDragEnd = {
+            onDragEnd = { up ->
+                onLetGo(up.uptimeMillis - downAt) // changed here: only when the finger was lifted, not when the touch was taken away
                 onDragStopped()
                 release()
             },

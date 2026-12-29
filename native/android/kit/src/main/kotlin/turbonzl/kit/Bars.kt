@@ -107,7 +107,7 @@ private fun DockIcon(item: DockItem, size: Dp, ink: Color, modifier: Modifier = 
     }
 }
 
-/** The pages: Apple's glass bar in Liquid Glass (drag the lens along it), the engine's bottom slab in Expressive, a bar along the edge in the others. */
+/** `visit` is also called for the page that is open already (back to its start, or up to its top: the app's to say). The pages: Apple's glass bar in Liquid Glass (drag the lens along it), the engine's bottom slab in Expressive, a bar along the edge in the others. */
 @Composable
 fun Dock(items: List<DockItem>, at: Int, behind: LayerBackdrop, visit: (Int) -> Unit) {
     val p = LocalPalette.current
@@ -126,7 +126,7 @@ fun Dock(items: List<DockItem>, at: Int, behind: LayerBackdrop, visit: (Int) -> 
     }
     if (l.glass) {
         key(items.size) {
-            LiquidBottomTabs(remember { { now } }, { if (it != now) go(it) }, behind, items.size, Modifier.fillMaxWidth()) {
+            LiquidBottomTabs(remember { { now } }, { if (it != now) go(it) }, behind, items.size, Modifier.fillMaxWidth(), onTabAgain = { go(it) }) {
                 for ((i, item) in items.withIndex()) LiquidBottomTab({ go(i) }, Modifier.semantics { selected = i == at }) {
                     DockIcon(item, 23.dp, p.fg)
                     Text(item.label, style = MaterialTheme.typography.labelSmall, color = p.fg)
@@ -201,5 +201,19 @@ fun Notice(message: String?, behind: LayerBackdrop, act: String, onAct: (() -> U
         }
         else Snackbar(Modifier.clickable(onClick = dismiss), shape = RoundedCornerShape(minOf(l.card, 16.dp)), containerColor = p.fg, contentColor = p.bg,
             action = n.second?.let { { TextButton(onClick = it) { Text(act, color = p.bg) } } }) { Text(n.first) }
+    }
+}
+
+/**
+ * For what scrolls, not for what lies behind it: it is gone before it reaches the phone's clock. Nothing is painted there, so the page's ground runs on behind the
+ * clock without a band, and no line of text is cut in half. Goes on the page's content, inside the box that has `wash`.
+ */
+@Composable
+fun Modifier.underClock(): Modifier {
+    val top = WindowInsets.statusBars.getTop(LocalDensity.current).toFloat()
+    if (top <= 0f) return this
+    return graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+        drawContent(); val end = top + 14.dp.toPx()
+        drawRect(Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Black, startY = top - 4.dp.toPx(), endY = end), size = Size(size.width, end), blendMode = BlendMode.DstIn)
     }
 }
