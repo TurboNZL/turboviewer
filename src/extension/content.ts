@@ -133,8 +133,8 @@ if (typeof document !== 'undefined' && (globalThis as unknown as { __TV_TEST__?:
   let account = '';
   const send = (w: Watch) => { pending.push(account ? { ...w, account } : w); void flush(); };
   if (embed) { const hush = () => { for (const v of document.querySelectorAll('video')) if (!v.muted) v.muted = true; }; document.addEventListener('play', hush, true); document.addEventListener('volumechange', hush, true); hush(); wearLook(); } // the player screen turns the sound on when a video starts silent: a preview stays quiet
-  else if (tvOff) void Promise.resolve(api.runtime.sendMessage({ type: 'cover', on: false })).catch(() => undefined); // this tab may have shown TurboViewer before: its network rules go
-  else wearLook(); // ?tv=off: YouTube's page stays exactly as YouTube made it; only the history is still recorded
+  else if (tvOff) { void Promise.resolve(api.runtime.sendMessage({ type: 'cover', on: false })).catch(() => undefined); offButton(); } // ?tv=off (owner, 29 Dec): nothing restyled, only our button; its network rules go, the history is still recorded
+  else wearLook();
   api.runtime.onMessage?.addListener(((m: unknown, _s: unknown, answer: (v: unknown) => void) => { if ((m as { type?: string } | null)?.type === 'tv-off?') answer(tvOff); }) as (m: unknown) => void);
   if (!embed) Promise.resolve(api.runtime.sendMessage({ type: 'device' })).then((r) => { account = (r as { account?: string } | undefined)?.account ?? ''; start(document, send, (r as { device?: string } | undefined)?.device ?? null); }).catch(() => start(document, send, null));
 }
@@ -150,8 +150,15 @@ function wearLook(): void {
   void look();
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void look(); });
   api.runtime.onMessage?.addListener((m) => { if ((m as { type?: string } | null)?.type === 'look-changed') void look(); });
+  offButton();
+}
+
+function offButton(): void {
   addMastheadButton(document, () => { void Promise.resolve(api.runtime.sendMessage({ type: 'open-stats' })).catch(() => undefined); });
 }
+
+/** The app's round badge (extension/icons/icon.svg, put in by scripts/build.mjs). */
+declare const __TV_EMBLEM__: string;
 
 /** A TurboViewer button in youtube.com's top bar, next to the account button: opens (or switches to) the stats tab. */
 function addMastheadButton(doc: Document, open: () => void): void {
@@ -162,7 +169,8 @@ function addMastheadButton(doc: Document, open: () => void): void {
     const b = doc.createElement('button');
     b.id = 'tv-masthead'; b.type = 'button'; b.title = 'TurboViewer: your stats'; b.setAttribute('aria-label', 'Open TurboViewer');
     b.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;margin:0 4px;border:0;border-radius:9999px;background:transparent;cursor:pointer';
-    b.innerHTML = '<svg viewBox="151.53 151.53 208.95 208.95" width="24" height="24" aria-hidden="true"><path fill="var(--yt-spec-call-to-action, #ff4fb8)" d="M162.72,256L179.68,241.16L203,224.2L228.44,209.36L256,203L283.56,209.36L309,224.2L332.32,241.16L349.28,256L332.32,270.84L309,287.8L283.56,302.64L256,309L228.44,302.64L203,287.8L179.68,270.84ZM239.04,230.56L239.04,281.44L285.68,256Z"/></svg>';
+    b.innerHTML = typeof __TV_EMBLEM__ === 'string' ? __TV_EMBLEM__ : '';
+    b.firstElementChild?.setAttribute('width', '32'); b.firstElementChild?.setAttribute('height', '32'); b.firstElementChild?.setAttribute('aria-hidden', 'true');
     b.addEventListener('click', open);
     end.insertBefore(b, end.firstChild);
   };
