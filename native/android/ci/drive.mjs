@@ -60,6 +60,9 @@ for (const [name, x] of [['You', 0.5], ['Stats', 0.7], ['Settings', 0.9]]) { awa
 for (const s of ['Expressive', 'Groove', 'Jam', 'Play', 'Wired', 'Liquid Glass']) { await tap(s, 0.5, 0.4); await sleep(1500); shot('style-' + s.toLowerCase().replace(' ', '-')); }
 sh('input swipe 540 1800 540 500 400'); await sleep(1500); shot('settings-more'); await top();
 await tap('Light', 0.5, 0.78); await sleep(2000); shot('light'); await tap('Dark', 0.44, 0.78); await sleep(1500); await top();
+// LOOK=Expressive (and COLOUR=Red): the rest of the run, its pictures included, is in that look and colour
+if (process.env.LOOK) { await tap(process.env.LOOK, 0.5, 0.4); await sleep(1500);
+  if (process.env.COLOUR) { for (let i = 0; i < 4 && !texts().some((x) => x.t === process.env.COLOUR); i++) { sh('input swipe 540 1800 540 1100 300'); await sleep(1000); } check('the colour is offered', texts().some((x) => x.t === process.env.COLOUR)); await tap(process.env.COLOUR, 0.5, 0.6); await sleep(1500); shot('look-chosen'); await top(); } }
 sh('input tap 400 337'); await sleep(1500); shot('settings-youtube'); // a hidden page of YouTube's has that name too
 for (const s of ['Data', 'Devices']) { await tap(s, 0.6, 0.15); await sleep(1500); shot('settings-' + s.toLowerCase()); }
 // a made-up history (test/fixtures/synth.mjs) through Android's own file picker

@@ -5,7 +5,10 @@ on:
     branches: ['claude/**']
     paths: ['native/**', 'src/**', 'extension/**', 'android/shared/**', 'android/ci/**', '.github/workflows/native-app.yml']
   workflow_dispatch:
-    inputs: { only: { description: 'One part of the emulator run (line), or empty for all of it', default: '' } }
+    inputs:
+      only: { description: 'One part of the emulator run (line), or empty for all of it', default: '' }
+      look: { description: 'Look the run is done in (Expressive), or empty', default: '' }
+      colour: { description: 'Colour of that look (Red), or empty', default: '' }
 permissions:
   contents: read
 jobs:
@@ -69,7 +72,7 @@ jobs:
           android/ci/emulator.sh
       - name: Use the app
         timeout-minutes: 35
-        env: { APP: turbonzl.turboviewer.android, GH_TOKEN: "${{ github.token }}", ONLY: "${{ inputs.only }}" }
+        env: { APP: turbonzl.turboviewer.android, GH_TOKEN: "${{ github.token }}", ONLY: "${{ inputs.only }}", LOOK: "${{ inputs.look }}", COLOUR: "${{ inputs.colour }}" }
         run: |
           # the last web app, with a made-up history: this one has to take its place without losing anything
           gh release download v2026.12.126 -p "*-android.apk" -D old && export OLD=$(ls old/*.apk)
