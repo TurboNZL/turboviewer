@@ -57,7 +57,7 @@ fun TwitchSide(m: Model) {
         Box(Modifier.fillMaxSize().layerBackdrop(behind).wash()) {
             // the site stays as it was while the others are looked at
             if (m.twSite.isNotEmpty()) Site(m, m.twSite, m.twTab == TwTab.SITE, Modifier.fillMaxSize().padding(top = clock, bottom = if (typing) 0.dp else low).imePadding())
-            AnimatedContent(m.twTab, label = "page", transitionSpec = { (slideInHorizontally(spring(dampingRatio = 0.9f, stiffness = 500f)) { if (targetState > initialState) it / 5 else -it / 5 } + fadeIn()) togetherWith fadeOut(spring(stiffness = 1500f)) }) { tab ->
+            AnimatedContent(m.twTab, Modifier.fillMaxSize().underClock(), label = "page", transitionSpec = { (slideInHorizontally(spring(dampingRatio = 0.9f, stiffness = 500f)) { if (targetState > initialState) it / 5 else -it / 5 } + fadeIn()) togetherWith fadeOut(spring(stiffness = 1500f)) }) { tab ->
                 if (tab != TwTab.SITE) pages.SaveableStateProvider(tab.name) { Box(Modifier.fillMaxSize().wash()) { if (tab == TwTab.LIVE) LivePage(m, room) else DescribedPage(m, "twitch", room) } }
             }
         }
