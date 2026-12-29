@@ -61,7 +61,7 @@ function manifestFor() {
 for (const [target, out] of [['chrome', 'dist/extension']]) {
   mkdirSync(out, { recursive: true });
   await build({ ...common, entryPoints: { background: 'src/extension/background.ts', stats: 'src/extension/stats.ts' }, outdir: out, format: 'iife' });
-  await build({ ...common, entryPoints: { content: 'src/extension/content.ts' }, outdir: out, format: 'iife', define: { ...common.define, __TV_EMBLEM__: JSON.stringify(readFileSync('extension/icons/icon.svg', 'utf8')) } });
+  await build({ ...common, entryPoints: { content: 'src/extension/content.ts' }, outdir: out, format: 'iife', define: { ...common.define, __TV_EMBLEM__: JSON.stringify(readFileSync('extension/icons/icon-mono.svg', 'utf8')) } });
   await build({ ...common, entryPoints: { 'twitch-content': 'src/extension/twitch-content.ts' }, outdir: out, format: 'iife' }); // the Twitch recorder (twitch.tv)
   // (2026-12-15, the desktop rebuild) TurboViewer's page lives in youtube.com's own document: host.js (document_start) hides YouTube's page, makes our
   // <body> and loads app.js into the same isolated world: the stats page and the player and Shorts screens (shadow roots), with their markup and sheets

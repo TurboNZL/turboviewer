@@ -157,7 +157,7 @@ function offButton(): void {
   addMastheadButton(document, () => { void Promise.resolve(api.runtime.sendMessage({ type: 'open-stats' })).catch(() => undefined); });
 }
 
-/** The app's round badge (extension/icons/icon.svg, put in by scripts/build.mjs). */
+/** The app's round badge in one colour (extension/icons/icon-mono.svg, put in by scripts/build.mjs; user's pick, 29 Dec). It takes YouTube's text colour. */
 declare const __TV_EMBLEM__: string;
 
 /** A TurboViewer button in youtube.com's top bar, next to the account button: opens (or switches to) the stats tab. */
@@ -168,7 +168,7 @@ function addMastheadButton(doc: Document, open: () => void): void {
     if (!end || doc.getElementById('tv-masthead')) return;
     const b = doc.createElement('button');
     b.id = 'tv-masthead'; b.type = 'button'; b.title = 'TurboViewer: your stats'; b.setAttribute('aria-label', 'Open TurboViewer');
-    b.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;margin:0 4px;border:0;border-radius:9999px;background:transparent;cursor:pointer';
+    b.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;margin:0 4px;border:0;border-radius:9999px;background:transparent;color:var(--yt-spec-text-primary, currentColor);cursor:pointer';
     b.innerHTML = typeof __TV_EMBLEM__ === 'string' ? __TV_EMBLEM__ : '';
     b.firstElementChild?.setAttribute('width', '32'); b.firstElementChild?.setAttribute('height', '32'); b.firstElementChild?.setAttribute('aria-hidden', 'true');
     b.addEventListener('click', open);
