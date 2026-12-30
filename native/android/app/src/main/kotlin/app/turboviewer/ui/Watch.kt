@@ -174,6 +174,9 @@ fun VelocityTracker.thrown(down: PointerInputChange, up: PointerInputChange): Fl
 /** The finger's next step, or null when it stays where it is for `ms`. After a slow frame the timer runs out before a step that already waits is handed over: one more look, or a swipe is taken for a hold. */
 suspend fun AwaitPointerEventScope.nextOrStill(ms: Long): PointerEvent? = withTimeoutOrNull(ms) { awaitPointerEvent() } ?: withTimeoutOrNull(48L) { awaitPointerEvent() }
 
+/** A finger that has stayed where it went down for that long: silent since (`c` is null), or still sending the little movements a finger makes. */
+fun stayed(c: PointerInputChange?, down: PointerInputChange, ms: Long, slop: Float) = c == null || (c.pressed && c.uptimeMillis - down.uptimeMillis >= ms && (c.position - down.position).getDistance() <= slop)
+
 /** The glass over YouTube's player: taps, swipes and holds, and the controls. Nothing here is opaque, so the video shows. It stays where it is while the video under it follows the finger. */
 @Composable
 fun VideoTouch(m: Model, high: Dp) {
@@ -198,8 +201,10 @@ fun VideoTouch(m: Model, high: Dp) {
             while (!up) {
                 val left = if (!dragging && !held) (400 - ((currentEvent.changes.firstOrNull()?.uptimeMillis ?: began) - began)).coerceAtLeast(1) else 3_600_000L
                 val e = nextOrStill(left)
-                if (e == null) { held = true; if (!m.watching.paused) { fast = true; m.cmd("rate", "r" to 2) }; continue }
-                val c = e.changes.firstOrNull { it.id == down.id } ?: break
+                val c = e?.changes?.firstOrNull { it.id == down.id }
+                if (e != null && c == null) break
+                if (!dragging && !held && stayed(c, down, 400, slop)) { held = true; if (!m.watching.paused) { fast = true; m.cmd("rate", "r" to 2) } }
+                if (c == null) continue
                 speed.step(c)
                 val d = c.position - down.position
                 if (!dragging && !held && abs(d.y) > slop && abs(d.y) > abs(d.x)) { dragging = true; from = down.position.y + slop * sign(d.y); if (!full) m.tube.hold() }

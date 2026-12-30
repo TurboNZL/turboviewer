@@ -227,9 +227,11 @@ fun ShortsScreen(m: Model, low: Dp, panel: PanelState) {
             var from = 0f; var dragging = false; var held = false; var up = false; var ended = down; val room = m.panel.isNotEmpty(); val rate = m.short?.rate ?: 1.0
             while (!up) {
                 val e = nextOrStill(if (dragging || held) 3_600_000L else 380L)
-                if (e == null) { if (seeking) break; held = true; if (down.position.x > size.width * 0.7f || down.position.x < size.width * 0.3f) { fast = true; m.shortsCmd("rate", "r" to 2) } else m.shortsCmd("pause"); continue }
-                val c = e.changes.firstOrNull { it.id == down.id } ?: break
-                if (c.isConsumed) break // the line at the bottom took it
+                val c = e?.changes?.firstOrNull { it.id == down.id }
+                if (e != null && c == null) break
+                if (c?.isConsumed == true) break // the line at the bottom took it
+                if (!dragging && !held && stayed(c, down, 380, viewConfiguration.touchSlop)) { if (seeking) break; held = true; if (down.position.x > size.width * 0.7f || down.position.x < size.width * 0.3f) { fast = true; m.shortsCmd("rate", "r" to 2) } else m.shortsCmd("pause") }
+                if (c == null) continue
                 speed.step(c)
                 val d = c.position - down.position
                 if (!dragging && !held && abs(d.y) > viewConfiguration.touchSlop && abs(d.y) > abs(d.x)) { dragging = true; from = down.position.y + viewConfiguration.touchSlop * sign(d.y); if (!room) reel.hold() }
