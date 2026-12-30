@@ -17,7 +17,7 @@ fn kind(p: &Part) -> String { serde_json::to_value(p).ok().and_then(|v| v["part"
 fn steady(all: &[Part]) -> Vec<String> {
     let mut seen = HashMap::new();
     all.iter().map(|p| {
-        let own = match p { Part::Line(l) => l.id.clone(), Part::Tile(t) => t.id.clone(), Part::Field { field, .. } => field.id.clone(), _ => String::new() };
+        let own = match p { Part::Line(l) => l.id.clone(), Part::Tile(t) => t.id.clone(), Part::Remark(m) => m.id.clone(), Part::Field { field, .. } => field.id.clone(), _ => String::new() };
         let what = match p { Part::Switch { act, .. } | Part::Choices { act, .. } | Part::Pick { act, .. } | Part::Swatches { act, .. } | Part::Slider { act, .. } => format!("{} {}", act.act, act.of), _ => String::new() };
         let name = format!("{} {}", kind(p), if own.is_empty() { what } else { own });
         let n = seen.entry(name.clone()).or_insert(0);
@@ -292,6 +292,8 @@ impl Painter {
                 let changed = now != field.text;
                 if let Some(a) = live && self.desk.fields.get(&field.id).is_some_and(|f| f.1 != f.0) && ui.data_mut(|d| { let was = d.get_temp::<String>(id.with("told")); d.insert_temp(id.with("told"), now.clone()); was != Some(now.clone()) }) { self.desk.use_(a, json!(now)); }
                 if let Some(a) = left && changed && ui.data(|d| d.get_temp::<bool>(id.with("left")).unwrap_or(false)) { self.desk.use_(a, json!(now.trim())); }
+                // Enter in a box of one line is its button
+                if let Some(b) = save && changed && b.enabled && field.lines <= 1 && ui.data(|d| d.get_temp::<bool>(id.with("left")).unwrap_or(false)) && ui.input(|i| i.key_pressed(egui::Key::Enter)) { self.desk.use_(&b.act, json!(now.trim())); }
                 if let Some(b) = save && changed { let bw = self.button_wide(ui, b); self.button_with(ui, id.with("save"), b, Rect::from_min_size(pos2(x, y + high + 8.0), vec2(bw, 44.0)), json!(now.trim())); high += 52.0; }
                 high
             }

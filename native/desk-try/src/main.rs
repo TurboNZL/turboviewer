@@ -5,7 +5,9 @@ use egui::Context;
 use serde_json::{Value, json};
 use turbo_egui::{Page, kit::{Glass, Kit, Palette}};
 use turbo_egui_paint::{Kitchen, Painter, Sent};
-use turbo_screens::{Icon, Screen, Tab, Window, Words, say};
+use turbo_screens::{Icon, OwnPart, Screen, Tab, Window, Words, say};
+
+mod site;
 
 include!(concat!(env!("OUT_DIR"), "/icons.rs"));
 
@@ -13,26 +15,29 @@ const HISTORY: &str = include_str!("../history.json");
 /// The made-up history ends here, so "today" has something in it.
 const NOW: u64 = 1_798_534_800_000;
 
-struct Try { painter: Painter, core: tv_core::Core, tab: &'static str, above: Vec<(String, String, String)>, kept: Value, app: Value }
+struct Try { painter: Painter, core: tv_core::Core, tab: &'static str, above: Vec<(String, String, String)>, kept: Value, app: Value, site: site::Site }
+
+const TABS: [&str; 5] = ["home", "shorts", "you", "stats", "settings"];
 
 impl Try {
     fn ask(&mut self, name: &str, args: Value) -> Value { serde_json::from_str(&self.core.call(name, &args.to_string())).unwrap_or_default() }
     fn at(&self) -> (String, String) { self.above.last().map_or_else(|| (self.tab.to_string(), String::new()), |(n, id, _)| (n.clone(), id.clone())) }
     fn window(&mut self) -> Window {
         let (name, id) = self.at();
-        let args = json!({ "id": id, "now": NOW, "kept": self.kept, "app": self.app });
+        let mut args = json!({ "id": id, "now": NOW, "kept": self.kept, "app": self.app });
+        if matches!(name.as_str(), "home" | "watch" | "shorts") { for (k, v) in self.site.args(&name, &id).as_object().into_iter().flatten() { args[k] = v.clone(); } }
         let mut screen: Screen = self.core.screen(&name, &args).unwrap_or_else(|e| Screen { title: e, ..Screen::default() });
         if !self.above.is_empty() {
             if screen.title.is_empty() { screen.title = self.above.last().unwrap().2.clone(); }
             screen.back = Some(turbo_screens::act("close"));
         }
         let tab = |id: &str, label: &str, icon| Tab { id: id.into(), label: label.into(), icon, count: String::new() };
-        Window { key: format!("{name} {id}"), depth: self.above.len() as i32 as _, tab: self.tab.into(), tabs: vec![tab("you", "You", Icon::UserRound), tab("stats", "Stats", Icon::ChartColumn), tab("settings", "Settings", Icon::Settings)], screen, running: Vec::new(), again: None }
+        Window { key: format!("{name} {id}"), depth: self.above.len() as i32 as _, tab: self.tab.into(), tabs: vec![tab("home", "Home", Icon::House), tab("shorts", "Shorts", Icon::ListVideo), tab("you", "You", Icon::UserRound), tab("stats", "Stats", Icon::ChartColumn), tab("settings", "Settings", Icon::Settings)], screen, running: Vec::new(), again: None }
     }
     fn hear(&mut self, ctx: &Context, s: Sent) {
         if s.act == "close" { self.above.pop(); return; }
         let word = s.value.as_str().unwrap_or("");
-        if s.act == "tab" { if let Some(t) = ["you", "stats", "settings"].into_iter().find(|t| *t == word) { self.tab = t; self.above.clear(); return; } }
+        if s.act == "tab" { if let Some(t) = TABS.into_iter().find(|t| *t == word) { self.tab = t; self.above.clear(); return; } }
         let (name, id) = self.at();
         let answer = self.ask("act", json!({ "name": name, "id": id, "act": s.act, "of": s.of, "value": s.value, "fields": s.fields, "now": NOW, "kept": self.kept, "app": self.app }));
         if let Some(e) = answer["error"].as_str() { self.painter.say(say(e, None)); return; }
@@ -46,6 +51,13 @@ impl Try {
                 "switch" => self.app[text("name")] = d["on"].clone(),
                 "say" => self.painter.say(say(text("text"), None)),
                 "screen" => self.above.push((text("name"), text("id"), text("title"))),
+                "play" => {
+                    let path = text("path");
+                    if let Some(v) = path.strip_prefix("/watch?v=") { self.above.push(("watch".into(), v.into(), String::new())); }
+                    else if let Some(v) = path.strip_prefix("/shorts/") { self.tab = "shorts"; self.above.clear(); self.site.short = v.trim_start_matches(|c: char| c.is_ascii_alphabetic()).parse().unwrap_or(0); }
+                    else { self.painter.say(say("In the app this opens in the browser", None)); }
+                }
+                "tube" => if let Some(words) = self.site.tube(&text("what"), &text("id")) { self.painter.say(say(words, None)); },
                 other => self.painter.say(say(format!("Not in this try-out: {other}"), None)),
             }
         }
@@ -82,6 +94,22 @@ fn covers() -> impl FnMut(&Context, &str) -> Option<egui::load::SizedTexture> {
     }
 }
 
+/// Where the player goes. It stays each platform's own part; here a still box says where it would be and how large.
+fn player(ui: &mut egui::Ui, at: egui::Rect, part: OwnPart) -> f32 {
+    let high = match part { OwnPart::Video => at.width() * 9.0 / 16.0, OwnPart::Short => (ui.ctx().content_rect().height() - 190.0).clamp(280.0, 760.0).min(at.width() * 16.0 / 9.0), _ => return 0.0 };
+    let wide = if part == OwnPart::Short { high * 9.0 / 16.0 } else { at.width() };
+    let r = egui::Rect::from_min_size(egui::pos2(at.center().x - wide / 2.0, at.top()), egui::vec2(wide, high));
+    let p = ui.painter();
+    p.rect_filled(r, 18.0, egui::Color32::from_rgb(16, 16, 18));
+    let c = r.center();
+    p.circle_filled(c, 34.0, egui::Color32::from_white_alpha(26));
+    p.add(egui::Shape::convex_polygon(vec![c + egui::vec2(-9.0, -14.0), c + egui::vec2(15.0, 0.0), c + egui::vec2(-9.0, 14.0)], egui::Color32::WHITE, egui::Stroke::NONE));
+    let line = egui::Rect::from_min_size(egui::pos2(r.left() + 18.0, r.bottom() - 22.0), egui::vec2(r.width() - 36.0, 4.0));
+    p.rect_filled(line, 2.0, egui::Color32::from_white_alpha(40));
+    p.rect_filled(egui::Rect::from_min_size(line.min, egui::vec2(line.width() * 0.3, 4.0)), 2.0, egui::Color32::from_rgb(230, 60, 60));
+    high
+}
+
 fn start(ctx: &Context) -> Try {
     let palettes: Value = serde_json::from_str(include_str!("../../android/kit/src/main/assets/palettes.json")).unwrap();
     let app = json!({ "version": "try-out", "styles": [{ "id": "liquid", "label": "Liquid Glass" }], "palettes": palettes, "night": true, "signedIn": true, "ads": true, "pip": false, "doing": "", "error": "", "checking": "", "link": { "busy": "", "error": "", "code": "", "address": "" } });
@@ -89,8 +117,8 @@ fn start(ctx: &Context) -> Try {
     let watches: Value = serde_json::from_str(HISTORY).unwrap();
     core.call("load", &json!({ "watches": watches, "tz": [[0, 46_800_000]] }).to_string());
     let words = Words::of("TurboViewer");
-    let painter = Painter::new(ctx, "red", Kitchen { icon: app_icon, photo: Box::new(covers()), ..Kitchen::new(words) });
-    Try { painter, core, tab: "you", above: Vec::new(), kept: json!({ "nativeLook": { "style": "liquid", "palette": "red", "follow": false } }), app }
+    let painter = Painter::new(ctx, "red", Kitchen { icon: app_icon, photo: Box::new(covers()), own: Box::new(player), ..Kitchen::new(words) });
+    Try { painter, core, site: site::Site::default(), tab: "home", above: Vec::new(), kept: json!({ "nativeLook": { "style": "liquid", "palette": "red", "follow": false } }), app }
 }
 
 fn main() {
@@ -103,7 +131,7 @@ fn main() {
             let (tab, steps) = (word("--tab"), word("--steps").unwrap_or_default());
             let mut s = turbo_egui::shot::Shot::new(size, 1.0, move |ctx| {
                 let mut t = start(ctx);
-                if let Some(x) = tab.and_then(|w| ["you", "stats", "settings"].into_iter().find(|x| *x == w)) { t.tab = x; }
+                if let Some(x) = tab.and_then(|w| TABS.into_iter().find(|x| *x == w)) { t.tab = x; }
                 t
             });
             s.run(1.0);

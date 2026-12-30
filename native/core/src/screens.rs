@@ -43,6 +43,9 @@ pub enum Deed {
     FindDevices {},
     AskDevice { address: String },
     Sync { id: String },
+    /// Something done on YouTube or in its player: like, dislike, subscribe, share, queue, unqueue, hide, hideChannel, next, previous, seek, more, moreComments,
+    /// likeComment, reply, replies, author.
+    Tube { what: String, id: String },
 }
 
 pub fn s<'a>(v: &'a Value, k: &str) -> &'a str { v[k].as_str().unwrap_or("") }

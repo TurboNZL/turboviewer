@@ -73,6 +73,8 @@ class Described(private val m: Model) {
             Deed.channel -> m.openChannel(d.text("path"), d.text("name"), d.text("pic"))
             Deed.twitch -> m.openTwitch(d.text("login"))
             Deed.screen -> m.open(Page.Told(d.text("name"), d.text("id"), d.text("title")))
+            // from the Home, video and Shorts descriptions, which only the computer's try-out draws so far
+            Deed.tube -> m.say("This app cannot do that here yet")
             Deed.scan -> m.act.scanCode()
             Deed.showCode -> l.show()
             Deed.hideCode -> l.hide()

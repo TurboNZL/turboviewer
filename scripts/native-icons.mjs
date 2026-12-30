@@ -3,7 +3,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 const lucide = process.argv[2], out = 'native/android/app/src/main/res/drawable';
-const names = ['play', 'pause', 'square-play', 'circle-user-round', 'chart-column', 'bell', 'search', 'x', 'heart', 'message-circle', 'share-2', 'volume-2', 'volume-x', 'maximize', 'minimize', 'captions', 'gauge', 'skip-forward', 'history', 'clock', 'list-video', 'users', 'radio', 'tv', 'qr-code', 'plus', 'refresh-cw', 'rss', 'film', 'ellipsis-vertical', 'ban', 'external-link', 'copy', 'database', 'palette', 'puzzle', 'smartphone', 'send', 'log-in', 'chevron-right', 'save', 'upload', 'thumbs-up', 'reply', 'smile', 'shield', 'picture-in-picture-2', 'filter', 'circle-help', 'flame', 'calendar', 'list-plus', 'eye-off', 'user-round'];
+const names = ['play', 'pause', 'square-play', 'circle-user-round', 'chart-column', 'bell', 'search', 'x', 'heart', 'message-circle', 'share-2', 'volume-2', 'volume-x', 'maximize', 'minimize', 'captions', 'gauge', 'skip-forward', 'history', 'clock', 'list-video', 'users', 'radio', 'tv', 'qr-code', 'plus', 'refresh-cw', 'rss', 'film', 'ellipsis-vertical', 'ban', 'external-link', 'copy', 'database', 'palette', 'puzzle', 'smartphone', 'send', 'log-in', 'chevron-right', 'save', 'upload', 'thumbs-up', 'reply', 'smile', 'shield', 'picture-in-picture-2', 'filter', 'circle-help', 'flame', 'calendar', 'list-plus', 'eye-off', 'user-round', 'thumbs-down', 'chevron-up'];
 const n = (v) => Number(v ?? 0);
 // "22 3 2 3" or "22,3 2,3": the corners in pairs
 const corners = (points) => 'M' + points.trim().split(/[\s,]+/).reduce((l, x, i) => (i % 2 ? l[l.length - 1] += ',' + x : l.push(x), l), []).join('L');
