@@ -29,7 +29,7 @@ fn read<T: serde::de::DeserializeOwned + Default>(v: &Value) -> T { serde_json::
 impl Card {
     fn path(&self) -> String { match self.kind.as_str() { "short" => format!("/shorts/{}", self.id), "playlist" => format!("/playlist?list={}", self.id), _ => format!("/watch?v={}", self.id) } }
     fn facts(&self) -> String { [&self.views, &self.age].iter().filter(|x| !x.is_empty() && x.as_str() != "0").map(|x| x.as_str()).collect::<Vec<_>>().join(" · ") }
-    fn picture(&self) -> Picture { Picture { url: or(&self.thumb, &thumb(&self.id)).into(), ..Picture::default() } }
+    fn picture(&self) -> Picture { Picture { url: or(&self.thumb, &thumb(&self.id)).into(), shape: Cut::Wide, ..Picture::default() } }
 }
 
 fn tube(what: &str, id: &str) -> Act { act("tube").of(json!({ "what": what, "id": id })) }
@@ -47,7 +47,7 @@ fn tile(c: &Card) -> Tile {
     let note = [c.channel.as_str(), &c.facts()].iter().filter(|x| !x.is_empty()).copied().collect::<Vec<_>>().join("\n");
     Tile { id: c.id.clone(), title: c.title.clone(), note, picture: c.picture(), badge: c.length.clone(), by: by(&c.channel_id, &c.channel, &c.avatar), act: Some(act("play").of(c.path())), menu: menu(c), ..Tile::default() }
 }
-fn short_tile(c: &Card) -> Tile { Tile { by: None, badge: String::new(), note: c.views.clone(), ..tile(c) } }
+fn short_tile(c: &Card) -> Tile { Tile { by: None, badge: String::new(), note: c.views.clone(), picture: Picture { shape: Cut::Tall, ..c.picture() }, ..tile(c) } }
 fn row(c: &Card) -> Part {
     Line { id: c.id.clone(), picture: Some(c.picture()), title: c.title.clone(), note: [c.channel.clone(), c.facts(), c.length.clone()].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" · "), long: true, act: Some(act("play").of(c.path())), menu: menu(c), ..Line::default() }.into()
 }

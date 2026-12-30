@@ -1,10 +1,10 @@
 //! A small app described with `turbo-screens` and drawn by the painter, so that its parts can be tried by hand. `cargo run --release --example try`, in a browser
-//! built for wasm32, or without a window: `-- --shot out.png [--tab lists] [--size 900x640] [--scale 1.5] [--steps "click 10,10; wait 1"]`, and
+//! built for wasm32, or without a window: `-- --shot out.png [--tab lists] [--size 900x640] [--scale 1.5] [--palette purple-light] [--steps "click 10,10; wait 1"]`, and
 //! `-- --shot out.png --example "part slider"` for one of the screens module's examples (`--list` names them).
 
 use egui::Context;
 use serde_json::Value;
-use turbo_egui::{Page, kit::{Glass, Kit, Palette}};
+use turbo_egui::{Page, kit::{Glass, Palette}};
 use turbo_egui_paint::{Kitchen, Painter, Sent};
 use turbo_screens::*;
 
@@ -26,8 +26,8 @@ impl Demo {
                         section("lately", "Lately", Set::Bare, vec![Part::Shelf { items: self.albums(5) }]),
                         section("all", "All of them", Set::Grid, self.albums(8).into_iter().map(Part::from).collect()),
                     ],
-                    _ => vec![section("songs", "", Set::Lines, SONGS.iter().enumerate().filter(|(_, (t, n))| format!("{t} {n}").to_lowercase().contains(&self.find.to_lowercase())).map(|(i, (t, n))| Line {
-                        id: format!("s{i}"), title: (*t).into(), note: (*n).into(), picture: Some(Picture { name: (*t).into(), ..Picture::default() }), badge: if i == 1 { "New".into() } else { String::new() }, share: (i == 2).then_some(0.6), act: Some(act("play").of(*t)),
+                    _ => vec![section("songs", "", Set::Lines, SONGS.iter().enumerate().filter(|(_, (t, n))| format!("{t} {n}").to_lowercase().contains(&self.find.to_lowercase())).map(|(i, (t, n))| Line { rank: (i + 1).to_string(), picture: Some(Picture { url: format!("cover:{i}"), shape: Cut::Square, ..Picture::default() }), playing: (i == 1).then_some(true), rating: (i < 3).then(|| Rating { label: format!("Rated {}", 9 - i), number: format!("{}.4", 9 - i), count: "12".into(), word: "AVG".into(), band: [Band::Top, Band::Good, Band::Warn][i] }),
+                        id: format!("s{i}"), title: (*t).into(), note: (*n).into(), badge: if i == 1 { "New".into() } else { String::new() }, share: (i == 2).then_some(0.6), act: Some(act("play").of(*t)),
                         menu: vec![item("Play next", act("next").of(*t)).icon(Icon::Play), item("Shuffle", act("shuffle")).icon(Icon::Shuffle).switch(self.shuffle), group("Add to", Icon::Library, vec![item("Morning", act("add").of("Morning")), item("Road", act("add").of("Road"))]), item("Remove", act("remove").of(*t).sure(format!("Remove {t}?"), "It stays on the server.", "Remove")).icon(Icon::Trash2).bad().apart()],
                         ..Line::default() }.into()).collect())],
                 },
@@ -74,7 +74,7 @@ impl Demo {
                         pick("Sort by", options([("title", "Title"), ("artist", "Artist"), ("added", "Date added")]), self.sort.clone(), act("sort")),
                     ]),
                     card("look", "Colours", vec![
-                        Part::Swatches { options: Palette::all().iter().filter(|p| p.1.dark).map(|(id, p)| Swatch { id: id.clone(), label: id.clone(), colour: format!("#{:02x}{:02x}{:02x}", p.accent.r(), p.accent.g(), p.accent.b()), inner: String::new() }).collect(), on: self.palette.clone(), act: act("palette") },
+                        Part::Swatches { options: Palette::all().iter().filter(|p| p.1.dark == self.painter.k.p.dark).map(|(id, p)| Swatch { id: id.clone(), label: id.clone(), colour: format!("#{:02x}{:02x}{:02x}", p.accent.r(), p.accent.g(), p.accent.b()), inner: String::new() }).collect(), on: self.palette.clone(), act: act("palette") },
                         Part::Choices { options: options([("fav", "Favourites"), ("new", "New"), ("live", "Live"), ("local", "On this device")]), on: self.filter.clone(), many: true, act: act("filter"), set: Spread::Chips, beside: None },
                     ]),
                     card("device", "This device", vec![
@@ -111,7 +111,7 @@ impl Demo {
 
     fn albums(&self, n: usize) -> Vec<Tile> {
         const ALL: [(&str, &str); 8] = [("Boathouse", "The Lanterns"), ("Paper Boats", "Ada Mori"), ("Tides", "Fen"), ("Copper", "The Lanterns"), ("Wires", "Oto Vale"), ("Harbour", "Ada Mori"), ("Winters", "Fen"), ("Kites", "Oto Vale")];
-        ALL.iter().take(n).enumerate().map(|(i, (t, by))| Tile { id: format!("a{i}"), title: (*t).into(), note: (*by).into(), picture: Picture { url: format!("cover:{i}"), name: (*t).into(), ..Picture::default() }, badge: if i == 1 { "New".into() } else { format!("{} songs", 8 + i) }, share: (i == 2).then_some(0.5), act: Some(act("open").of(*t)), menu: vec![item("Play", act("play").of(*t)).icon(Icon::Play), item("Shuffle", act("play").of(*t)).icon(Icon::Shuffle)], ..Tile::default() }).collect()
+        ALL.iter().take(n).enumerate().map(|(i, (t, by))| Tile { id: format!("a{i}"), title: (*t).into(), note: (*by).into(), picture: Picture { url: format!("cover:{i}"), name: (*t).into(), shape: Cut::Square, ..Picture::default() }, badge: if i == 1 { "New".into() } else { format!("{} songs", 8 + i) }, share: (i == 2).then_some(0.5), act: Some(act("open").of(*t)), menu: vec![item("Play", act("play").of(*t)).icon(Icon::Play), item("Shuffle", act("play").of(*t)).icon(Icon::Shuffle)], ..Tile::default() }).collect()
     }
 
     fn hear(&mut self, ctx: &Context, s: Sent) {
@@ -127,7 +127,7 @@ impl Demo {
             "sort" => self.sort = word,
             "filter" => if let Some(i) = self.filter.iter().position(|x| *x == word) { self.filter.remove(i); } else { self.filter.push(word) },
             "loud" => self.loud = s.value.as_f64().unwrap_or(self.loud),
-            "palette" => { self.palette = word; self.painter.k = Kit::new(&self.palette); self.painter.k.dress(ctx); }
+            "palette" => { self.palette = word; self.painter.wear(ctx, &self.palette); }
             "less" => self.rows -= 1,
             "more" => self.rows += 1,
             "rows" => self.rows = word.trim().parse().unwrap_or(self.rows),
@@ -187,9 +187,11 @@ fn main() {
             let size = word("--size").and_then(|s| s.split_once('x').and_then(|(w, h)| Some([w.parse().ok()?, h.parse().ok()?]))).unwrap_or([900.0, 700.0]);
             let scale = word("--scale").and_then(|s| s.parse().ok()).unwrap_or(1.0);
             let (tab, example) = (word("--tab"), word("--example"));
+            let palette = word("--palette");
             let mut s = turbo_egui::shot::Shot::new(size, scale, move |ctx| {
                 let mut d = demo(ctx);
                 if let Some(t) = tab { d.tab = t; }
+                if let Some(p) = &palette { d.palette = p.clone(); d.painter.wear(ctx, p); }
                 if let Some(name) = example { d.shown = Some(examples().into_iter().find(|x| x.0 == name).unwrap_or_else(|| panic!("no example {name}")).1); }
                 d
             });
