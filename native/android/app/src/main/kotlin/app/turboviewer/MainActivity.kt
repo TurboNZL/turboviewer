@@ -17,6 +17,8 @@ import android.graphics.drawable.Icon
 import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.Rational
 import android.view.OrientationEventListener
 import android.view.WindowManager
@@ -72,13 +74,20 @@ class MainActivity : ComponentActivity() {
      */
     private val turning by lazy { object : OrientationEventListener(this) {
         override fun onOrientationChanged(deg: Int) {
-            if (deg < 0) return
-            if (Policy.sideways(deg)) { wide = true; if (free && !model.full && model.place == Place.WATCH && !model.pip && !model.twitching && !tall() && turns()) { free = false; model.fullScreen(true) } }
-            else if (Policy.upright(deg)) { val was = wide; wide = false; free = true; if (was && model.full) model.fullScreen(false) }
+            if (deg < 0) { turn.removeCallbacks(turnNow); return }
+            if (Policy.sideways(deg)) { wide = true; if (!turn.hasCallbacks(turnNow)) turn.postDelayed(turnNow, TURN_HELD) }
+            else { turn.removeCallbacks(turnNow); if (Policy.upright(deg)) { val was = wide; wide = false; free = true; stood = true; if (was && model.full) model.fullScreen(false) } }
         }
     } }
     /** The phone lies on its side; and it may take the video along (not when the person has just left full screen that way). */
     private var wide = false; private var free = true
+    /**
+     * A video goes full screen only for a phone that was *turned*: seen upright with this video page open, then held on its side for a moment. A phone already
+     * tilted when a video is opened (lying down, walking, picked up) opens it upright.
+     */
+    private var stood = false
+    private val turn = Handler(Looper.getMainLooper())
+    private val turnNow = Runnable { if (stood && free && !model.full && model.place == Place.WATCH && !model.pip && !model.twitching && !tall() && turns()) { free = false; model.fullScreen(true) } }
     private fun turns() = android.provider.Settings.System.getInt(contentResolver, android.provider.Settings.System.ACCELEROMETER_ROTATION, 1) == 1
 
     override fun onCreate(saved: Bundle?) {
@@ -139,7 +148,7 @@ class MainActivity : ComponentActivity() {
         }
         if (wide) free = false
         requestedOrientation = if (full && !tall()) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-        if (model.place == Place.WATCH) turning.enable() else { turning.disable(); wide = false; free = true }
+        if (model.place == Place.WATCH) turning.enable() else { turning.disable(); turn.removeCallbacks(turnNow); wide = false; free = true; stood = false }
         pipChanged()
     }
     private fun tall() = tube.videoH > tube.videoW && tube.videoW > 0
@@ -173,5 +182,5 @@ class MainActivity : ComponentActivity() {
         if (!now) barsChanged()
     }
 
-    private companion object { const val PLAY = "app.turboviewer.PLAYPAUSE"; const val PREV = "app.turboviewer.PREV"; const val NEXT = "app.turboviewer.NEXT" }
+    private companion object { const val PLAY = "app.turboviewer.PLAYPAUSE"; const val PREV = "app.turboviewer.PREV"; const val NEXT = "app.turboviewer.NEXT"; /** how long the phone is held on its side before the video follows (ms) */ const val TURN_HELD = 350L }
 }

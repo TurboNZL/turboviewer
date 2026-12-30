@@ -24,6 +24,13 @@ export function pickQuality(want: string, offered: string[]): string | null {
   return order.slice(i).find((q) => offered.includes(q)) ?? null;
 }
 
+/** YouTube's own remembered quality (`yt-player-quality` in its local storage) for a chosen level: the player then asks for that size from the
+ * first second, where changing it once a video plays still brings the first stretch at the larger size. Null on 'auto'. */
+export function rememberedQuality(want: string, now: number): string | null {
+  const height = ({ hd2160: 2160, hd1440: 1440, hd1080: 1080, hd720: 720, large: 480, medium: 360, small: 240, tiny: 144 } as Record<string, number>)[want];
+  return height ? JSON.stringify({ data: JSON.stringify({ quality: height, previousQuality: height }), expiration: now + 30 * 86_400_000, creation: now }) : null;
+}
+
 export const CAPTION_SIZES = { min: 50, max: 300, step: 10 } as const;
 export const DEFAULT_CAPTIONS: Captions = { size: 100, color: '#ffffff', bg: '#000000', bgOpacity: 0, edge: 'shadow', font: 'default', own: allOwn(false), ownV: 2 };
 export const DEFAULT_LOOK: Look = { captions: { ...DEFAULT_CAPTIONS }, page: 'app', theme: null, quality: 'auto', ownPlayer: true };

@@ -134,11 +134,15 @@ sh('input swipe 540 250 540 1300 250'); await sleep(1500); await state('corner')
 await tap('Open the video', 0.75, 0.8); await sleep(1500); await state('expanded');
 { await tap('Shorts', 0.3, 0.94); await sleep(3000); check('the video is still while a Short shows', await playing('/watch') === 0); sh('input keyevent KEYCODE_BACK'); await sleep(2500); shot('watch-after-shorts');
   check('back from Shorts leads to the video, playing', await playing('/watch') === 1 && texts().some((x) => x.t.startsWith('Comments')) && !texts().some((x) => x.t === 'Open the video'), await playing('/watch')); }
+// held still on the video it plays twice as fast, and as before once let go
+{ const { spawn } = await import('node:child_process'); const rate = async () => { const v = await page('/watch'); return v ? await ask(v, `document.querySelector('video')?.playbackRate`) : 0; };
+  if (!await playing('/watch')) { await tap('Play', 0.1, 0.2); await sleep(2000); }
+  await sleep(3500); const held = spawn('adb', ['shell', 'input swipe 250 430 250 430 4000']); await sleep(2000); const during = await rate(); shot('held-fast'); await new Promise((r) => held.on('close', r)); await sleep(1500); check('held, the video plays at 2x, then as before', during === 2 && await rate() === 1, `${during} ${await rate()}`); }
 sh('settings put system accelerometer_rotation 1');
 await tilt(true); check('a video turned on its side is full', wide()); await state('landscape-full'); sh('input tap 1200 540'); await sleep(500); shot('landscape-controls');
 await tilt(false); check('and upright again', !wide()); shot('upright-again');
 await finger([[540, 400], [540, 350], [540, 280], [540, 200], [540, 150]], 4, 'pull-up'); await sleep(3000); check('pulled up it is full', wide()); shot('pulled-up'); await tilt(true); await tilt(false); check('held upright it ends', !wide()); await sleep(1000);
-sh('input swipe 540 250 540 1300 250'); await sleep(1500); await tilt(true); check('any other page stays upright', !wide()); shot('sideways-stats'); await tilt(false); await tap('Open the video', 0.75, 0.8); await sleep(1500);
+sh('input swipe 540 250 540 1300 250'); await sleep(1500); await tilt(true); check('any other page stays upright', !wide()); shot('sideways-stats'); await tap('Open the video', 0.75, 0.8); await sleep(4000); check('a video opened on a phone already tilted stays upright', !wide()); shot('tilted-open'); await tilt(false);
 // each look's own seek bar, at rest and under a finger
 { const { spawn } = await import('node:child_process');
   for (const s of ['Expressive', 'Groove', 'Jam', 'Play', 'Wired', 'Liquid Glass']) {

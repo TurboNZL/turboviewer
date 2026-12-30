@@ -1,6 +1,7 @@
 // The video screen: YouTube's player shows through the gap at the top, everything else is ours.
 package app.turboviewer.ui
 
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.scaleIn
@@ -107,9 +108,11 @@ fun WatchPage(m: Model, high: Dp, low: Dp) {
     val top = WindowInsets.statusBars.getTop(LocalDensity.current); val here = m.place == Place.WATCH
     LaunchedEffect(m.opening) { if (m.opening.isNotEmpty()) list.scrollToItem(0) }
     LaunchedEffect(list, m.related.size) { snapshotFlow { (list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= list.layoutInfo.totalItemsCount - 4 }.collect { if (it && m.related.isNotEmpty()) m.moreRelated() } }
+    val bg = LocalPalette.current.bg
     Box(Modifier.fillMaxSize().then(if (here) Modifier.pointerInput(Unit) {} else Modifier.clearAndSetSemantics {}).graphicsLayer { alpha = if (m.full) 0f else 1f }) {
         Box(Modifier.graphicsLayer { alpha = 1f - m.fold.coerceIn(0f, 0.2f) * 5f }.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(Color.Black))
-        Box(Modifier.fillMaxSize().folded(m, top) { 1f - (it - 0.12f) / 0.6f }.statusBarsPadding().padding(top = high)) {
+        // pulled up towards full screen the page leaves room under itself: the page's own colour goes on there
+        Box(Modifier.fillMaxSize().folded(m, top) { 1f - (it - 0.12f) / 0.6f }.drawBehind { if (m.fold < 0f) drawRect(bg, Offset(0f, size.height), size) }.statusBarsPadding().padding(top = high)) {
             Box(Modifier.fillMaxSize().clipToBounds().wash()) {
                 LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = low + 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     item("about") { AboutVideo(m) }

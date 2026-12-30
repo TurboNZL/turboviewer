@@ -125,6 +125,8 @@ class Tube(private val act: ComponentActivity, private val data: Data, private v
         root.addView(pane, FrameLayout.LayoutParams(-1, -1)); pane.outlineProvider = null
         host.addView(main, FrameLayout.LayoutParams(-1, -1))
         root.addView(host, FrameLayout.LayoutParams(-1, -1))
+        // the Shorts and the list page lie behind everything: whatever our screen uncovers while it moves is black, never one of them
+        root.addView(View(act).apply { setBackgroundColor(Color.BLACK); translationZ = -0.5f; outlineProvider = null }, FrameLayout.LayoutParams(-1, -1))
         host.outlineAmbientShadowColor = Color.TRANSPARENT; host.outlineSpotShadowColor = Color.TRANSPARENT
         for (v in listOf(main, shorts, feed)) v.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         feed.translationZ = -2f; pane.translationZ = -1f
@@ -462,6 +464,8 @@ class Tube(private val act: ComponentActivity, private val data: Data, private v
                 (result.obj as WebView.WebViewTransport).webView = t; result.sendToTarget()
                 return true
             }
+            // until a video has a picture, a web view draws one of its own: a grey screen with a round black play button
+            override fun getDefaultVideoPoster(): Bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLACK) }
             // the whole screen is ours to give (fullScreen)
             override fun onShowCustomView(view: View, callback: CustomViewCallback) = callback.onCustomViewHidden()
         }

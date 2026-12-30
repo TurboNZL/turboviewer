@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pickQuality, hslToHex, lookCss, normalizeLook, normalizeTokens, scaledCaptionPx } from '../src/core/look.ts';
+import { pickQuality, rememberedQuality, hslToHex, lookCss, normalizeLook, normalizeTokens, scaledCaptionPx } from '../src/core/look.ts';
 
 const tokens = { bg: '#101014', surface: '#18181d', raised: '#202027', fg: '#f2f2f5', muted: '#a8a8b4', accent: '#8b5cf6', accentFg: '#ffffff', line: '#2a2a33', ctlR: 8, cardR: 12, chipR: 9999, dark: true };
 
@@ -59,5 +59,12 @@ describe('video quality', () => {
     expect(pickQuality('hd1080', ['hd720', 'large', 'auto'])).toBe('hd720');
     expect(pickQuality('large', ['hd1080', 'hd720'])).toBeNull();
     expect(pickQuality('auto', ['hd720'])).toBeNull();
+  });
+});
+
+describe('the quality asked for from the start', () => {
+  it('is written in YouTube\'s own words, and auto is left to YouTube', () => {
+    expect(rememberedQuality('auto', 0)).toBeNull();
+    expect(JSON.parse(JSON.parse(rememberedQuality('large', 5)!).data)).toEqual({ quality: 480, previousQuality: 480 });
   });
 });

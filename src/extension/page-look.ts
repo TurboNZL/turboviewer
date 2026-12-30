@@ -2,7 +2,7 @@ import { applyPlayerSkin } from './player-skin.ts';
 import { applyWatchPage, stopWatchPage } from './watch-page.ts';
 import { playerCall, playerInfo } from './player-api.ts';
 import { startQualityMenu } from './quality-menu.ts';
-import { captionScale, lookCss, normalizeLook, pickQuality, scaledCaptionPx, type Look } from '../core/look.ts';
+import { captionScale, lookCss, normalizeLook, pickQuality, rememberedQuality, scaledCaptionPx, type Look } from '../core/look.ts';
 
 /**
  * Puts the app's look on YouTube's page (both the Android app's WebViews and youtube.com with the extension): one style element for colours
@@ -29,6 +29,15 @@ export function applyQuality(doc: Document = document): void {
   playerCall(doc, 'setPlaybackQualityRange', q, q); playerCall(doc, 'setPlaybackQuality', q); info.qualitySet++;
 }
 let qualityHooked = false;
+/** Tells YouTube's player the chosen quality before it loads anything; back on 'auto', only what we wrote ourselves is taken away. */
+function rememberQuality(doc: Document): void {
+  try {
+    const store = doc.defaultView?.localStorage; if (!store) return;
+    const value = rememberedQuality(current.quality, Date.now());
+    if (value) { store.setItem('yt-player-quality', value); store.setItem('tv-quality-set', '1'); }
+    else if (store.getItem('tv-quality-set')) { store.removeItem('yt-player-quality'); store.removeItem('tv-quality-set'); }
+  } catch { /* storage refused: the player is still told when the video plays */ }
+}
 
 function styleEl(doc: Document): HTMLStyleElement | null {
   const host = doc.head || doc.documentElement;
@@ -61,6 +70,7 @@ export function applyLook(raw: unknown, doc: Document = document): void {
   const st = styleEl(doc);
   if (st) st.textContent = lookCss(current);
   scaleAll(doc);
+  rememberQuality(doc);
   applyQuality(doc);
   // the app has the player controls as its own screen over the video (watch-ui.ts); the extension, and the app when that screen fails to load, draw them in the page
   if ((doc.defaultView as (Window & { __TV_OWN_WATCH?: boolean }) | null)?.__TV_OWN_WATCH) { applyPlayerSkin({ ...current, ownPlayer: false }, doc); applyWatchPage(current, doc); }
