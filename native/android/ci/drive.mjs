@@ -138,7 +138,10 @@ await tap('Open the video', 0.75, 0.8); await sleep(1500); await state('expanded
 { const { spawn } = await import('node:child_process'); const rate = async () => { const v = await page('/watch'); return v ? await ask(v, `document.querySelector('video')?.playbackRate`) : 0; };
   if (!await playing('/watch')) { await tap('Play', 0.1, 0.2); await sleep(2000); }
   // YouTube can have put its refusal back over the stand-in clip, and a stopped video is not sped up: make it again
-  await clip('/watch', '#movie_player', 640, 360); await sleep(3500); const held = spawn('adb', ['shell', 'input swipe 250 430 250 430 4000']); await sleep(2000); const during = await rate(); shot('held-fast'); await new Promise((r) => held.on('close', r)); await sleep(1500); check('held, the video plays at 2x, then as before', during === 2 && await rate() === 1, `${during} ${await rate()}`); }
+  // the old stand-in's timer goes first: two of them take the video from each other, so it never plays (and each new source puts the speed back to 1)
+  { const v = await page('/watch'); if (v) await ask(v, 'clearInterval(window.__clip)'); } await clip('/watch', '#movie_player', 640, 360); await sleep(3500);
+  const playsNow = async () => { const v = await page('/watch'); return v ? await ask(v, `(x=>x?'ready '+x.readyState+' paused '+x.paused:'no video')(document.querySelector('video'))`) : 'no view'; };
+  console.log('before the hold', await playsNow()); const held = spawn('adb', ['shell', 'input swipe 250 430 250 430 4000']); await sleep(2000); const during = await rate(); shot('held-fast'); await new Promise((r) => held.on('close', r)); await sleep(1500); check('held, the video plays at 2x, then as before', during === 2 && await rate() === 1, `${during} ${await rate()}`); }
 sh('settings put system accelerometer_rotation 1');
 await tilt(true); check('a video turned on its side is full', wide()); await state('landscape-full'); sh('input tap 1200 540'); await sleep(500); shot('landscape-controls');
 await tilt(false); check('and upright again', !wide()); shot('upright-again');
