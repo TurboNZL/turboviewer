@@ -402,6 +402,8 @@ function accountCard(): string {
   if (!canSignIn()) return '';
   return `<h2>Accounts</h2><div class="card">${acctRows()}<p class="muted small">You sign in on YouTube’s and Twitch’s own pages. TurboViewer never sees your password.</p></div>`;
 }
+/** A press on the feedback toolbar, or on what it lays over the page to pick something, is not a press beside the panel: the panel stays. */
+const onTool = (e: Event): boolean => e.composedPath().some((x) => /(^|\s)t?fb-/.test(String((x as HTMLElement).getAttribute?.('class') ?? '')));
 /** The account button at the end of the search field (Home and You): a small menu with the same rows. */
 let acctMenu: HTMLElement | null = null;
 function closeAcctMenu(): void { acctMenu?.remove(); acctMenu = null; document.querySelector('[data-acct]')?.setAttribute('aria-expanded', 'false'); }
@@ -428,7 +430,7 @@ function notesOver(r: DOMRect): void {
   document.body.appendChild(m); acctMenu = m;
   loadNotes(); fillAcctMenu();
   // a press on the player screen is not seen by this page's click handler
-  const away = (e: Event) => { if (acctMenu !== m) { removeEventListener('pointerdown', away, true); return; } if (!e.composedPath().some((x) => x === m || (x as HTMLElement).id === 'bell')) { removeEventListener('pointerdown', away, true); closeAcctMenu(); } };
+  const away = (e: Event) => { if (acctMenu !== m) { removeEventListener('pointerdown', away, true); return; } if (!onTool(e) && !e.composedPath().some((x) => x === m || (x as HTMLElement).id === 'bell')) { removeEventListener('pointerdown', away, true); closeAcctMenu(); } };
   addEventListener('pointerdown', away, true);
 }
 /** How many notifications are unread, on both bells. */
@@ -440,8 +442,19 @@ function notesCount(): void {
 function fillAcctMenu(): void {
   notesCount();
   if (!acctMenu) return;
-  acctMenu.innerHTML = canAct ? notesBody(true) : `${acctRows()}<p class="muted small">Your history in TurboViewer stays the same whichever account you use.</p>`;
+  const html = canAct ? notesBody(true) : `${acctRows()}<p class="muted small">Your history in TurboViewer stays the same whichever account you use.</p>`;
+  if (html === acctHtml.get(acctMenu)) return; // nothing new: what is under the pointer stays as it is
+  const at = acctMenu.querySelector('.note-scroll')?.scrollTop ?? 0;
+  acctMenu.innerHTML = html; acctHtml.set(acctMenu, html);
+  const list = acctMenu.querySelector('.note-scroll'); if (list) list.scrollTop = at;
 }
+const acctHtml = new WeakMap<HTMLElement, string>();
+// Notifications refresh by themselves (user, 26 Dec): every minute while the panel is open, else every five minutes for the number on the bell.
+setInterval(() => {
+  if (!canAct || document.hidden || !notes.at) return;
+  const open = !!acctMenu?.classList.contains('tv-notes');
+  if (Date.now() - notes.at >= (open ? 60_000 : 5 * 60_000)) { loadNotes(true); if (open) fillAcctMenu(); }
+}, 15_000);
 const NOTE_SETTINGS = 'https://www.youtube.com/account_notifications';
 /** (16 Dec, owner) mark as read and remove, per notification, when YouTube gave the notification those tokens */
 function noteBtns(x: Note, i: number): string {
@@ -473,7 +486,7 @@ function notesBody(menu = false): string {
     : notes.state === 'failed' && !all.length ? say('YouTube did not answer', esc(notes.why || 'No reason given.'), '<button class="btn" data-notes-reload>Try again</button>')
     : all.length ? part('New', fresh) + part(fresh.length ? 'Earlier' : '', old).replace('<h3 class="note-part"></h3>', '') : say('Nothing new', 'New videos and replies show up here.');
   const act = (attr: string, label: string, d: string) => `<button class="btn btn-ghost note-btn" ${attr} aria-label="${label}" title="${label}">${icon(d)}</button>`;
-  const head = `<div class="note-head"><b>Notifications</b><span class="note-acts">${notes.items.some((x) => !x.read && x.rd) ? act('data-notes-allread', 'Mark all as read', '<path d="M18 6 7 17l-5-5"/><path d="m22 10-7.5 7.5L13 16"/>') : ''}${act('data-notes-reload', 'Refresh', '<path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 21v-5h5"/>')}${act('data-yt="/account_notifications"', 'YouTube’s notification settings', '<path d="M4 21v-7"/><path d="M4 10V3"/><path d="M12 21v-9"/><path d="M12 8V3"/><path d="M20 21v-5"/><path d="M20 12V3"/><path d="M2 14h4"/><path d="M10 8h4"/><path d="M18 16h4"/>')}</span></div>`;
+  const head = `<div class="note-head"><b>Notifications</b><span class="note-acts">${notes.items.some((x) => !x.read && x.rd) ? act('data-notes-allread', 'Mark all as read', '<path d="M18 6 7 17l-5-5"/><path d="m22 10-7.5 7.5L13 16"/>') : ''}${act('data-notes-reload', 'Refresh', '<path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 21v-5h5"/>')}${act('data-yt="/account_notifications"', 'YouTube’s notification settings', '<g transform="translate(0 6.5) scale(.72)"><path d="M4 21v-7"/><path d="M4 10V3"/><path d="M12 21v-9"/><path d="M12 8V3"/><path d="M20 21v-5"/><path d="M20 12V3"/><path d="M2 14h4"/><path d="M10 8h4"/><path d="M18 16h4"/></g><path d="M15 3h6v6"/><path d="m14 10 7-7"/>')}</span></div>`;
   return menu ? `${head}<div class="note-scroll">${body}</div>` : body;
 }
 function notesCard(): string {
@@ -770,7 +783,7 @@ onHost((data) => {
     const r = d.tvActDone as { ok?: boolean; why?: string; notes?: unknown };
     const why = String(r.why ?? '');
     if (r.ok) notes = { state: 'ok', items: (Array.isArray(r.notes) ? r.notes : []).filter((x): x is Note => !!x && typeof (x as Note).text === 'string').map((x) => ({ text: String(x.text).slice(0, 300), when: String(x.when ?? '').slice(0, 40), path: /^\/[\w?=&@/%.-]*$/.test(String(x.path ?? '')) ? String(x.path) : '', thumb: /^https:\/\/i\d?\.ytimg\.com\//.test(String(x.thumb ?? '')) ? String(x.thumb) : '', avatar: /^https:\/\/yt3\.(ggpht|googleusercontent)\.com\//.test(String(x.avatar ?? '')) ? String(x.avatar) : '', read: !!x.read, ...(typeof x.hide === 'string' && /^[A-Za-z0-9_\-=%+/]{20,4000}$/.test(x.hide) ? { hide: x.hide } : {}),...(typeof x.hideRec === 'string' && /^[A-Za-z0-9_\-=%+/]{20,4000}$/.test(x.hideRec) ? { hideRec: x.hideRec } : {}), ...(typeof x.rd === 'string' && /^[A-Za-z0-9_\-=%+/]{20,4000}$/.test(x.rd) ? { rd: x.rd } : {}) })), at: Date.now(), why: '' };
-    else notes = { state: why === 'not signed in' ? 'signin' : 'failed', items: [], at: Date.now(), why };
+    else notes = { state: why === 'not signed in' ? 'signin' : 'failed', items: why === 'not signed in' ? [] : notes.items, at: Date.now(), why }; // a refresh that fails keeps the list
     fillAcctMenu(); rerenderYou(); return;
   }
   if (d?.tvActDone && was === 'yhist' && actWaiting.delete(Number(d.tvActDone.n))) {
@@ -2047,7 +2060,7 @@ function wire(): void {
     if (si) { signIn(si.dataset.signin!); return; }
     const ab = (e.target as HTMLElement).closest<HTMLElement>('[data-acct]');
     if (ab) { e.preventDefault(); toggleAcctMenu(ab); return; }
-    if (acctMenu && !acctMenu.contains(e.target as Node) && !e.composedPath().some((x) => (x as HTMLElement).id === 'bell')) closeAcctMenu(); // the bell over a video opens and closes it itself
+    if (acctMenu && !acctMenu.contains(e.target as Node) && !onTool(e) && !e.composedPath().some((x) => (x as HTMLElement).id === 'bell')) closeAcctMenu(); // the bell over a video opens and closes it itself
     const two = (e.target as HTMLElement).closest<HTMLElement>('[data-twopen]');
     if (two) { e.preventDefault(); openTwitchChannel(two.dataset.twopen!); return; }
     const twc = (e.target as HTMLElement).closest<HTMLElement>('[data-twchat]');
