@@ -180,7 +180,7 @@ class Tube(private val act: ComponentActivity, private val data: Data, private v
             if (r.optString("at") == "page") { place = Place.WATCH; fresh = false; foldNow(0f) } else foldNow(1f)
             arrange()
             // a page that was not on screen is let play only once it is again
-            if (r.optBoolean("play")) { main.js("window.__tvHold=false"); ui.postDelayed({ if (place == Place.WATCH || mini) watchCmd(json("a" to "play")) }, 60) }
+            if (r.optBoolean("play")) resumeMain()
             return
         }
         else if (place == Place.WATCH) { if (keep) { mini = true } else { pause(main); mini = false } }
@@ -195,16 +195,24 @@ class Tube(private val act: ComponentActivity, private val data: Data, private v
 
     /** Nothing in the hidden Shorts page may play until it is shown again (native.js stops any play while `__tvPreload` is on). */
     private fun leaveShorts() { if (place == Place.SHORTS) { pause(shorts); shorts.js("window.__tvHold=true;window.__tvPreload=true"); place = Place.NONE; playing = false } }
-    fun pause(v: WebView) = v.js("(function(){var any=false;window.__tvPlayPauseAt=Date.now();document.querySelectorAll('video').forEach(function(v){if(!v.paused){v.pause();any=true;}});if(any)window.__tvHold=true;})()")
+    fun pause(v: WebView) = run { if (v === main) asked++; v.js("(function(){var any=false;window.__tvPlayPauseAt=Date.now();document.querySelectorAll('video').forEach(function(v){if(!v.paused){v.pause();any=true;}});if(any)window.__tvHold=true;})()") }
     fun pauseAll() { pause(main); pause(shorts) }
 
-    fun watchCmd(o: JSONObject) = main.js("window.__tvWatchCmd&&__tvWatchCmd(${o.toString().q()})")
+    /** Goes up with every pause and every other command, so a video that was asked to carry on is not started over somebody's pause. */
+    private var asked = 0
+    /** Asked more than once: a page that is only just back on screen may not take the first (a video sat paused in its corner after a Short). */
+    private fun resumeMain() {
+        main.js("window.__tvHold=false"); val mine = ++asked
+        for (after in longArrayOf(60, 500, 1500)) ui.postDelayed({ if (asked == mine && (place == Place.WATCH || mini)) watchCmd(json("a" to "play")) }, after)
+    }
+    fun watchCmd(o: JSONObject) = run { if (o.optString("a") != "play") asked++; main.js("window.__tvWatchCmd&&__tvWatchCmd(${o.toString().q()})") }
     fun shortsCmd(o: JSONObject) {
         android.util.Log.i("TurboViewer", "shorts: ${o.optString("a")}")
         shorts.js("window.__tvShortsCmd&&__tvShortsCmd(${o.toString().q()})")
     }
     /** The buttons of picture in picture. */
     fun pipCmd(what: String) {
+        asked++
         val v = if (place == Place.SHORTS) shorts else main
         when (what) { "prev" -> v.js("window.__tvShortsStep&&__tvShortsStep(-1)"); "next" -> v.js("window.__tvShortsStep&&__tvShortsStep(1)"); else -> v.js("window.__tvPlayPause&&__tvPlayPause()") }
     }
