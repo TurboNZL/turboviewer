@@ -317,11 +317,6 @@ class Model(val act: MainActivity, val data: Data, val scope: CoroutineScope) : 
     private fun keepArchived(them: List<String>) { archived = them.toSet(); data.keep("notesArchived", org.json.JSONArray(them)) }
     fun archive(them: List<Note>) = keepArchived((them.map { it.mark } + archived).distinct().take(500))
     fun unarchive(n: Note) = keepArchived(archived.filter { it != n.mark })
-    /** Notifications put away. YouTube knows no archive, so it is ours, kept on this phone: the newest 500, by what they lead to and say. */
-    var archived by mutableStateOf((data.meta("notesArchived") as? org.json.JSONArray)?.let { a -> (0 until a.length()).map { a.optString(it) }.toSet() } ?: emptySet()); private set
-    private fun keepArchived(them: List<String>) { archived = them.toSet(); data.keep("notesArchived", org.json.JSONArray(them)) }
-    fun archive(them: List<Note>) = keepArchived((them.map { it.mark } + archived).distinct().take(500))
-    fun unarchive(n: Note) = keepArchived(archived.filter { it != n.mark })
     fun removeNote(n: Note) { if (n.hide.isEmpty()) return; notes = notes?.filter { it !== n }; yt("fb", "token" to n.hide) { r -> if (!r.optBoolean("ok")) { say(why(r.text("why"))); loadNotes() } } }
 
     var signedIn by mutableStateOf(false)
