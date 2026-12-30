@@ -124,6 +124,9 @@ sh('input swipe 540 250 540 1300 250'); await sleep(1500); await state('corner')
 { const where = () => texts().find((x) => x.t === 'Open the video')?.b || [];
   const was = where(), move = (x, y) => { const b = where(); sh(`input swipe ${(b[0] + b[2]) >> 1} ${(b[1] + b[3]) >> 1} ${x} ${y} 900`); };
   move(200, 500); await sleep(1200); shot('corner-moved'); await tap('You', 0.5, 0.94); await sleep(1500); shot('corner-top-you'); await tap('Stats', 0.7, 0.94); await sleep(1200); const now = where(); check('the little player goes to another corner', now[0] < was[0] && now[1] < was[1], `${was} -> ${now}`);
+  // the stand-in clip can be found stopped (YouTube puts its own refusal back into the player), and then there is nothing to carry on: start it first
+  if (!await playing('/watch')) { await tap('Play', 0.1, 0.2); await sleep(2000); }
+  check('the video plays before Shorts', await playing('/watch') === 1);
   await tap('Shorts', 0.3, 0.94); await sleep(2500); shot('corner-under-shorts'); check('no little player over a Short', !where().length); await tap('Stats', 0.7, 0.94); await sleep(2000); shot('corner-after-shorts');
   check('the video is back in its corner after a Short', where()[0] === now[0] && where()[1] === now[1] && await playing('/watch') === 1, `${where()} ${await playing('/watch')}`);
   await tap('Pause', 0.1, 0.2); console.log('paused', await seen('Play')); await tap('Shorts', 0.3, 0.94); await sleep(2500); await tap('Stats', 0.7, 0.94); await sleep(2500); { const on = await playing('/watch'), at = where(); check('a paused one stays paused', on === 0 && !!at.length, `playing ${on}, corner ${at}`); } await tap('Play', 0.1, 0.2); await sleep(1500);
