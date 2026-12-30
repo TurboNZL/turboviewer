@@ -72,13 +72,15 @@ class MainActivity : ComponentActivity() {
      * The app stands upright; only a video in full screen lies on its side (owner, 25 Dec). Turning the phone with a video open makes it full, turning it back
      * ends that. One the button made stays until the phone was on its side and is upright again.
      */
-    private val turning by lazy { object : OrientationEventListener(this) {
+    private var turning: OrientationEventListener? = null
+    /** A new one each time: it reports only a change of angle and remembers the last one, so one used before says nothing about a phone held still. */
+    private fun listener() = object : OrientationEventListener(this) {
         override fun onOrientationChanged(deg: Int) {
             if (deg < 0) { turn.removeCallbacks(turnNow); return }
             if (Policy.sideways(deg)) { wide = true; if (!turn.hasCallbacks(turnNow)) turn.postDelayed(turnNow, TURN_HELD) }
             else { turn.removeCallbacks(turnNow); if (Policy.upright(deg)) { val was = wide; wide = false; free = true; stood = true; if (was && model.full) model.fullScreen(false) } }
         }
-    } }
+    }
     /** The phone lies on its side; and it may take the video along (not when the person has just left full screen that way). */
     private var wide = false; private var free = true
     /**
@@ -134,7 +136,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() { super.onResume(); model.signedIn = tube.signedIn; model.history.resumed() }
     override fun onStop() { super.onStop(); model.history.left() }
-    override fun onDestroy() { unregisterReceiver(heard); turning.disable(); model.links.stop(); model.updates.stop(); tube.destroy(); super.onDestroy() }
+    override fun onDestroy() { unregisterReceiver(heard); turning?.disable(); model.links.stop(); model.updates.stop(); tube.destroy(); super.onDestroy() }
 
     // ---- the whole screen, and what is kept on ----
 
@@ -148,7 +150,7 @@ class MainActivity : ComponentActivity() {
         }
         if (wide) free = false
         requestedOrientation = if (full && !tall()) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-        if (model.place == Place.WATCH) turning.enable() else { turning.disable(); turn.removeCallbacks(turnNow); wide = false; free = true; stood = false }
+        if (model.place == Place.WATCH) { if (turning == null) turning = listener().also { it.enable() } } else { turning?.disable(); turning = null; turn.removeCallbacks(turnNow); wide = false; free = true; stood = false }
         pipChanged()
     }
     private fun tall() = tube.videoH > tube.videoW && tube.videoW > 0
