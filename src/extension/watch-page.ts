@@ -106,9 +106,17 @@ function commentsFor(w: W, doc: Document) {
     const id = idOf(doc), started = Date.now();
     try {
       if (!cfg('INNERTUBE_CONTEXT')) throw new Error('no context');
-      let t = token;
-      if (!t) { t = findCommentsToken(await innertube({ videoId: id })); if (!t) { send({ id, items: [], next: '', count: '', state: 'off' }); ev({ e: 'watch-comments', ok: 'no-token' }); return; } }
-      const page = parseComments(await innertube({ continuation: t }));
+      let t = token, page: ReturnType<typeof parseComments> | null = null;
+      // the computer: the page's own data names the place (main-desk.ts); if that answer holds nothing, ask the long way
+      if (!t) {
+        const found = (): string => { try { const [v, k] = JSON.parse(doc.documentElement.getAttribute('data-tv-ctoken') || '[]') as string[]; return v === id && k ? k : ''; } catch { return ''; } };
+        let at = found();
+        // after a move inside YouTube's site the data is still on its way when the screen asks: a moment's wait is cheaper than asking again
+        for (let i = 0; !at && i < 20 && doc.documentElement.hasAttribute('data-tv-ctoken'); i++) { await new Promise((r) => setTimeout(r, 100)); if (idOf(doc) !== id) return; at = found(); }
+        if (at) { try { const p = parseComments(await innertube({ continuation: at })); if (p.items.length) page = p; } catch { /* the long way */ } }
+      }
+      if (!t && !page) { t = findCommentsToken(await innertube({ videoId: id })); if (!t) { send({ id, items: [], next: '', count: '', state: 'off' }); ev({ e: 'watch-comments', ok: 'no-token' }); return; } }
+      page ??= parseComments(await innertube({ continuation: t }));
       send({ id, ...page, more: !!token, state: 'ok', ...(rk ? { rk } : {}) });
       ev({ e: rk ? 'watch-replies' : 'watch-comments', ok: 'yes', n: page.items.length, more: !!page.next, ms: Date.now() - started });
     } catch (err) {

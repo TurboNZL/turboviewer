@@ -3,6 +3,13 @@
 Read this first, then `PROJECT_BRIEF.md`. This file is the running state and decision log: update it whenever a decision or the state changes.
 
 ## START HERE (state at 2026-12-12, round 15 note first)
+**30 Dec, computer speed (owner: ours must be faster than plain youtube.com; Shorts keep loading at startup). Measured in Chromium on real youtube.com, signed out, 1440x900:**
+- The per-tab blocking had been off for most tabs: `coverTab` refused tab ids over 500,000,000, and browsers hand out bigger ones.
+- Under a video our page no longer reads Home (it read it twice); it reads it when it shows. The update check waits 20 s.
+- The watch screen takes the comments token from the page's own data (`data-tv-ctoken`, main-desk.ts) instead of a second `next` call, and a resize no longer reloads comments.
+- quality-menu.ts looks at most every 300 ms and not at all while our controls are up.
+- Result (medians of 3): Home usable 1.38 s plain / 0.79 s ours; video usable 2.28 / 1.72 s, first picture 1.73 / 1.82 s; less data both ways. Ours still uses more processor (Home 1.4 / 0.9 s, video 3.4 / 3.0 s).
+
 **25 Dec, phone fixes, checked on an Android 16 emulator in Actions (`android-emulator.yml` runs `android/ci/drive.mjs` on `claude/**` branches; a commit saying `[released]` checks the newest release; YouTube refuses to play for GitHub's computers, so a clip made in the page plays in YouTube's player):**
 - **Whole screen**: `wholeScreen()` draws under the bars and the camera cutout (landscape was 867x364 of 915x412).
 - **YouTube's page never shows round its player**: class `tv-bare` from the first moment (content-android.ts `deskPage`); its refusals are read out ("YouTube says: ...", `refusal()` in watch-page.ts). A page that did not load is asked for again.

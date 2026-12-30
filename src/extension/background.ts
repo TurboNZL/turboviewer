@@ -50,17 +50,19 @@ api.alarms?.create('tw-live', { periodInMinutes: 5, delayInMinutes: 1 });
 // that YouTube's hidden page asks for are dropped for that tab alone (session rules with tabIds). YouTube's player and video streams are never matched. The rules go when YouTube's page shows again or the tab closes.
 type Dnr = { updateSessionRules: (o: { removeRuleIds?: number[]; addRules?: unknown[] }) => Promise<void> };
 const dnr = (globalThis as unknown as { chrome?: { declarativeNetRequest?: Dnr } }).chrome?.declarativeNetRequest;
-const coverIds = (tab: number) => [0, 1, 2].map((k) => 1_000_000 + tab * 4 + k);
+// (30 Dec) browsers hand out large random tab ids: refusing those left most tabs with nothing blocked. A rule id has to fit 32 bits.
+const coverIds = (tab: number) => [0, 1, 2].map((k) => 1_000_000 + (tab % 500_000_000) * 4 + k);
 async function coverTab(tab: number, on: boolean): Promise<void> {
-  if (!dnr || !Number.isInteger(tab) || tab < 0 || tab > 500_000_000) return;
+  if (!dnr || !Number.isInteger(tab) || tab < 0 || tab > 2_147_483_647) return;
   const [a, b, c] = coverIds(tab);
   const addRules = on ? [
     // (2026-12-15) TurboViewer's page now lives in the same document, so thumbnails and channel pictures are never blocked here (ours need them);
     // YouTube's own regions are display:none under our page (host.ts), so their lazy pictures never start. Its web fonts are only YouTube's.
     { id: a, priority: 2, action: { type: 'block' }, condition: { tabIds: [tab], initiatorDomains: ['youtube.com'], requestDomains: ['fonts.gstatic.com', 'fonts.googleapis.com'], resourceTypes: ['font', 'stylesheet'] } },
     { id: b, priority: 2, action: { type: 'block' }, condition: { tabIds: [tab], initiatorDomains: ['youtube.com'], regexFilter: '^https://www\\.youtube\\.com/(youtubei/v1/log_event|csi_204|generate_204|api/stats/qoe)', resourceTypes: ['xmlhttprequest', 'ping', 'image', 'other'] } },
-    // the seek-bar preview strips of YouTube's own player (our bar shows none) and Google's general logging
-    { id: c, priority: 2, action: { type: 'block' }, condition: { tabIds: [tab], initiatorDomains: ['youtube.com'], regexFilter: '^https://(i\\.ytimg\\.com/sb/|play\\.google\\.com/log)', resourceTypes: ['xmlhttprequest', 'ping', 'image', 'other'] } },
+    // the seek-bar preview strips of YouTube's own player (our bar shows none), Google's general logging, the subscribe button's animations and the
+    // cast button's library (neither button is ever on screen)
+    { id: c, priority: 2, action: { type: 'block' }, condition: { tabIds: [tab], initiatorDomains: ['youtube.com'], regexFilter: '^https://(i\\.ytimg\\.com/sb/|play\\.google\\.com/log|www\\.gstatic\\.com/(youtube/img/lottie/|cv/js/sender/|eureka/))', resourceTypes: ['xmlhttprequest', 'ping', 'image', 'script', 'other'] } },
   ] : [];
   try { await dnr.updateSessionRules({ removeRuleIds: [a, b, c], addRules }); } catch { /* an older browser: nothing blocked */ }
 }

@@ -151,11 +151,13 @@ function start(): void {
   const screenUp = () => root.classList.contains('tv-desk-watch') || root.classList.contains('tv-desk-shorts') || root.classList.contains('tv-desk-mini');
   const hostOn = (): void => { root.classList.toggle('tv-host', mode !== 'off' || screenUp()); };
   // the background drops the pictures and logging nobody sees while TurboViewer is up (session rules for this tab)
-  let coverSent: boolean | null = null;
+  let coverSent: boolean | null = null, coverTries = 0;
   const reportCover = (): void => {
     const on = root.classList.contains('tv-host');
     if (on === coverSent) return; coverSent = on;
-    try { Promise.resolve(api.runtime.sendMessage?.({ type: 'cover', on })).catch(() => { coverSent = null; }); } catch { coverSent = null; }
+    // a message the background was not listening for yet is sent again: without this the blocking stayed off for the whole page
+    const again = () => { coverSent = null; if (coverTries++ < 20) setTimeout(reportCover, 100); };
+    try { Promise.resolve(api.runtime.sendMessage?.({ type: 'cover', on })).then((r) => { if ((r as { ok?: boolean } | undefined)?.ok) coverTries = 0; else again(); }, again); } catch { again(); }
   };
   new MutationObserver(() => { hostOn(); reportCover(); }).observe(root, { attributes: true, attributeFilter: ['class'] });
 

@@ -1024,6 +1024,9 @@ function askPageHome(): Promise<boolean> {
 async function fetchHomeExt(): Promise<void> {
   if (feedFetching) return feedFetching;
   if (state.feed?.cards.length) return; // (17 Dec, owner) a list on screen stays until Home is pressed again on Home (switching screens or closing the corner player must not reload it)
+  // (30 Dec) inside youtube.com, only while our page shows: under a video or a Short the list is not on screen, and reading it cost two whole Home
+  // pages while the video was starting. It is read when the page shows (tvShown below), and YouTube's own Home hands it over for free by then.
+  if (hosted && !document.documentElement.classList.contains('tv-app')) return;
   feedFetching = (async () => {
     if (await askPageHome()) return; // youtube.com's own page under ours had them: no second request
     const p = perms();
@@ -2271,7 +2274,7 @@ function wire(): void {
   if (state.tab === 'home') void loadFeed();
   render();
   // an update check when the page opens, at most every 12 hours, only if it is switched on
-  if (state.autoUpdate && (!state.update || Date.now() - state.update.checkedAt > 12 * 3_600_000)) checkNow().then((u) => { state.update = u; render(); }).catch(() => undefined);
+  if (state.autoUpdate && (!state.update || Date.now() - state.update.checkedAt > 12 * 3_600_000)) setTimeout(() => { void checkNow().then((u) => { state.update = u; render(); }).catch(() => undefined); }, 20_000); // not while the page or a video is starting
   // the extension may record while this page is open: pick up new watches when the tab is shown again
   // live: the background tells every open stats page when it stored something; refresh at most every 3 seconds, and not while a text box has focus
   let pending = false, last = 0;
@@ -2301,7 +2304,7 @@ function wire(): void {
   };
   // inside youtube.com: YouTube's own Back or logo came to one of our addresses (host.ts says which tab)
   if (framed) onHost((data) => {
-    if ((data as { tvShown?: unknown } | null)?.tvShown === 1) { popIn(); return; }
+    if ((data as { tvShown?: unknown } | null)?.tvShown === 1) { popIn(); if (state.tab === 'home') void loadFeed(); return; }
     const t = (data as { tvTab?: unknown } | null)?.tvTab;
     if (typeof t === 'string' && /^[a-z]{2,12}$/.test(t) && t !== state.tab) (window as unknown as { __tvTab: (t: string) => void }).__tvTab(t);
   });

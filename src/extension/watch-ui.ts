@@ -515,8 +515,9 @@ function layoutWide(): void {
   for (const el of [ui.root, stage, dsheet]) { const r = el.style; r.setProperty('--tvsl', deskSideLeft(innerWidth) + 'px'); r.setProperty('--tvsw', deskSide(innerWidth) + 'px'); r.setProperty('--tvgap', DESK_GAP + 'px'); }
   if (on === wide) return;
   wide = on; stage.classList.toggle('tw-wide', on); dsheet.classList.toggle('tw-wide', on); side.hidden = !on; cw.hidden = !on;
-  if (on) { if (head) side.appendChild(head); side.appendChild(rel); cw.appendChild(list); if (!sheet.hidden) { sheet.hidden = true; sheetScrim.hidden = true; } shownFor = ''; loadInline(); }
-  else { const sc = $('scroll'); if (head) sc.appendChild(head); sc.appendChild(rel); $('sheet').appendChild(list); shownFor = ''; }
+  if (on) { if (head) side.appendChild(head); side.appendChild(rel); cw.appendChild(list); if (!sheet.hidden) { sheet.hidden = true; sheetScrim.hidden = true; } loadInline(); }
+  else { const sc = $('scroll'); if (head) sc.appendChild(head); sc.appendChild(rel); $('sheet').appendChild(list); }
+  // the comments move with their list: a window made narrower and wider again does not ask YouTube for them again
 }
 addEventListener('resize', layoutWide);
 addEventListener('resize', () => { if (isDesk()) place(); });

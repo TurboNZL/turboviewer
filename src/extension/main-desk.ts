@@ -10,6 +10,7 @@ import { startActs } from './yt-acts.ts';
 import { startFeeds } from './feed-collect.ts';
 import { sequenceIds } from './shorts-page.ts';
 import { startCallTrace } from './call-trace.ts';
+import { findCommentsToken } from '../core/comments.ts';
 import { tvOff } from './tv-off.ts';
 
 const w = window as unknown as Window & { __tvAnySeen?: (o: unknown) => void; __tvMainDesk?: boolean };
@@ -57,6 +58,24 @@ if (!w.__tvMainDesk && location.hostname === 'www.youtube.com' && tvOff) {
   }
   const fire = (type: string, detail: string) => { try { document.dispatchEvent(new CustomEvent(type, { detail })); } catch { /* ignore */ } };
 
+  // (30 Dec) The video page's own data already says where its comments start: published for the watch screen (which cannot see this world), so it
+  // does not ask YouTube for the whole answer again just to find that out.
+  const commentsAt = (o: unknown) => {
+    // a move inside YouTube's site answers with the player and the page data together, in a list
+    if (Array.isArray(o)) { for (const x of o.slice(0, 6)) commentsAt(x); return; }
+    const inner = (o as { watchNextResponse?: unknown; response?: unknown } | null)?.watchNextResponse ?? (o as { response?: unknown } | null)?.response;
+    if (inner) { commentsAt(inner); return; }
+    try {
+      const x = o as { contents?: { twoColumnWatchNextResults?: unknown }; currentVideoEndpoint?: { watchEndpoint?: { videoId?: string } } } | null;
+      const id = x?.currentVideoEndpoint?.watchEndpoint?.videoId;
+      if (!id || !x?.contents?.twoColumnWatchNextResults) return;
+      const token = findCommentsToken(x);
+      if (token) document.documentElement.setAttribute('data-tv-ctoken', JSON.stringify([id, token]));
+    } catch { /* never break the page */ }
+  };
+  document.documentElement?.setAttribute('data-tv-ctoken', '[]'); // says it is being looked for
+  document.addEventListener('DOMContentLoaded', () => commentsAt((window as { ytInitialData?: unknown }).ytInitialData));
+
   // Home too (round 22, owner: "I got no recommendations even though I'm logged in"): the page under TurboViewer's Home is youtube.com/ itself, signed in,
   // so its own suggestions are taken from it instead of a second request from the extension (which some browsers send without the sign-in)
   startFeeds(window, (page, json) => { if (page === 'watch') fire('tv-feed', json); else if (page === 'home') fire('tv-home', json); return true; });
@@ -67,6 +86,7 @@ if (!w.__tvMainDesk && location.hostname === 'www.youtube.com' && tvOff) {
   // so this world does no extra work on them (round 20: the desktop page was slower to start with every parsed object walked).
   const feedSeen = (w as { __tvFeedSeen?: (o: unknown, s: string) => void }).__tvFeedSeen;
   if (feedSeen) (w as { __tvFeedSeen?: (o: unknown, s: string) => void }).__tvFeedSeen = (o, s) => {
+    commentsAt(o);
     const x = o as { contents?: { twoColumnWatchNextResults?: unknown }; onResponseReceivedEndpoints?: unknown } | null;
     const id = (x as { endpoint?: { browseEndpoint?: { browseId?: unknown } } } | null)?.endpoint?.browseEndpoint?.browseId;
     if (/^\/(watch|$)/.test(location.pathname) || x?.contents?.twoColumnWatchNextResults || id === 'FEwhat_to_watch') feedSeen(o, s);

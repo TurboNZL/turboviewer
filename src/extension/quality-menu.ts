@@ -41,5 +41,7 @@ export function startQualityMenu(doc: Document, opts: { quality: () => string; s
     }
   };
   let queued = false;
-  new MutationObserver(() => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; scan(); }); }).observe(doc.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'hidden', 'aria-hidden'] });
+  // YouTube's player changes styles all the time while a video plays: look at most a few times a second, and not while our controls stand in for
+  // YouTube's (its menu cannot be opened then)
+  new MutationObserver(() => { if (queued || doc.documentElement.classList.contains('tv-own-player')) return; queued = true; setTimeout(() => { queued = false; scan(); }, 300); }).observe(doc.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'hidden', 'aria-hidden'] });
 }
