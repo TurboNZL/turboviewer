@@ -280,8 +280,10 @@ private fun Heat(part: JSONObject) {
 private fun spec(at: Rect, title: String, menu: JSONArray, desk: Desk) = MenuSpec(at, menu.objects().map { i -> MenuItem(i.text("label"), i.optBoolean("bad"), i.optBoolean("on"), i.optBoolean("group"), picture(i.text("icon"))) { desk.use(i.getJSONObject("act")) } }, title)
 @Composable
 private fun More(title: String, menu: JSONArray, desk: Desk) {
-    val menus = LocalMenus.current; val spot = remember { Spot() }
-    Box(Modifier.spot(spot)) { IconKey(R.drawable.ic_l_ellipsis_vertical, "Change $title", bare = true) {
+    val menus = LocalMenus.current; val spot = remember { Spot() }; val ink = LocalPalette.current.fg
+    val key = remember(spot) { "row:${System.identityHashCode(spot)}" }
+    Box(Modifier.spot(spot).lent(key)) { IconKey(R.drawable.ic_l_ellipsis_vertical, "Change $title", bare = true) {
         menus.open = spec(spot.rect, title, menu, desk)
+        menus.fromKey(key, R.drawable.ic_l_ellipsis_vertical, ink)
     } }
 }

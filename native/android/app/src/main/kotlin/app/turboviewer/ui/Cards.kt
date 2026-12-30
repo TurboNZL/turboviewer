@@ -167,12 +167,16 @@ fun VideoCard(m: Model, c: Card, menu: (Card, Rect) -> Unit, modifier: Modifier 
 fun MoreKey(name: String, spot: Spot, run: () -> Unit) {
     val p = LocalPalette.current; val l = LocalLook.current; val menus = LocalMenus.current
     val source = remember { MutableInteractionSource() }; val pressed by source.collectIsPressedAsState()
+    val key = remember(spot) { "more:${System.identityHashCode(spot)}" }
     val on = pressed || menus.open?.from == spot.rect && spot.rect != Rect.Zero
     val lit by animateFloatAsState(if (on) 1f else 0f, tween(if (on) 60 else 240), label = "lit")
     val r by animateFloatAsState(if (l.expressive) (if (pressed) 10f else if (on) 24f else 16f) else if (l.glass) 24f else minOf(l.control.value, 24f), spring(dampingRatio = 0.6f, stiffness = 800f), label = "round")
     val shape = RoundedCornerShape(r.coerceAtLeast(0f).dp); val fill = if (l.expressive) p.ex.sc else p.fg.copy(alpha = 0.14f)
-    Box(Modifier.spot(spot).squeeze(source, 0.92f).size(48.dp).clip(shape).background(fill.copy(alpha = fill.alpha * lit)).border(1.5.dp, p.accent.copy(alpha = 0.7f * lit), shape).clickable(source, null, role = Role.Button, onClick = run), contentAlignment = Alignment.Center) { Glyph(R.drawable.ic_l_ellipsis_vertical, name, Modifier.size(24.dp), if (on) p.fg else p.muted) }
+    Box(Modifier.spot(spot).lent(key).squeeze(source, 0.92f).size(48.dp).clip(shape).background(fill.copy(alpha = fill.alpha * lit)).border(1.5.dp, p.accent.copy(alpha = 0.7f * lit), shape).clickable(source, null, role = Role.Button, onClick = { run(); menus.fromKey(key, R.drawable.ic_l_ellipsis_vertical, p.fg) }), contentAlignment = Alignment.Center) { Glyph(R.drawable.ic_l_ellipsis_vertical, name, Modifier.size(24.dp), if (on) p.fg else p.muted) }
 }
+
+/** The menu just opened from a button becomes that button: its glass stretches into the menu, and the sign on it fades there. */
+fun Menus.fromKey(key: String, icon: Int, ink: Color) { open = open?.let { MenuSpec(it.from, it.items, it.title, key = key, face = { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Glyph(icon, null, Modifier.size(22.dp), ink) } }) } }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable

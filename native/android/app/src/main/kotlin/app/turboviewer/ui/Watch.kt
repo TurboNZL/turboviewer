@@ -251,11 +251,13 @@ private fun BoxScope.Hop(hop: Int, hops: Int) {
 
 /** Speed and quality behind one key: short lists that open from it one at a time. */
 fun playerMenu(menus: Menus, at: Rect, rate: Double, q: String, qs: List<String>, captions: Boolean?, cmd: (String, Pair<String, Any?>?) -> Unit, pip: () -> Unit) {
+    // the key these come from is glass of its own: it turns into the menu, and stays the menu through speed and quality
+    fun from(items: List<MenuItem>, title: String = "") = MenuSpec(at, items, title, key = "player", glassy = true, face = { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Glyph(R.drawable.ic_l_settings, null, Modifier.size(21.dp), Color.White) } })
     fun speed(r: Double) = if (r == 1.0) "Normal" else "${"%.2f".format(java.util.Locale.ROOT, r).trimEnd('0').trimEnd('.')}×"
     val levels = listOf("auto") + qs.filter { it != "auto" }
-    menus.open = MenuSpec(at, listOfNotNull(
-        MenuItem("Speed: ${speed(rate)}", icon = R.drawable.ic_l_gauge) { menus.open = MenuSpec(at, listOf(0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0).map { r -> MenuItem(speed(r), on = rate == r) { cmd("rate", "r" to r) } }, "Speed") },
-        if (levels.size > 1) MenuItem("Quality: ${qualityName(q)}", icon = R.drawable.ic_l_film) { menus.open = MenuSpec(at, levels.map { l -> MenuItem(qualityName(l), on = q == l) { cmd("quality", "q" to l) } }, "Quality") } else null,
+    menus.open = from(listOfNotNull(
+        MenuItem("Speed: ${speed(rate)}", icon = R.drawable.ic_l_gauge) { menus.open = from(listOf(0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0).map { r -> MenuItem(speed(r), on = rate == r) { cmd("rate", "r" to r) } }, "Speed") },
+        if (levels.size > 1) MenuItem("Quality: ${qualityName(q)}", icon = R.drawable.ic_l_film) { menus.open = from(levels.map { l -> MenuItem(qualityName(l), on = q == l) { cmd("quality", "q" to l) } }, "Quality") } else null,
         captions?.let { on -> MenuItem("Captions", on = on, icon = R.drawable.ic_l_captions) { cmd("cc", null) } },
         MenuItem("Picture in picture", icon = R.drawable.ic_l_picture_in_picture_2, run = pip),
     ))
@@ -274,7 +276,7 @@ private fun Controls(m: Model, menus: Menus, busy: Boolean, stir: () -> Unit) {
             Spacer(Modifier.weight(1f))
             if (w.cc || w.d > 0) OnVideo(if (w.cc) R.drawable.ic_captions_full else R.drawable.ic_l_captions, if (w.cc) "Captions off" else "Captions on", on = w.cc) { stir(); m.cmd("cc") }
             VolumeKey(if (w.muted) 0 else w.vol, 44) { stir(); m.cmd("vol", "v" to it) }
-            Box(Modifier.spot(spot)) { OnVideo(R.drawable.ic_l_settings, "Speed and quality") { stir(); playerMenu(menus, spot.rect, w.rate, w.q, w.qs, null, { a, p -> if (p == null) m.cmd(a) else m.cmd(a, p) }) { m.act.enterPip() } } }
+            Box(Modifier.spot(spot).lent("player")) { OnVideo(R.drawable.ic_l_settings, "Speed and quality") { stir(); playerMenu(menus, spot.rect, w.rate, w.q, w.qs, null, { a, p -> if (p == null) m.cmd(a) else m.cmd(a, p) }) { m.act.enterPip() } } }
         }
         if (!busy && w.err.isEmpty()) Row(Modifier.align(Alignment.Center).graphicsLayer { alpha = under }, horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
             Spacer(Modifier.size(48.dp))

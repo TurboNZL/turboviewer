@@ -300,7 +300,7 @@ fun ShortsScreen(m: Model, low: Dp, panel: PanelState) {
             Spacer(Modifier.weight(1f))
             VolumeKey(if (s?.muted == true) 0 else s?.vol ?: 100, 44) { m.shortsCmd("vol", "v" to it) }
             val spot = remember { Spot() }
-            Box(Modifier.spot(spot)) { OnVideo(R.drawable.ic_l_settings, "Speed and quality") { playerMenu(menus, spot.rect, s?.rate ?: 1.0, s?.q.orEmpty().ifEmpty { "auto" }, s?.qs.orEmpty(), s?.cc == true, { a, p -> if (p == null) m.shortsCmd(a) else m.shortsCmd(a, p) }) { m.act.enterPip() } } }
+            Box(Modifier.spot(spot).lent("player")) { OnVideo(R.drawable.ic_l_settings, "Speed and quality") { playerMenu(menus, spot.rect, s?.rate ?: 1.0, s?.q.orEmpty().ifEmpty { "auto" }, s?.qs.orEmpty(), s?.cc == true, { a, p -> if (p == null) m.shortsCmd(a) else m.shortsCmd(a, p) }) { m.act.enterPip() } } }
         }
         AnimatedVisibility(fast, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(16.dp), enter = scaleIn(spring(dampingRatio = 0.6f, stiffness = 700f)) + fadeIn(), exit = scaleOut() + fadeOut()) { Pill("2× speed") }
         val ink = LocalPalette.current.accent
