@@ -63,6 +63,8 @@ data class Talk(val id: String = "", val state: String = "", val items: List<Com
 }
 
 data class Note(val text: String, val whenAgo: String, val path: String, val thumb: String, val avatar: String, val read: Boolean, val hide: String, val seen: String) {
+    val mark get() = "$path\n$text"
+    val mark get() = "$path\n$text"
     companion object { fun of(o: JSONObject) = Note(o.text("text"), o.text("when"), o.text("path"), o.text("thumb"), o.text("avatar"), o.optBoolean("read"), o.text("hide"), o.text("rd")) }
 }
 
