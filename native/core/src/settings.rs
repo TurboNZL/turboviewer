@@ -129,7 +129,7 @@ impl World<'_> {
 
     fn video(&self) -> Section {
         let own = |label, name: &str| switch(label, self.app[name] == true, act("switch").of(json!(name))); let kept = |label, key: &str| switch(label, self.flag(key, true), act("flag").of(json!(key)));
-        section("video", "Video", vec![text(Tone::Title, "Quality"), choices(&QUALITIES, or(s(&self.kept["look"], "quality"), "auto"), act("quality"))].into_iter().chain(if self.desk() { vec![] } else { vec![own("Block ads", "ads"), own("Picture in picture when you leave the app", "pip")] }).chain([kept("Thumbnails", "thumbs"), kept("Channel pictures", "channelPics")]).collect())
+        section("video", "Video", vec![text(Tone::Title, "Quality"), choices(&QUALITIES, or(s(&self.kept["look"], "quality"), "auto"), act("quality")), switch("Skip sponsors (SponsorBlock)", self.kept["look"]["sponsor"] == true, act("sponsor"))].into_iter().chain(if self.desk() { vec![] } else { vec![own("Block ads", "ads"), own("Picture in picture when you leave the app", "pip")] }).chain([kept("Thumbnails", "thumbs"), kept("Channel pictures", "channelPics")]).collect())
     }
     /// What becomes of YouTube's own pages in the browser.
     fn pages(&self) -> Section {
@@ -260,6 +260,7 @@ impl World<'_> {
             "ownPlayer" => look(&|l| { l.insert("ownPlayer".into(), json!(on)); l.insert("playerChosen".into(), json!(true)); }),
             "tint" => look(&|l| { l.insert("page".into(), json!(if on { "app" } else { "off" })); }),
             "quality" => look(&|l| { l.insert("quality".into(), value.clone()); }),
+            "sponsor" => look(&|l| { l.insert("sponsor".into(), json!(on)); }),
             "switch" => vec![Deed::Switch { name: word(of), on }],
             "flag" => keep(of.as_str().filter(|k| KEYS.contains(k)).ok_or("no such setting")?, json!(on)),
             "record" => keep("recordOff", json!(!on)),

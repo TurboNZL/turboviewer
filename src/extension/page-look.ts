@@ -1,6 +1,7 @@
 import { applyPlayerSkin } from './player-skin.ts';
 import { applyWatchPage, stopWatchPage } from './watch-page.ts';
 import { playerCall, playerInfo } from './player-api.ts';
+import { applySponsor } from './sponsor.ts';
 import { startQualityMenu } from './quality-menu.ts';
 import { captionScale, lookCss, normalizeLook, pickQuality, rememberedQuality, scaledCaptionPx, type Look } from '../core/look.ts';
 
@@ -72,6 +73,7 @@ export function applyLook(raw: unknown, doc: Document = document): void {
   scaleAll(doc);
   rememberQuality(doc);
   applyQuality(doc);
+  applySponsor(current.sponsor === true, doc);
   // the app has the player controls as its own screen over the video (watch-ui.ts); the extension, and the app when that screen fails to load, draw them in the page
   if ((doc.defaultView as (Window & { __TV_OWN_WATCH?: boolean }) | null)?.__TV_OWN_WATCH) { applyPlayerSkin({ ...current, ownPlayer: false }, doc); applyWatchPage(current, doc); }
   else { stopWatchPage(doc); applyPlayerSkin(current, doc); }

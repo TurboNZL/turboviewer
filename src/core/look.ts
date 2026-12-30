@@ -12,7 +12,7 @@ const allOwn = (on: boolean): Record<CaptionKey, boolean> => ({ size: on, font: 
 /** The engine theme's colours as #rrggbb, plus the corner radius of controls and cards in px. */
 export interface ThemeTokens { bg: string; surface: string; raised: string; fg: string; muted: string; accent: string; accentFg: string; line: string; ctlR: number; cardR: number; chipR: number; dark: boolean }
 /** `page: 'app'` recolours YouTube with the app's theme; `'off'` leaves YouTube's own colours. */
-export interface Look { captions: Captions; page: 'app' | 'off'; theme: ThemeTokens | null; quality: Quality; ownPlayer: boolean; playerChosen?: boolean }
+export interface Look { captions: Captions; page: 'app' | 'off'; theme: ThemeTokens | null; quality: Quality; ownPlayer: boolean; playerChosen?: boolean; sponsor?: boolean }
 /** YouTube's own names for playback quality, best first; 'auto' leaves the choice to YouTube. */
 export const QUALITIES: [string, string][] = [['auto', 'Auto'], ['hd2160', '4K'], ['hd1440', '1440p'], ['hd1080', '1080p'], ['hd720', '720p'], ['large', '480p'], ['medium', '360p'], ['small', '240p'], ['tiny', '144p']];
 export type Quality = string;
@@ -48,7 +48,7 @@ const clamp = (n: number, a: number, b: number) => Math.max(a, Math.min(b, n));
 /** Defaults that depend on where the code runs: the Android app turns TurboViewer's player controls on unless the person chose otherwise (round 15). */
 export const lookDefaults = { ownPlayer: true }; // TurboViewer's player unless switched off (extension too since round 18)
 export function normalizeLook(raw: unknown): Look {
-  const r = (raw && typeof raw === 'object' ? raw : {}) as { captions?: Partial<Captions>; page?: unknown; theme?: unknown; quality?: unknown; ownPlayer?: unknown; playerChosen?: unknown };
+  const r = (raw && typeof raw === 'object' ? raw : {}) as { captions?: Partial<Captions>; page?: unknown; theme?: unknown; quality?: unknown; ownPlayer?: unknown; playerChosen?: unknown; sponsor?: unknown };
   const c = r.captions ?? {};
   // round 21: a look saved while the player was off by default (rounds 15b-17) carries ownPlayer:false that nobody chose; only the switch itself counts now
   const chosen = r.playerChosen === true;
@@ -69,7 +69,7 @@ export function normalizeLook(raw: unknown): Look {
     const saved = o && typeof o === 'object' ? (o as Record<string, unknown>)[k] : undefined;
     captions.own[k] = v2 ? saved === true : saved !== false && (c as { auto?: unknown }).auto !== true && captions[k] !== DEFAULT_CAPTIONS[k];
   }
-  return { captions, page: r.page === 'off' ? 'off' : 'app', theme: normalizeTokens(r.theme), quality: QUALITIES.some(([v]) => v === r.quality) ? (r.quality as string) : 'auto', ownPlayer: chosen && typeof r.ownPlayer === 'boolean' ? r.ownPlayer : lookDefaults.ownPlayer, ...(chosen ? { playerChosen: true } : {}) };
+  return { captions, page: r.page === 'off' ? 'off' : 'app', theme: normalizeTokens(r.theme), quality: QUALITIES.some(([v]) => v === r.quality) ? (r.quality as string) : 'auto', ownPlayer: chosen && typeof r.ownPlayer === 'boolean' ? r.ownPlayer : lookDefaults.ownPlayer, ...(chosen ? { playerChosen: true } : {}), ...(r.sponsor === true ? { sponsor: true } : {}) };
 }
 
 export function normalizeTokens(raw: unknown): ThemeTokens | null {
