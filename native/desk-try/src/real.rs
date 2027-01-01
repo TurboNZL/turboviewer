@@ -5,7 +5,7 @@ use serde_json::Value;
 use std::{cell::RefCell, collections::HashMap};
 
 #[derive(Default)]
-struct Held { ctx: Option<Context>, feed: Value, go: Option<String>, more: bool, step: i32, reading: bool, choose: bool, file: Option<(String, String)>, save: String, store: String, stored: Option<String>, watch: Value, at: Option<[f32; 4]>, wanted: Vec<String>, pictures: HashMap<String, Option<egui::TextureHandle>> }
+struct Held { ctx: Option<Context>, feed: Value, go: Option<String>, more: bool, step: i32, reading: bool, choose: bool, file: Option<(String, String)>, watched: Vec<String>, save: String, store: String, stored: Option<String>, watch: Value, at: Option<[f32; 4]>, wanted: Vec<String>, pictures: HashMap<String, Option<egui::TextureHandle>> }
 thread_local!(static HELD: RefCell<Held> = Default::default());
 fn held<T>(f: impl FnOnce(&mut Held) -> T) -> T { HELD.with_borrow_mut(f) }
 
@@ -47,6 +47,8 @@ pub fn photo(_: &Context, url: &str) -> Option<SizedTexture> {
 pub fn choose() { held(|h| h.choose = true) }
 /// A chosen file, name and text.
 pub fn file() -> Option<(String, String)> { held(|h| h.file.take()) }
+/// Watches the recorder made since the last picture.
+pub fn watched() -> Vec<String> { held(|h| std::mem::take(&mut h.watched)) }
 /// A backup for the page to save as a file.
 pub fn save(text: String) { held(|h| h.save = text) }
 /// What the page keeps between visits: `{history, kept}`, either may be left out.
@@ -82,6 +84,8 @@ mod page {
     pub fn wants_file() -> bool { held(|h| std::mem::take(&mut h.choose)) }
     #[wasm_bindgen]
     pub fn give_file(name: &str, text: &str) { held(|h| { h.file = Some((name.into(), text.into())); wake(h); }) }
+    #[wasm_bindgen]
+    pub fn give_watched(json: &str) { held(|h| { h.watched.push(json.into()); wake(h); }) }
     #[wasm_bindgen]
     pub fn saving() -> String { held(|h| std::mem::take(&mut h.save)) }
     #[wasm_bindgen]

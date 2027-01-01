@@ -97,8 +97,27 @@
       const by = -new Date(t).getTimezoneOffset() * 60000;
       if (by !== had) { tz.push([tz.length ? t : 0, by]); had = by; }
     }
-    const kept = await chrome.storage.local.get(['history', 'kept']);
-    app.give_stored(JSON.stringify({ ...kept, tz }));
+    const { history, kept, ...rest } = await chrome.storage.local.get(null);
+    app.give_stored(JSON.stringify({ history, kept, tz }));
+    // The recorder (record.ts, in this tab or another) stores each watch under its own key. A key goes once a saved history holds
+    // that very record; a pending save is written before another watch is given, so it is never older than the keys it removes.
+    const fed = new Map();
+    function give(key, w) { flush(); fed.set(key, w); app.give_watched(JSON.stringify(w)); }
+    function flush() {
+      const text = app.storing();
+      if (!text) return;
+      const save = JSON.parse(text);
+      chrome.storage.local.set(save);
+      const h = save.history;
+      const held = new Map((h?.watches || []).map((w) => [w.id, w.ms]));
+      const gone = [...fed].filter(([, w]) => !held.size || held.get(w.id) === w.ms).map(([key]) => key);
+      for (const key of gone) fed.delete(key);
+      if (gone.length) chrome.storage.local.remove(gone);
+    }
+    for (const [key, w] of Object.entries(rest)) if (key.startsWith('w:')) give(key, w);
+    chrome.storage.onChanged.addListener((changes) => {
+      for (const [key, c] of Object.entries(changes)) if (key.startsWith('w:') && c.newValue) give(key, c.newValue);
+    });
     // a chooser may only be opened soon after a press, so it is asked about often
     setInterval(() => {
       if (app.wants_file()) {
@@ -112,8 +131,7 @@
         a.click();
         setTimeout(() => URL.revokeObjectURL(a.href), 60000);
       }
-      const keep = app.storing();
-      if (keep) chrome.storage.local.set(JSON.parse(keep));
+      flush();
     }, 200);
     if (home) app.give_home(home);
     if (video && !onShorts) askTalk('');

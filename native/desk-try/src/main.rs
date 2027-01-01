@@ -113,6 +113,7 @@ impl Try {
             if v["kept"].is_object() { self.kept = v["kept"].clone(); if let Some(id) = self.kept["nativeLook"]["palette"].as_str().map(String::from) { self.dress(ctx, &id); } }
             if v["history"].is_object() { self.ask("restore", json!({ "text": v["history"].to_string(), "kept": self.kept })); }
         }
+        for w in real::watched() { if let Ok(w) = serde_json::from_str::<Value>(&w) { self.ask("put", json!({ "watch": w })); } }
         if let Some((name, text)) = real::file() { self.take_file(ctx, name, text, ""); }
     }
     fn dress(&mut self, ctx: &Context, palette: &str) {
