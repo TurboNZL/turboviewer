@@ -71,3 +71,16 @@ fn a_shorts_comments_open_and_close() {
     call(&mut c, "act", json!({ "name": "shorts", "act": "comments" }));
     assert!(call(&mut c, "screen", a).get("sheet").is_none());
 }
+
+#[test]
+fn a_list_and_a_search() {
+    let mut core = tv_core::Core::default();
+    let card = serde_json::json!({ "id": "abcdefghijk", "kind": "video", "title": "One", "channel": "A", "channelId": null });
+    let screen = core.screen("list", &serde_json::json!({ "title": "Watch later", "cards": [card], "more": true })).unwrap();
+    assert_eq!(screen.title, "Watch later"); assert!(screen.more.is_some()); assert_eq!(screen.sections.len(), 1);
+    assert!(core.screen("home", &serde_json::json!({})).unwrap().find.is_none());
+    assert!(core.screen("home", &serde_json::json!({ "search": true })).unwrap().find.is_some());
+    let press = |core: &mut tv_core::Core, what: &str, value: &str| core.call("act", &serde_json::json!({ "name": "home", "act": "tube", "of": { "what": what }, "value": value }).to_string());
+    press(&mut core, "typing", " cats ");
+    assert!(press(&mut core, "search", "").contains("search:cats"));
+}

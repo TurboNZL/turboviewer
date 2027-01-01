@@ -132,7 +132,7 @@ impl Core {
             "screenKeys" => json!({ "keys": settings::KEYS }),
             "screen" => json!(self.screen(text(a, "name"), a)?),
             "sent" => { self.pages.sent(); json!({}) }
-            "act" => json!({ "deeds": match (text(a, "name"), text(a, "act")) { ("settings", "tab") => { self.settings_tab = text(a, "value").into(); vec![] } ("settings" | "twitch", _) => self.settings(a).act(a)?, ("stats", _) => self.stats.act(a)?, ("you", _) => you::go(a)?, ("home" | "watch" | "shorts", _) => self.pages.act(a)?, _ => stats_screen::go(a)? } }),
+            "act" => json!({ "deeds": match (text(a, "name"), text(a, "act")) { ("settings", "tab") => { self.settings_tab = text(a, "value").into(); vec![] } ("settings" | "twitch", _) => self.settings(a).act(a)?, ("stats", _) => self.stats.act(a)?, ("you", _) => you::go(a)?, ("home" | "watch" | "shorts" | "list", _) => self.pages.act(a)?, _ => stats_screen::go(a)? } }),
             _ => return Err(format!("the core has no \"{name}\"")),
         })
     }
@@ -141,7 +141,7 @@ impl Core {
     pub fn screen(&mut self, name: &str, a: &Value) -> Result<turbo_screens::Screen, String> {
         let now = arg::<N>(a, "now").0;
         Ok(match name {
-            "settings" => self.settings(a).screen(&self.settings_tab), "home" => pages::home(a), "watch" => pages::watch(&self.pages, a), "shorts" => pages::shorts(&self.pages, a), "twitch" => settings::twitch(&a["app"]),
+            "settings" => self.settings(a).screen(&self.settings_tab), "home" => pages::home(a), "watch" => pages::watch(&self.pages, a), "list" => pages::listing(a), "shorts" => pages::shorts(&self.pages, a), "twitch" => settings::twitch(&a["app"]),
             n => { let vis = books::visible(&self.watches, &self.imports); let w = stats_screen::World { watches: &vis, all: &self.watches, kept: &a["kept"], tz: &self.tz, now }; match n { "stats" => w.screen(&self.stats), "you" => you::screen(&vis, &a["kept"], &a["app"], &self.tz, now), "channel" => w.channel(&self.stats, text(a, "id")), _ => return Err(format!("the core has no screen \"{n}\"")) } }
         })
     }

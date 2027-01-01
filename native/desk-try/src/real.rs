@@ -5,7 +5,7 @@ use serde_json::Value;
 use std::{cell::RefCell, collections::HashMap};
 
 #[derive(Default)]
-struct Held { sent: bool, act: Option<String>, said: Option<String>, ctx: Option<Context>, feed: Value, go: Option<String>, more: bool, step: i32, reading: bool, choose: bool, file: Option<(String, String)>, watched: Vec<String>, save: String, store: String, stored: Option<String>, watch: Value, at: Option<[f32; 4]>, wanted: Vec<String>, pictures: HashMap<String, Option<egui::TextureHandle>> }
+struct Held { listing: String, list: Value, sent: bool, act: Option<String>, said: Option<String>, ctx: Option<Context>, feed: Value, go: Option<String>, more: bool, step: i32, reading: bool, choose: bool, file: Option<(String, String)>, watched: Vec<String>, save: String, store: String, stored: Option<String>, watch: Value, at: Option<[f32; 4]>, wanted: Vec<String>, pictures: HashMap<String, Option<egui::TextureHandle>> }
 thread_local!(static HELD: RefCell<Held> = Default::default());
 fn held<T>(f: impl FnOnce(&mut Held) -> T) -> T { HELD.with_borrow_mut(f) }
 
@@ -29,6 +29,10 @@ pub fn on() -> bool {
 }
 pub fn keep(ctx: &Context) { held(|h| h.ctx = Some(ctx.clone())) }
 pub fn feed() -> Value { held(|h| if h.feed.is_array() { h.feed.clone() } else { Value::Array(Vec::new()) }) }
+/// Which of YouTube's lists is on screen, nothing for none.
+pub fn listing(path: &str) { held(|h| if h.listing != path { h.listing = path.into(); }) }
+/// What the page last answered about a list: `{path, cards, busy, more, failed}`.
+pub fn listed() -> Value { held(|h| h.list.clone()) }
 pub fn go(path: String) { held(|h| h.go = Some(path)) }
 pub fn more() { held(|h| h.more = true) }
 /// A press the page carries out on YouTube: `{what, id}`.
@@ -77,6 +81,13 @@ mod page {
     pub fn give_watch(json: &str) {
         let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else { return };
         held(|h| { h.watch = v; if let Some(c) = &h.ctx { c.request_repaint(); } });
+    }
+    #[wasm_bindgen]
+    pub fn listing() -> String { held(|h| h.listing.clone()) }
+    #[wasm_bindgen]
+    pub fn give_list(json: &str) {
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else { return };
+        held(|h| { h.list = v; wake(h); });
     }
     /// Where the player goes: left, top, width and height, or nothing.
     #[wasm_bindgen]

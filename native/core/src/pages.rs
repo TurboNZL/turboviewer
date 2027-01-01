@@ -7,7 +7,7 @@ use turbo_screens::*;
 /// Which way the Shorts' comments are.
 #[derive(Default)]
 /// `replying`: the comment whose reply box is open; `open`: reply threads shown; `sent`: comments sent, so that a box starts empty again.
-pub struct State { comments: bool, replying: Option<String>, open: std::collections::BTreeSet<String>, sent: u32 }
+pub struct State { comments: bool, replying: Option<String>, open: std::collections::BTreeSet<String>, sent: u32, find: String }
 
 /// A video, Short or playlist in one of YouTube's lists, as the page scripts hand it over.
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -68,7 +68,20 @@ pub fn home(a: &Value) -> Screen {
     if first > 0 { out.push(grid("first", "", &videos[..first])); }
     if !shorts.is_empty() { out.push(shelf(&shorts)); }
     if videos.len() > first { out.push(grid("rest", if shorts.is_empty() { "" } else { "More videos" }, &videos[first..])); }
-    Screen { title: "Home".into(), sections: out, more: (!videos.is_empty()).then(|| act("more")), ..Screen::default() }
+    let find = (a["search"] == true).then(|| Find { hint: "Search YouTube".into(), clear: "Clear".into(), text: String::new(), turn: 0, live: act("tube").of(json!({ "what": "typing" })), enter: tube("search", "") });
+    Screen { title: "Home".into(), sections: out, find, more: (!videos.is_empty()).then(|| act("more")), ..Screen::default() }
+}
+
+/// One of YouTube's own lists (subscriptions, a playlist, a channel, what was searched for). `a.cards`, `a.busy`, `a.failed`, `a.more`: there is a next part.
+pub fn listing(a: &Value) -> Screen {
+    let all: Vec<Card> = list(&clean(&a["cards"]));
+    let (shorts, videos): (Vec<&Card>, Vec<&Card>) = all.iter().partition(|c| c.kind == "short");
+    let mut out = vec![];
+    if !videos.is_empty() { out.push(grid("videos", "", &videos)); }
+    if !shorts.is_empty() { out.push(shelf(&shorts)); }
+    if a["busy"] == true { out.push(section("busy", "", Set::Bare, vec![Part::Busy { text: "Loading".into() }])); }
+    else if all.is_empty() { let text = match a["failed"].as_str() { Some("signin") => "Sign in to YouTube to see this.", Some(x) if !x.is_empty() => "YouTube did not answer.", _ => "Nothing here." }; out.push(section("none", "", Set::Bare, vec![Part::Blank { icon: Icon::ListVideo, text: text.into() }])); }
+    Screen { title: a["title"].as_str().unwrap_or("").into(), sections: out, more: (a["more"] == true && a["busy"] != true).then(|| act("more")), ..Screen::default() }
 }
 
 /// The like, dislike, comments and share keys under a video or beside a Short.
@@ -208,6 +221,8 @@ impl State {
             "tube" => {
                 let (what, id) = (word("what"), word("id"));
                 match what.as_str() {
+                    "typing" => { self.find = s(u, "value").into(); return Ok(vec![]); }
+                    "search" => { let q = self.find.trim(); return Ok(if q.is_empty() { vec![] } else { vec![Deed::List { path: format!("search:{q}"), title: q.into() }] }); }
                     "next" | "previous" => self.comments = false,
                     "reply" => { self.replying = (self.replying.as_deref() != Some(id.as_str())).then_some(id); return Ok(vec![]); }
                     "replies" => if self.open.remove(&id) { return Ok(vec![]); } else { self.open.insert(id.clone()); }

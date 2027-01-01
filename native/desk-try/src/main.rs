@@ -27,7 +27,13 @@ impl Try {
         let (name, id) = self.at();
         let mut args = json!({ "id": id, "now": now(self.real), "kept": self.kept, "app": self.app });
         if self.real {
-            if name == "home" { args["feed"] = real::feed(); }
+            real::listing(if name == "list" { &id } else { "" });
+            if name == "home" { args["feed"] = real::feed(); args["search"] = json!(true); }
+            if name == "list" {
+                let got = real::listed();
+                if got["path"].as_str() == Some(id.as_str()) { for (k, v) in got.as_object().into_iter().flatten() { args[k] = v.clone(); } } else { args["busy"] = json!(true); }
+                args["title"] = json!(self.above.last().map_or("", |a| a.2.as_str()));
+            }
             if name == "watch" || name == "shorts" { for (k, v) in real::watch().as_object().into_iter().flatten() { args[k] = v.clone(); } }
         }
         else if matches!(name.as_str(), "home" | "watch" | "shorts") { for (k, v) in self.site.args(&name, &id).as_object().into_iter().flatten() { args[k] = v.clone(); } }
@@ -44,7 +50,7 @@ impl Try {
         if self.real && s.act == "tab" && s.value.as_str() == Some("shorts") { real::go("/shorts".into()); return; }
         if self.real && real::video().is_some() && (s.act == "close" || s.act == "tab") {
             if let Some(t) = TABS.into_iter().find(|t| Some(*t) == s.value.as_str()) { self.tab = t; }
-            self.above.clear();
+            if s.act == "tab" { self.above.clear(); } else { self.above.retain(|a| a.0 != "watch"); }
             real::go("/".into());
             return;
         }
@@ -70,9 +76,14 @@ impl Try {
                 "clear" => { self.ask("clear", json!({})); self.save_history(); }
                 "say" => self.painter.say(say(text("text"), None)),
                 "screen" => self.above.push((text("name"), text("id"), text("title"))),
+                "list" if self.real => self.list(text("path"), text("title")),
+                "channel" if self.real => self.list(text("path"), text("name")),
                 "play" => {
                     let path = text("path");
-                    if self.real { real::go(path); continue; }
+                    if self.real {
+                        if path.starts_with("/playlist?list=") { self.list(path, "Playlist".into()); } else { real::go(path); }
+                        continue;
+                    }
                     if let Some(v) = path.strip_prefix("/watch?v=") { self.above.push(("watch".into(), v.into(), String::new())); }
                     else if let Some(v) = path.strip_prefix("/shorts/") { self.tab = "shorts"; self.above.clear(); self.site.short = v.trim_start_matches(|c: char| c.is_ascii_alphabetic()).parse().unwrap_or(0); }
                     else { self.painter.say(say("In the app this opens in the browser", None)); }
@@ -128,11 +139,16 @@ impl Try {
         if on != self.on_page {
             match on.as_deref() {
                 Some(v) if v.starts_with("s:") => { self.tab = "shorts"; self.above.clear(); }
-                Some(v) => self.above = vec![("watch".into(), v.into(), String::new())],
+                Some(v) => { self.above.retain(|a| a.0 != "watch"); self.above.push(("watch".into(), v.into(), String::new())); }
                 None => { self.above.retain(|a| a.0 != "watch"); if self.tab == "shorts" { self.tab = "home"; } }
             }
             self.on_page = on;
         }
+    }
+    /// A list takes the place of the video page: the video is left first, as its player is YouTube's own.
+    fn list(&mut self, path: String, title: String) {
+        if real::video().is_some() { self.above.retain(|a| a.0 != "watch"); real::go("/".into()); }
+        self.above.push(("list".into(), path, title));
     }
     fn dress(&mut self, ctx: &Context, palette: &str) {
         if Palette::all().iter().any(|p| p.0 == palette && p.1.dark) { self.painter.k = Kit::new(palette); self.painter.k.dress(ctx); }

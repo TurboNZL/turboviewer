@@ -236,6 +236,7 @@
       for (const url of app.wanted().split('\n')) if (url) void picture(url);
       follow();
       skipAd();
+      wantList();
       if (onShorts) {
         const by = app.stepped();
         if (by) { steps = Math.max(0, steps + by); document.querySelector(`#navigation-button-${by > 0 ? 'down' : 'up'} button`)?.click(); }
@@ -244,11 +245,39 @@
       const press = app.acting();
       if (press && video) act(JSON.parse(press));
       if (video) watch();
-      if (app.wants_more()) video ? askTalk(talk.next) : document.dispatchEvent(new CustomEvent('tv-home-more'));
+      if (app.wants_more()) video ? askTalk(talk.next) : asked ? moreList() : document.dispatchEvent(new CustomEvent('tv-home-more'));
       const to = app.going();
       if (to === '/' || to === '/shorts' || /^\/(watch\?v=|shorts\/)[\w-]{6,20}/.test(to)) go(to);
     }, 100);
   }
+  // YouTube's own lists, asked of it with the released code (acts.js)
+  let asked = '', listN = 0, list = null;
+  const tell = () => app.give_list(JSON.stringify(list));
+  const ask4 = (c) => document.dispatchEvent(new CustomEvent('tv-act', { detail: JSON.stringify({ ...c, n: ++listN }) }));
+  function wantList() {
+    const path = app.listing();
+    if (path === asked) return;
+    asked = path;
+    if (!path) return;
+    if (list?.path === path && !list.busy && !list.failed) return tell(); // coming back to it: as it was left
+    list = { path, cards: [], busy: true, more: false, failed: '' };
+    tell();
+    ask4(path.startsWith('search:') ? { a: 'search', q: path.slice(7) } : path === '/feed/history' ? { a: 'yhist' }
+      : path.startsWith('/playlist?list=') ? { a: 'list', id: path.slice(15) } : { a: 'page', id: path });
+  }
+  function moreList() {
+    if (!list?.more || list.busy) return;
+    list.busy = true;
+    tell();
+    ask4({ a: 'more', id: list.path.replace('/playlist?list=', '') });
+  }
+  document.addEventListener('tv-act-done', (e) => {
+    const r = JSON.parse(String(e.detail));
+    if (r.n !== listN || !list) return;
+    const seen = new Set(list.cards.map((c) => c.id));
+    list = { ...list, busy: false, more: !!r.more, failed: r.ok ? '' : r.why || 'no', cards: [...list.cards, ...(r.cards || []).filter((c) => !seen.has(c.id))] };
+    tell();
+  });
   // an ad that got past the blocking: silent, run to its end, and skipped as soon as it can be (as the released version does)
   let hushed = null; // the video we muted for an ad: its sound comes back after it
   function skipAd() {
