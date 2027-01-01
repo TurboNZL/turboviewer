@@ -1,0 +1,61 @@
+//! The try-out on youtube.com: the page hands over what YouTube showed it (`ext/host.js`), and takes back where to go. Outside a browser all of it is empty.
+
+use egui::{Context, load::SizedTexture};
+use serde_json::Value;
+use std::{cell::RefCell, collections::HashMap};
+
+#[derive(Default)]
+struct Held { ctx: Option<Context>, feed: Value, go: Option<String>, more: bool, wanted: Vec<String>, pictures: HashMap<String, Option<egui::TextureHandle>> }
+thread_local!(static HELD: RefCell<Held> = Default::default());
+fn held<T>(f: impl FnOnce(&mut Held) -> T) -> T { HELD.with_borrow_mut(f) }
+
+/// Whether the page asked for YouTube's own data.
+pub fn on() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    return web_sys::window().and_then(|w| w.document()).and_then(|d| d.document_element()).is_some_and(|e| e.has_attribute("data-tv-try"));
+    #[cfg(not(target_arch = "wasm32"))]
+    false
+}
+pub fn keep(ctx: &Context) { held(|h| h.ctx = Some(ctx.clone())) }
+pub fn feed() -> Value { held(|h| if h.feed.is_array() { h.feed.clone() } else { Value::Array(Vec::new()) }) }
+pub fn go(path: String) { held(|h| h.go = Some(path)) }
+pub fn more() { held(|h| h.more = true) }
+/// A picture, once the page has fetched it; asked for the first time it is on screen.
+pub fn photo(_: &Context, url: &str) -> Option<SizedTexture> {
+    held(|h| match h.pictures.get(url) {
+        Some(t) => t.as_ref().map(SizedTexture::from_handle),
+        None => { h.pictures.insert(url.into(), None); h.wanted.push(url.into()); None }
+    })
+}
+
+#[cfg(target_arch = "wasm32")]
+mod page {
+    use super::held;
+    use wasm_bindgen::prelude::wasm_bindgen;
+
+    /// The Home feed as the page scripts collected it: `{cards: [...]}`.
+    #[wasm_bindgen]
+    pub fn give_home(json: &str) {
+        let Ok(mut v) = serde_json::from_str::<serde_json::Value>(json) else { return };
+        held(|h| { h.feed = v["cards"].take(); if let Some(c) = &h.ctx { c.request_repaint(); } });
+    }
+    #[wasm_bindgen]
+    pub fn give_picture(url: &str, width: usize, height: usize, rgba: &[u8]) {
+        if width == 0 || height == 0 || rgba.len() != width * height * 4 { return; }
+        held(|h| {
+            let Some(c) = h.ctx.clone() else { return };
+            let t = c.load_texture(url, egui::ColorImage::from_rgba_unmultiplied([width, height], rgba), egui::TextureOptions::LINEAR);
+            h.pictures.insert(url.into(), Some(t));
+            c.request_repaint();
+        });
+    }
+    /// The pictures asked for since the last call, one address to a line.
+    #[wasm_bindgen]
+    pub fn wanted() -> String { held(|h| std::mem::take(&mut h.wanted).join("\n")) }
+    /// Whether the list was read to its end, once.
+    #[wasm_bindgen]
+    pub fn wants_more() -> bool { held(|h| std::mem::take(&mut h.more)) }
+    /// Where the person asked to go, once.
+    #[wasm_bindgen]
+    pub fn going() -> String { held(|h| h.go.take().unwrap_or_default()) }
+}

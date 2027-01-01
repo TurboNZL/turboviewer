@@ -7,6 +7,7 @@ use turbo_egui::{Page, kit::{Glass, Kit, Palette}};
 use turbo_egui_paint::{Kitchen, Painter, Sent};
 use turbo_screens::{Icon, OwnPart, Screen, Tab, Window, Words, say};
 
+mod real;
 mod site;
 
 include!(concat!(env!("OUT_DIR"), "/icons.rs"));
@@ -15,7 +16,7 @@ const HISTORY: &str = include_str!("../history.json");
 /// The made-up history ends here, so "today" has something in it.
 const NOW: u64 = 1_798_534_800_000;
 
-struct Try { painter: Painter, core: tv_core::Core, tab: &'static str, above: Vec<(String, String, String)>, kept: Value, app: Value, site: site::Site }
+struct Try { painter: Painter, core: tv_core::Core, tab: &'static str, above: Vec<(String, String, String)>, kept: Value, app: Value, site: site::Site, real: bool }
 
 const TABS: [&str; 5] = ["home", "shorts", "you", "stats", "settings"];
 
@@ -25,7 +26,8 @@ impl Try {
     fn window(&mut self) -> Window {
         let (name, id) = self.at();
         let mut args = json!({ "id": id, "now": NOW, "kept": self.kept, "app": self.app });
-        if matches!(name.as_str(), "home" | "watch" | "shorts") { for (k, v) in self.site.args(&name, &id).as_object().into_iter().flatten() { args[k] = v.clone(); } }
+        if self.real { if name == "home" { args["feed"] = real::feed(); } }
+        else if matches!(name.as_str(), "home" | "watch" | "shorts") { for (k, v) in self.site.args(&name, &id).as_object().into_iter().flatten() { args[k] = v.clone(); } }
         let mut screen: Screen = self.core.screen(&name, &args).unwrap_or_else(|e| Screen { title: e, ..Screen::default() });
         if !self.above.is_empty() {
             if screen.title.is_empty() { screen.title = self.above.last().unwrap().2.clone(); }
@@ -53,10 +55,13 @@ impl Try {
                 "screen" => self.above.push((text("name"), text("id"), text("title"))),
                 "play" => {
                     let path = text("path");
+                    if self.real { real::go(path); continue; }
                     if let Some(v) = path.strip_prefix("/watch?v=") { self.above.push(("watch".into(), v.into(), String::new())); }
                     else if let Some(v) = path.strip_prefix("/shorts/") { self.tab = "shorts"; self.above.clear(); self.site.short = v.trim_start_matches(|c: char| c.is_ascii_alphabetic()).parse().unwrap_or(0); }
                     else { self.painter.say(say("In the app this opens in the browser", None)); }
                 }
+                "tube" if self.real && text("what") == "more" => real::more(),
+                "tube" if self.real => self.painter.say(say("Not in this test version yet", None)),
                 "tube" => if let Some(words) = self.site.tube(&text("what"), &text("id")) { self.painter.say(say(words, None)); },
                 other => self.painter.say(say(format!("Not in this try-out: {other}"), None)),
             }
@@ -82,6 +87,7 @@ impl Page for Try {
 fn covers() -> impl FnMut(&Context, &str) -> Option<egui::load::SizedTexture> {
     let mut held: std::collections::HashMap<String, egui::TextureHandle> = Default::default();
     move |ctx, url| {
+        if !url.starts_with("cover:") { return real::photo(ctx, url); }
         let n = url.bytes().fold(0usize, |a, b| a.wrapping_mul(31).wrapping_add(b as usize));
         let t = held.entry(url.into()).or_insert_with(|| {
             const W: usize = 160; const H: usize = 90;
@@ -114,11 +120,14 @@ fn start(ctx: &Context) -> Try {
     let palettes: Value = serde_json::from_str(include_str!("../../android/kit/src/main/assets/palettes.json")).unwrap();
     let app = json!({ "version": "try-out", "styles": [{ "id": "liquid", "label": "Liquid Glass" }], "palettes": palettes, "night": true, "signedIn": true, "ads": true, "pip": false, "doing": "", "error": "", "checking": "", "link": { "busy": "", "error": "", "code": "", "address": "" } });
     let mut core = tv_core::Core::default();
-    let watches: Value = serde_json::from_str(HISTORY).unwrap();
+    // on youtube.com there is no made-up history: what it does not know it leaves empty
+    let real = real::on();
+    real::keep(ctx);
+    let watches: Value = if real { json!([]) } else { serde_json::from_str(HISTORY).unwrap() };
     core.call("load", &json!({ "watches": watches, "tz": [[0, 46_800_000]] }).to_string());
     let words = Words::of("TurboViewer");
     let painter = Painter::new(ctx, "red", Kitchen { icon: app_icon, photo: Box::new(covers()), own: Box::new(player), ..Kitchen::new(words) });
-    Try { painter, core, site: site::Site::default(), tab: "home", above: Vec::new(), kept: json!({ "nativeLook": { "style": "liquid", "palette": "red", "follow": false } }), app }
+    Try { painter, core, real, site: site::Site::default(), tab: "home", above: Vec::new(), kept: json!({ "nativeLook": { "style": "liquid", "palette": "red", "follow": false } }), app }
 }
 
 fn main() {

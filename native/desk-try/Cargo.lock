@@ -3207,6 +3207,8 @@ dependencies = [
  "turbo-egui-paint",
  "turbo-screens",
  "tv-core",
+ "wasm-bindgen",
+ "web-sys",
  "web-time",
 ]
 

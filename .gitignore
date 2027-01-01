@@ -8,3 +8,4 @@ native/target/
 native/helper-bin/
 node_modules/
 native/helper-bin/
+dist-ext/
