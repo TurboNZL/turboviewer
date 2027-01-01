@@ -18,6 +18,15 @@
   document.addEventListener('tv-home', (e) => { home = String(e.detail || ''); app?.give_home(home); });
   document.addEventListener('tv-feed', (e) => { try { related = JSON.parse(String(e.detail)).cards || []; } catch { /* none */ } });
 
+  // comments: asked for once, then again for each "More comments"
+  let talk = { state: 'loading', items: [] }, asking = false;
+  const askTalk = (next) => { if (asking) return; asking = true; document.dispatchEvent(new CustomEvent('tv-talk', { detail: JSON.stringify({ video, next }) })); };
+  document.addEventListener('tv-talk-done', (e) => {
+    asking = false;
+    const got = JSON.parse(String(e.detail));
+    talk = got.failed && talk.items.length ? talk : { ...got, count: got.count || talk.count || '', items: talk.items.concat(got.items) };
+  });
+
   const read = (name) => { try { return JSON.parse(html.getAttribute(name) || '{}'); } catch { return {}; } };
   const short = (n) => (n ? new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(Number(n)) : '');
   const day = (d) => (d ? new Date(d + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
@@ -29,7 +38,6 @@
       views: m.views ? short(m.views) + ' views' : '', likes: short(m.likes), date: day(m.date), desc: m.desc,
       liked: pressed('like-button-view-model button'), disliked: pressed('dislike-button-view-model button'),
     };
-    const talk = { state: 'done', items: [{ cid: 'test', author: 'Test version', text: 'Comments are not in this test version yet.', likes: '0' }] };
     const j = JSON.stringify({ opening: { id: video }, about: about || {}, related: related.filter((c) => c.kind !== 'playlist').slice(0, 40), talk });
     if (j !== sent) { sent = j; app.give_watch(j); }
   }
@@ -62,11 +70,11 @@
     try { await m.default(); } catch (e) { if (!String(e).includes('Using exceptions for control flow')) throw e; }
     app = m;
     if (home) app.give_home(home);
-    if (video) { watch(); place(); }
+    if (video) { askTalk(''); watch(); place(); }
     setInterval(() => {
       for (const url of app.wanted().split('\n')) if (url) void picture(url);
       if (video) watch();
-      if (app.wants_more() && !video) document.dispatchEvent(new CustomEvent('tv-home-more'));
+      if (app.wants_more()) video ? askTalk(talk.next) : document.dispatchEvent(new CustomEvent('tv-home-more'));
       const to = app.going();
       if (to === '/' || /^\/(watch\?v=|shorts\/)[\w-]{6,20}/.test(to)) location.assign(to);
     }, 100);

@@ -65,7 +65,7 @@ impl Try {
                     else if let Some(v) = path.strip_prefix("/shorts/") { self.tab = "shorts"; self.above.clear(); self.site.short = v.trim_start_matches(|c: char| c.is_ascii_alphabetic()).parse().unwrap_or(0); }
                     else { self.painter.say(say("In the app this opens in the browser", None)); }
                 }
-                "tube" if self.real && text("what") == "more" => real::more(),
+                "tube" if self.real && matches!(text("what").as_str(), "more" | "moreComments") => real::more(),
                 "tube" if self.real => self.painter.say(say("Not in this test version yet", None)),
                 "tube" => if let Some(words) = self.site.tube(&text("what"), &text("id")) { self.painter.say(say(words, None)); },
                 other => self.painter.say(say(format!("Not in this try-out: {other}"), None)),

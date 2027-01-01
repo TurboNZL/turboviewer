@@ -5,7 +5,7 @@
   "description": "A test: Home and the video page on youtube.com drawn by the new painter. Keeps nothing. Switch the usual TurboViewer off while trying it.",
   "content_security_policy": { "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'" },
   "content_scripts": [
-    { "matches": ["https://www.youtube.com/*"], "js": ["meta.js", "main-desk.js"], "run_at": "document_start", "world": "MAIN" },
+    { "matches": ["https://www.youtube.com/*"], "js": ["meta.js", "main-desk.js", "talk.js"], "run_at": "document_start", "world": "MAIN" },
     { "matches": ["https://www.youtube.com/*"], "js": ["host.js"], "run_at": "document_start" }
   ],
   "web_accessible_resources": [{ "resources": ["tv-desk-try.js", "tv-desk-try_bg.wasm"], "matches": ["https://www.youtube.com/*"] }]
