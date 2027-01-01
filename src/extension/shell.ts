@@ -41,9 +41,13 @@ export function calmBelt(box: HTMLElement): void {
     const now = performance.now(), gone = now - last;
     last = now;
     let found = false;
-    if (!document.hidden && box.checkVisibility({ visibilityProperty: true, opacityProperty: true })) for (const a of box.getAnimations({ subtree: true })) {
+    // the video and Shorts screens lie over the side bar without hiding it: it stands still under them
+    const html = document.documentElement.classList, covered = html.contains('tv-desk-shorts') || (html.contains('tv-desk-watch') && !html.contains('tv-desk-mini'));
+    const seen = !document.hidden && !covered && box.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+    for (const a of box.getAnimations({ subtree: true })) {
       if ((a as CSSAnimation).animationName !== 'lg-belt-v') continue;
-      found = true; at += gone; a.pause(); a.currentTime = at;
+      a.pause();
+      if (seen) { found = true; at += gone; a.currentTime = at; }
     }
     setTimeout(step, found ? 50 : 1000);
   };

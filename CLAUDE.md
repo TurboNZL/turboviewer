@@ -3,6 +3,8 @@
 Read this first, then `PROJECT_BRIEF.md`. This file is the running state and decision log: update it whenever a decision or the state changes.
 
 ## START HERE (state at 2026-12-12, round 15 note first)
+**1 Jan 2027, computer video page (released; medians of 3, idle video page and load):** now at or under plain youtube.com for processor time (task 3.29 s / 3.58 s); first picture still slightly later (1.86 / 1.65 s). Causes, worth not repeating: a `:has()` rule over YouTube's document (`:has(#movie_player)`, now `[data-tv-up]` set by `markParents`) restyles half the page on every change; writing the same value into a button or attribute on every state message does too (`put()` in watch-ui.ts); the side bar's light ran under the video screen.
+
 **30 Dec, computer speed (owner: ours must be faster than plain youtube.com; Shorts keep loading at startup). Measured in Chromium on real youtube.com, signed out, 1440x900:**
 - The per-tab blocking had been off for most tabs: `coverTab` refused tab ids over 500,000,000, and browsers hand out bigger ones.
 - Under a video our page no longer reads Home (it read it twice); it reads it when it shows. The update check waits 20 s.

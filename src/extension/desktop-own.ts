@@ -182,7 +182,8 @@ function placeShorts(): void {
 // place of our video region, so YouTube picks the quality and sizes for the real box; the <video> itself is in our screen (keepVideo).
 const LAYOUT_CSS = 'html.tv-desk-watch ytd-watch-flexy #secondary,html.tv-desk-watch ytd-watch-flexy ytd-comments,html.tv-desk-watch ytd-watch-flexy #chat-container{display:none!important}'
   // a transformed or contained parent would turn the player's fixed place into one relative to that parent
-  + 'html.tv-desk-watch :has(#movie_player){transform:none!important;filter:none!important;contain:none!important;perspective:none!important;will-change:auto!important}'
+  // (the parents are marked by markParents: a :has() rule here made the browser restyle half of YouTube's page on every change YouTube made to it)
+  + 'html.tv-desk-watch [data-tv-up]{transform:none!important;filter:none!important;contain:none!important;perspective:none!important;will-change:auto!important}'
   + 'html.tv-desk-watch #movie_player{position:fixed!important;left:var(--tvp-l,0)!important;top:var(--tvp-t,56px)!important;'
   + 'width:var(--tvp-w,100vw)!important;height:var(--tvp-h,56.25vw)!important;max-width:none!important;max-height:none!important;margin:0!important;transform:none!important}'
   // YouTube's own mini player (its i key) is never used: ours is the corner player
@@ -194,6 +195,9 @@ function ensureLayoutCss(): void {
   if (document.getElementById('tv-desk-layout')) return;
   const st = document.createElement('style'); st.id = 'tv-desk-layout'; st.textContent = LAYOUT_CSS;
   document.documentElement.appendChild(st);
+}
+function markParents(): void {
+  for (let e = document.getElementById('movie_player')?.parentElement; e && e !== document.documentElement; e = e.parentElement) if (!e.hasAttribute('data-tv-up')) e.setAttribute('data-tv-up', '');
 }
 function setBox(l: number, t: number, wd: number, ht: number): void {
   const r = document.documentElement.style, was = r.getPropertyValue('--tvp-w');
@@ -280,8 +284,8 @@ function mount(kind: Exclude<Kind, null>): void {
   // the screen comes in the way the app's screens do (owner: "page pop in animations like how mobile has it")
   try { host.animate(kind === 'watch' ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0, transform: 'translateY(18px)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2,.85,.3,1)' }); } catch { /* no animation */ }
   if (kind === 'shorts') { shortsNudges = 0; shortsWake = 0; shortsMountedAt = Date.now(); placeShorts(); if (isReady('shorts')) post('__tvShortsShown', ''); }
-  else { layoutPlayer(); lastVideo = ''; videoChanged(); keepVideo(); }
-  posTimer = window.setInterval(() => { if (kind === 'shorts') placeShorts(); else keepVideo(); }, 250);
+  else { markParents(); layoutPlayer(); lastVideo = ''; videoChanged(); keepVideo(); }
+  posTimer = window.setInterval(() => { if (kind === 'shorts') placeShorts(); else { markParents(); keepVideo(); } }, 250);
 }
 /** Another video in the same screen: its loading cover until the new video's state arrives (the old title and picture never show over the new one). */
 function videoChanged(): void {

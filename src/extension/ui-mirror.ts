@@ -17,11 +17,12 @@ export function mirrorEngine(hosts: UiHost[], docCopy: boolean, keepDoc = false)
     const tokens = Array.from({ length: html.style.length }, (_x, i) => html.style.item(i)).filter((p) => p.startsWith('--')).map((p) => `${p}:${html.style.getPropertyValue(p)}`).join(';');
     for (const h of hosts) {
       for (const a of [...h.root.attributes]) if (a.name.startsWith('data-') && !a.name.startsWith('data-tv-') && !html.hasAttribute(a.name)) h.root.removeAttribute(a.name);
-      for (const a of [...html.attributes]) if (a.name.startsWith('data-') && !a.name.startsWith('data-tv-')) h.root.setAttribute(a.name, a.value);
+      for (const a of [...html.attributes]) if (a.name.startsWith('data-') && !a.name.startsWith('data-tv-') && h.root.getAttribute(a.name) !== a.value) h.root.setAttribute(a.name, a.value);
       if (h.root.dataset.tvTokens !== tokens) { h.root.dataset.tvTokens = tokens; h.root.style.cssText = tokens; }
     }
   };
-  new MutationObserver(mirrorRoot).observe(html, { attributes: true });
+  // our own data-tv-* notes on <html> change several times a second and are not the look
+  new MutationObserver((changes) => { if (changes.some((c) => !c.attributeName?.startsWith('data-tv-'))) mirrorRoot(); }).observe(html, { attributes: true });
   mirrorRoot();
 
   const copies = new Map<string, string>();

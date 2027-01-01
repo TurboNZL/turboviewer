@@ -146,7 +146,7 @@
         out.cc = a.isSubtitlesOn ? !!a.isSubtitlesOn() : false;
       }
     } catch (x) { out.err = true; }
-    try { document.documentElement.setAttribute('data-tv-player', JSON.stringify(out)); } catch (x) { /* ignore */ }
+    try { var s = JSON.stringify(out), h = document.documentElement; if (h.getAttribute('data-tv-player') !== s) h.setAttribute('data-tv-player', s); } catch (x) { /* ignore */ }
   });
 
   var initialSeen = null;

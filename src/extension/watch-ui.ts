@@ -74,11 +74,13 @@ function dateText(s: string): string {
   return m ? humanDate(new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime()) : s;
 }
 const wake = () => { setHidden(false); hideAt = Date.now() + (isDesk() ? 1800 : 3200); }; // (17 Dec, owner: the mouse stayed too long) shorter on a computer
+// The state comes several times a second: a button is only written when what it shows changed, or the page restyles and repaints for nothing.
+const drawn = new Map<string, string>();
+function put(id: string, v: string, as: 'innerHTML' | 'textContent' = 'textContent'): void { if (drawn.get(id) !== v) { drawn.set(id, v); $(id)[as] = v; } }
 function render(): void {
-  $('pp').innerHTML = svg(st.paused ? I.play : I.pause); $('mpp').innerHTML = svg(st.paused ? I.play : I.pause);
-  $('mute').innerHTML = svg(st.muted ? I.mute : I.vol);
-  $('cur').textContent = clock(st.t); $('dur').textContent = st.live ? 'live' : clock(st.d);
-  $('rate').textContent = `${st.rate}×`; $('qual').textContent = QUALITY_NAMES[st.q] ?? 'HD';
+  const pp = svg(st.paused ? I.play : I.pause);
+  put('pp', pp, 'innerHTML'); put('mpp', pp, 'innerHTML'); put('mute', svg(st.muted ? I.mute : I.vol), 'innerHTML');
+  put('cur', clock(st.t)); put('dur', st.live ? 'live' : clock(st.d)); put('rate', `${st.rate}×`); put('qual', QUALITY_NAMES[st.q] ?? 'HD');
   $('cc').classList.toggle('tw-on', st.cc);
   // (2026-12-15, owner: the bar sometimes stopped following the time) a press on the bar whose release never reached it left `scrubbing` on for good
   if (scrubbing && Date.now() - scrubAt > 4000) scrubbing = false;
@@ -293,7 +295,7 @@ press('full', () => { if (mode === 'fs') cmd({ a: 'full' }); else goFull(); }); 
 
 // ---- the position bar ----
 seek.addEventListener('pointerdown', () => { if (!st.d || st.live) return; scrubbing = true; scrubAt = Date.now(); wake(); });
-seek.addEventListener('input', () => { if (!st.d || st.live) return; scrubbing = true; scrubAt = Date.now(); const p = Number(seek.value) / 1000; seek.style.setProperty('--p', p * 100 + '%'); $('cur').textContent = clock(p * st.d); wake(); });
+seek.addEventListener('input', () => { if (!st.d || st.live) return; scrubbing = true; scrubAt = Date.now(); const p = Number(seek.value) / 1000; seek.style.setProperty('--p', p * 100 + '%'); put('cur', clock(p * st.d)); wake(); });
 const endScrub = () => { if (!scrubbing) return; scrubbing = false; const p = Number(seek.value) / 1000; st.t = p * st.d; cmd({ a: 'seek', t: Math.round(st.t * 10) / 10 }); };
 seek.addEventListener('change', endScrub); seek.addEventListener('pointerup', endScrub); seek.addEventListener('pointercancel', endScrub);
 // a mouse let go outside the bar sends its release to the window, not to the bar
