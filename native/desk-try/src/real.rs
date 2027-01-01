@@ -5,7 +5,7 @@ use serde_json::Value;
 use std::{cell::RefCell, collections::HashMap};
 
 #[derive(Default)]
-struct Held { ctx: Option<Context>, feed: Value, go: Option<String>, more: bool, watch: Value, at: Option<[f32; 4]>, wanted: Vec<String>, pictures: HashMap<String, Option<egui::TextureHandle>> }
+struct Held { ctx: Option<Context>, feed: Value, go: Option<String>, more: bool, step: i32, reading: bool, watch: Value, at: Option<[f32; 4]>, wanted: Vec<String>, pictures: HashMap<String, Option<egui::TextureHandle>> }
 thread_local!(static HELD: RefCell<Held> = Default::default());
 fn held<T>(f: impl FnOnce(&mut Held) -> T) -> T { HELD.with_borrow_mut(f) }
 
@@ -31,6 +31,10 @@ pub fn keep(ctx: &Context) { held(|h| h.ctx = Some(ctx.clone())) }
 pub fn feed() -> Value { held(|h| if h.feed.is_array() { h.feed.clone() } else { Value::Array(Vec::new()) }) }
 pub fn go(path: String) { held(|h| h.go = Some(path)) }
 pub fn more() { held(|h| h.more = true) }
+/// The next Short, or the one before.
+pub fn step(by: i32) { held(|h| h.step = by) }
+/// Whether a Short's comments are open.
+pub fn reading(is: bool) { held(|h| h.reading = is) }
 /// A picture, once the page has fetched it; asked for the first time it is on screen.
 pub fn photo(_: &Context, url: &str) -> Option<SizedTexture> {
     held(|h| match h.pictures.get(url) {
@@ -58,6 +62,10 @@ mod page {
     /// Where the player goes: left, top, width and height, or nothing.
     #[wasm_bindgen]
     pub fn player_at() -> Vec<f32> { held(|h| h.at.map_or_else(Vec::new, |a| a.to_vec())) }
+    #[wasm_bindgen]
+    pub fn stepped() -> i32 { held(|h| std::mem::take(&mut h.step)) }
+    #[wasm_bindgen]
+    pub fn reading_talk() -> bool { held(|h| h.reading) }
     #[wasm_bindgen]
     pub fn give_picture(url: &str, width: usize, height: usize, rgba: &[u8]) {
         if width == 0 || height == 0 || rgba.len() != width * height * 4 { return; }

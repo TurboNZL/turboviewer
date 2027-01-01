@@ -20,5 +20,5 @@ document.addEventListener('tv-talk', (e) => void (async () => {
     const page = token ? parseComments(await call({ continuation: token })) : null;
     out = page ? { state: 'done', ...page, count: page.count.replace(/\s*comments?$/i, '') } : { state: 'off', items: [] };
   } catch { out = { state: 'done', items: [], failed: true }; }
-  document.dispatchEvent(new CustomEvent('tv-talk-done', { detail: JSON.stringify(out) }));
+  document.dispatchEvent(new CustomEvent('tv-talk-done', { detail: JSON.stringify({ ...out, video: ask.video }) }));
 })());

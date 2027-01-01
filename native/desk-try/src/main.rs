@@ -28,7 +28,7 @@ impl Try {
         let mut args = json!({ "id": id, "now": NOW, "kept": self.kept, "app": self.app });
         if self.real {
             if name == "home" { args["feed"] = real::feed(); }
-            if name == "watch" { for (k, v) in real::watch().as_object().into_iter().flatten() { args[k] = v.clone(); } }
+            if name == "watch" || name == "shorts" { for (k, v) in real::watch().as_object().into_iter().flatten() { args[k] = v.clone(); } }
         }
         else if matches!(name.as_str(), "home" | "watch" | "shorts") { for (k, v) in self.site.args(&name, &id).as_object().into_iter().flatten() { args[k] = v.clone(); } }
         let mut screen: Screen = self.core.screen(&name, &args).unwrap_or_else(|e| Screen { title: e, ..Screen::default() });
@@ -41,6 +41,7 @@ impl Try {
     }
     fn hear(&mut self, ctx: &Context, s: Sent) {
         // leaving a video page is leaving YouTube's page for it
+        if self.real && s.act == "tab" && s.value.as_str() == Some("shorts") { real::go("/shorts".into()); return; }
         if self.real && real::video().is_some() && (s.act == "close" || s.act == "tab") { real::go("/".into()); return; }
         if s.act == "close" { self.above.pop(); return; }
         let word = s.value.as_str().unwrap_or("");
@@ -66,6 +67,7 @@ impl Try {
                     else { self.painter.say(say("In the app this opens in the browser", None)); }
                 }
                 "tube" if self.real && matches!(text("what").as_str(), "more" | "moreComments") => real::more(),
+                "tube" if self.real && matches!(text("what").as_str(), "next" | "previous") => real::step(if text("what") == "next" { 1 } else { -1 }),
                 "tube" if self.real => self.painter.say(say("Not in this test version yet", None)),
                 "tube" => if let Some(words) = self.site.tube(&text("what"), &text("id")) { self.painter.say(say(words, None)); },
                 other => self.painter.say(say(format!("Not in this try-out: {other}"), None)),
@@ -83,6 +85,9 @@ impl Page for Try {
         let window = self.window();
         real::put(None);
         let (glass, sent) = self.painter.draw(ui, &window);
+        // the real player is above this picture, so it makes way for a sheet
+        real::reading(window.screen.sheet.is_some());
+        if window.screen.sheet.is_some() { real::put(None); }
         if !sent.is_empty() { ui.ctx().request_repaint(); }
         for s in sent { self.hear(ui.ctx(), s); }
         glass
@@ -111,7 +116,7 @@ fn player(ui: &mut egui::Ui, at: egui::Rect, part: OwnPart) -> f32 {
     let high = match part { OwnPart::Video => at.width() * 9.0 / 16.0, OwnPart::Short => (ui.ctx().content_rect().height() - 190.0).clamp(280.0, 760.0).min(at.width() * 16.0 / 9.0), _ => return 0.0 };
     let wide = if part == OwnPart::Short { high * 9.0 / 16.0 } else { at.width() };
     let r = egui::Rect::from_min_size(egui::pos2(at.center().x - wide / 2.0, at.top()), egui::vec2(wide, high));
-    if real::on() && part == OwnPart::Video {
+    if real::on() {
         let seen = ui.clip_rect();
         if seen.intersects(r) { real::put(Some([r.left(), r.top(), r.width(), r.height()])); }
         return high;
@@ -138,8 +143,10 @@ fn start(ctx: &Context) -> Try {
     core.call("load", &json!({ "watches": watches, "tz": [[0, 46_800_000]] }).to_string());
     let words = Words::of("TurboViewer");
     let painter = Painter::new(ctx, "red", Kitchen { icon: app_icon, photo: Box::new(covers()), own: Box::new(player), ..Kitchen::new(words) });
-    let above = real::video().map(|id| ("watch".into(), id, String::new())).into_iter().collect();
-    Try { painter, core, real, site: site::Site::default(), tab: "home", above, kept: json!({ "nativeLook": { "style": "liquid", "palette": "red", "follow": false } }), app }
+    let video = real::video();
+    let short = video.as_deref().is_some_and(|v| v.starts_with("s:"));
+    let above = video.filter(|_| !short).map(|id| ("watch".into(), id, String::new())).into_iter().collect();
+    Try { painter, core, real, site: site::Site::default(), tab: if short { "shorts" } else { "home" }, above, kept: json!({ "nativeLook": { "style": "liquid", "palette": "red", "follow": false } }), app }
 }
 
 fn main() {
