@@ -58,6 +58,18 @@ pub fn twitch(app: &Value) -> Screen {
     ], ..Screen::default() }
 }
 
+/// What the test version for the computer says about itself.
+fn tried() -> Section {
+    let part = |title: &str, body: &str| vec![text(Tone::Title, title), text(Tone::Quiet, body)];
+    card("tryout", "About this test version", [
+        part("What it is", "TurboViewer drawn by the same painter as its own phone app and desktop apps, on top of youtube.com."),
+        part("Bring your things over", "In your usual TurboViewer: Settings, Data, Back up. Here: Settings, Data, Restore a backup."),
+        part("New", "Pages change without a reload. Liking leaves Up next where it is."),
+        part("Not in it yet", "Notifications, plugins, casting and Twitch. Shorts have no like or comment buttons. Some emoji and scripts show as boxes."),
+        part("Wanted from you", "Anything slower, stiffer or missing compared with your usual one. Alt+Shift+M shows how fast each screen has been drawing."),
+    ].concat())
+}
+
 impl World<'_> {
     fn flag(&self, k: &str, otherwise: bool) -> bool { self.kept[k].as_bool().unwrap_or(otherwise) }
 
@@ -72,6 +84,7 @@ impl World<'_> {
             "plugins" if self.desk() => vec![card("plugins", "", vec![own(OwnPart::Plugins)]).bare()],
             "data" => vec![self.bring_in(), self.files(), self.backup(), self.look_up(), self.recording()],
             "devices" => vec![self.pair(), self.peers()],
+            _ if self.app["tryout"] == true => vec![tried(), self.appearance(), self.entries()],
             _ if self.newer() => vec![self.about(), self.appearance(), self.entries()], // what waits to be done comes first
             _ => vec![self.appearance(), self.entries(), self.about()],
         };

@@ -27,6 +27,8 @@ impl Try {
         let (name, id) = self.at();
         let mut args = json!({ "id": id, "now": now(self.real), "kept": self.kept, "app": self.app });
         if self.real {
+            real::here(&name);
+            if name == "settings" { args["app"]["tryout"] = json!(true); }
             real::listing(if name == "list" { &id } else { "" });
             if name == "home" { args["feed"] = real::feed(); args["search"] = json!(true); }
             if name == "list" {

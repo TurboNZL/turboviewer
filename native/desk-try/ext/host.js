@@ -23,6 +23,49 @@
     + ':is(#movie_player,#shorts-player) :is(.html5-video-container,video){width:100%!important;height:100%!important;left:0!important;top:0!important}:is(#movie_player,#shorts-player) video{object-fit:contain!important}';
   html.appendChild(style);
 
+  // Two TurboViewers would draw over each other and the video would be lost: with the usual one on, this one says so and covers the page.
+  let refused = false;
+  const beside = setInterval(() => {
+    if (!document.querySelector('body#tv-body, #tv-wait')) return;
+    clearInterval(beside);
+    refused = true;
+    const note = document.createElement('div');
+    note.style.cssText = 'position:fixed;inset:0;z-index:2147483647;visibility:visible;display:flex;align-items:center;justify-content:center;padding:32px;background:#0b0b0e;color:#eee;font:18px/1.5 system-ui,sans-serif;text-align:center';
+    note.textContent = 'Your usual TurboViewer is on. Switch one of the two off in your browser\u2019s extensions, then reload this page.';
+    html.appendChild(note);
+    setInterval(() => document.querySelectorAll('video').forEach((v) => v.pause()), 500);
+  }, 500);
+  setTimeout(() => clearInterval(beside), 30000);
+
+  // How fast each screen draws while it is in use (the 1.5 s after a wheel, press or key). Kept here; Alt+Shift+M shows it.
+  let speed = {}, used = 0, last = 0, meter = null, dirty = false;
+  chrome.storage.local.get('speed').then((got) => { speed = { ...got.speed, ...speed }; });
+  for (const type of ['wheel', 'pointerdown', 'pointermove', 'keydown']) window.addEventListener(type, () => { used = performance.now(); }, { capture: true, passive: true });
+  const frame = (at) => {
+    const gap = at - last;
+    last = at;
+    const name = app?.here();
+    if (name && !document.hidden && at - used < 1500 && gap > 0 && gap < 5000) {
+      const s = speed[name] || (speed[name] = { frames: 0, ms: 0, longest: 0 });
+      s.frames += 1;
+      s.ms += gap;
+      s.longest = Math.max(s.longest, gap);
+      dirty = true;
+    }
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+  setInterval(() => { if (dirty) { dirty = false; chrome.storage.local.set({ speed }); } }, 5000);
+  const lines = () => 'Screen: pictures a second, longest pause\n' + Object.entries(speed).map(([k, s]) => `${k}: ${Math.round(1000 * s.frames / s.ms)}, ${Math.round(s.longest)} ms`).join('\n');
+  window.addEventListener('keydown', (e) => {
+    if (!e.altKey || !e.shiftKey || e.code !== 'KeyM') return;
+    if (meter) { meter.remove(); meter = null; return; }
+    meter = document.createElement('pre');
+    meter.style.cssText = 'position:fixed;top:12px;right:12px;z-index:2147483647;visibility:visible;margin:0;padding:12px 16px;border-radius:12px;background:#000d;color:#eee;font:13px/1.6 monospace';
+    meter.textContent = lines();
+    html.appendChild(meter);
+  }, true);
+
   let home = '', related = [], sent = '', app = null;
   document.addEventListener('tv-home', (e) => { home = String(e.detail || ''); app?.give_home(home); });
   // Up next stays as it is while you are on a video: what YouTube sends again (after a like, say) only adds to its end
