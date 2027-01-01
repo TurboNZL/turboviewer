@@ -133,8 +133,8 @@ if (typeof document !== 'undefined' && (globalThis as unknown as { __TV_TEST__?:
   let account = '';
   const send = (w: Watch) => { pending.push(account ? { ...w, account } : w); void flush(); };
   if (embed) { const hush = () => { for (const v of document.querySelectorAll('video')) if (!v.muted) v.muted = true; }; document.addEventListener('play', hush, true); document.addEventListener('volumechange', hush, true); hush(); wearLook(); } // the player screen turns the sound on when a video starts silent: a preview stays quiet
-  else if (tvOff) void Promise.resolve(api.runtime.sendMessage({ type: 'cover', on: false })).catch(() => undefined); // this tab may have shown TurboViewer before: its network rules go
-  else wearLook(); // ?tv=off: YouTube's page stays exactly as YouTube made it; only the history is still recorded
+  else if (tvOff) { void Promise.resolve(api.runtime.sendMessage({ type: 'cover', on: false })).catch(() => undefined); offButton(); } // ?tv=off: nothing restyled, only our button; its network rules go, the history is still recorded
+  else wearLook();
   api.runtime.onMessage?.addListener(((m: unknown, _s: unknown, answer: (v: unknown) => void) => { if ((m as { type?: string } | null)?.type === 'tv-off?') answer(tvOff); }) as (m: unknown) => void);
   if (!embed) Promise.resolve(api.runtime.sendMessage({ type: 'device' })).then((r) => { account = (r as { account?: string } | undefined)?.account ?? ''; start(document, send, (r as { device?: string } | undefined)?.device ?? null); }).catch(() => start(document, send, null));
 }
@@ -143,15 +143,22 @@ function wearLook(): void {
   // The app's look on YouTube (theme colours and captions, set in TurboViewer's settings); read again whenever this tab comes back.
   let lastLook: Look = normalizeLook(null);
   // the own player and Shorts screens on a computer (desktop-own.ts) are decided first: applyLook then picks the page script that matches
-  const look = () => Promise.resolve(api.runtime.sendMessage({ type: 'look' })).then((l) => { (window as unknown as { __tvLookAt?: number }).__tvLookAt = performance.now(); lastLook = normalizeLook(l ?? null); desktopOwn(lastLook); applyLook(l ?? null); }).catch(() => undefined);
+  const look = () => Promise.resolve(api.runtime.sendMessage({ type: 'look' })).then((l) => { (window as unknown as { __tvLookAt?: number }).__tvLookAt = performance.now(); lastLook = normalizeLook(l ?? null); desktopOwn(lastLook); applyLook({ ...lastLook, page: 'off' }); /* a computer's YouTube pages are never recoloured */ }).catch(() => undefined);
   watchDesktopOwn(() => lastLook);
   // the quality row in YouTube's own player menu (quality-menu.ts) keeps its choice as the default, like TurboViewer's settings
   (window as unknown as { __tvSaveQuality?: (q: string) => void }).__tvSaveQuality = (q) => { void Promise.resolve(api.runtime.sendMessage({ type: 'set-quality', q })).catch(() => undefined); };
   void look();
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void look(); });
   api.runtime.onMessage?.addListener((m) => { if ((m as { type?: string } | null)?.type === 'look-changed') void look(); });
+  offButton();
+}
+
+function offButton(): void {
   addMastheadButton(document, () => { void Promise.resolve(api.runtime.sendMessage({ type: 'open-stats' })).catch(() => undefined); });
 }
+
+/** The app's round badge in one colour (extension/icons/icon-mono.svg, put in by scripts/build.mjs; user's pick, 29 Dec). It takes YouTube's text colour. */
+declare const __TV_EMBLEM__: string;
 
 /** A TurboViewer button in youtube.com's top bar, next to the account button: opens (or switches to) the stats tab. */
 function addMastheadButton(doc: Document, open: () => void): void {
@@ -161,8 +168,9 @@ function addMastheadButton(doc: Document, open: () => void): void {
     if (!end || doc.getElementById('tv-masthead')) return;
     const b = doc.createElement('button');
     b.id = 'tv-masthead'; b.type = 'button'; b.title = 'TurboViewer: your stats'; b.setAttribute('aria-label', 'Open TurboViewer');
-    b.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;margin:0 4px;border:0;border-radius:9999px;background:transparent;cursor:pointer';
-    b.innerHTML = '<svg viewBox="151.53 151.53 208.95 208.95" width="24" height="24" aria-hidden="true"><path fill="var(--yt-spec-call-to-action, #ff4fb8)" d="M162.72,256L179.68,241.16L203,224.2L228.44,209.36L256,203L283.56,209.36L309,224.2L332.32,241.16L349.28,256L332.32,270.84L309,287.8L283.56,302.64L256,309L228.44,302.64L203,287.8L179.68,270.84ZM239.04,230.56L239.04,281.44L285.68,256Z"/></svg>';
+    b.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;margin:0 4px;border:0;border-radius:9999px;background:transparent;color:var(--yt-sys-color-baseline--text-primary, var(--yt-spec-text-primary, #888));cursor:pointer';
+    b.innerHTML = typeof __TV_EMBLEM__ === 'string' ? __TV_EMBLEM__ : '';
+    b.firstElementChild?.setAttribute('width', '32'); b.firstElementChild?.setAttribute('height', '32'); b.firstElementChild?.setAttribute('aria-hidden', 'true');
     b.addEventListener('click', open);
     end.insertBefore(b, end.firstChild);
   };

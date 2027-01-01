@@ -150,6 +150,21 @@ function start(): void {
   // ---- modes -------------------------------------------------------------------------------------------------------------------------------------
   const screenUp = () => root.classList.contains('tv-desk-watch') || root.classList.contains('tv-desk-shorts') || root.classList.contains('tv-desk-mini');
   const hostOn = (): void => { root.classList.toggle('tv-host', mode !== 'off' || screenUp()); };
+  // (user, 27 Dec and 1 Jan) A page of YouTube's own shows as YouTube made it: while our page is down, every sheet of ours and of the themes is
+  // switched off (their rules are not all kept to our body: italic titles, capitals in text boxes, rounded thumbnails). By `media`, which stays
+  // when a sheet's text is written again; a value of our own, so a sheet someone else keeps off ('not all', ui-mirror.ts) is not switched back on.
+  const YIELDED = 'not all and (min-width:1px)';
+  const yieldSheets = (): void => {
+    const up = root.classList.contains('tv-host');
+    for (const s of root.querySelectorAll<HTMLStyleElement>(':scope>style,:scope>head>style')) {
+      if (s === style || !/^(tv-|turbothemes-)/.test(s.id)) continue;
+      if (!up) { if (!s.media) s.media = YIELDED; } else if (s.media === YIELDED) s.removeAttribute('media');
+    }
+  };
+  const sheetWatch = new MutationObserver(yieldSheets);
+  sheetWatch.observe(root, { childList: true, attributes: true, attributeFilter: ['class'] });
+  const watchHead = (): boolean => { if (!d.head) return false; sheetWatch.observe(d.head, { childList: true }); yieldSheets(); return true; };
+  if (!watchHead()) { const early = new MutationObserver(() => { if (watchHead()) early.disconnect(); }); early.observe(root, { childList: true }); }
   // the background drops the pictures and logging nobody sees while TurboViewer is up (session rules for this tab)
   let coverSent: boolean | null = null, coverTries = 0;
   const reportCover = (): void => {

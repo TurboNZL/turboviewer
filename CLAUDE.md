@@ -38,7 +38,8 @@ Read this first, then `PROJECT_BRIEF.md`. This file is the running state and dec
 
 **24 Dec, the big pass (first one TESTED ON REAL youtube.com and m.youtube.com: this box reaches them; Chromium is in ~/.cache/ms-playwright, Playwright in /usr/lib/node_modules; signed out, no phone):**
 - **Phone never shows m.youtube.com.** `Policy.pageKind`: only `watch`/`shorts` under our screens and `signin` may be drawn (`neverShown`, `coverYoutube`, also while a page loads); everything else opens as our own list (`stats.ts openPath`), loaded in `ytFeed` (which had NO page scripts until now). `ytFallback` is gone; anything we have no screen for opens in the phone's browser when tapped.
-- **`?tv=off`** (`tv-off.ts`): nothing of ours but the history recorder and the comment-call notes; ad blocking stays. `?tv=on` ends it.
+- **`?tv=off`** (`tv-off.ts`): nothing of ours but the history recorder, the comment-call notes and the top-bar button (the app's badge in one colour, icon-mono.svg); ad blocking stays. `?tv=on` ends it.
+- **A computer's YouTube pages are never restyled** (user, 27 Dec and 1 Jan): `host.ts` `yieldSheets` switches every `tv-*`/`turbothemes-*` sheet off while our page is down, and YouTube is never tinted there. A new sheet of ours takes such an id. Checked on real youtube.com by comparing every element's style with our sheets removed.
 - **Load more**: `__tvFeedNext(page)` (feed-collect.ts, yt-call.ts) uses YouTube's continuation tokens (`nextToken`) for Home, Up next (`tv-watch-more`), channels, results, playlists; scrolling YouTube's hidden page cannot work on desktop (display:none).
 - **Player**: finger-following swipes (`TVNative.videoMove`), rotation leaves full screen (sensor), loading sign (`busyWith`, engine `svg.animate-spin`), bell in the top bar (`__tvNotes`).
 - **Notifications**: `recordClickEndpoint` marks read; the menu's request of the same kind HIDES. host.ts drops any `tvAct` it does not list: add new ones there.
