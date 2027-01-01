@@ -59,6 +59,24 @@
     requestAnimationFrame(place);
   }
 
+  // Takeout's zip: the watch history inside it, found by the zip's own list of files
+  async function history(file) {
+    const b = new DataView(await file.arrayBuffer());
+    const text = (at, n) => new TextDecoder().decode(new Uint8Array(b.buffer, at, n));
+    let end = b.byteLength - 22;
+    while (end >= 0 && b.getUint32(end, true) !== 0x06054b50) end--;
+    if (end < 0) return '';
+    for (let at = b.getUint32(end + 16, true), i = b.getUint16(end + 10, true); i > 0; i--) {
+      const how = b.getUint16(at + 10, true), size = b.getUint32(at + 20, true), long = b.getUint16(at + 28, true), head = b.getUint32(at + 42, true);
+      if (/watch-history\.json$/i.test(text(at + 46, long))) {
+        const data = new Blob([new Uint8Array(b.buffer, head + 30 + b.getUint16(head + 26, true) + b.getUint16(head + 28, true), size)]);
+        return new Response(how ? data.stream().pipeThrough(new DecompressionStream('deflate-raw')) : data.stream()).text();
+      }
+      at += 46 + long + b.getUint16(at + 30, true) + b.getUint16(at + 32, true);
+    }
+    return '';
+  }
+
   async function picture(url) {
     if (!/^https:\/\/(i\.ytimg\.com|yt3\.ggpht\.com|yt3\.googleusercontent\.com)\//.test(url)) return;
     try {
@@ -73,6 +91,30 @@
     const m = await import(chrome.runtime.getURL('tv-desk-try.js'));
     try { await m.default(); } catch (e) { if (!String(e).includes('Using exceptions for control flow')) throw e; }
     app = m;
+    // the time zone's changes over the history's years, as the core takes them
+    const tz = [];
+    for (let t = Date.UTC(2005, 0, 1), had; t < Date.now() + 86400000 * 400; t += 86400000) {
+      const by = -new Date(t).getTimezoneOffset() * 60000;
+      if (by !== had) { tz.push([tz.length ? t : 0, by]); had = by; }
+    }
+    const kept = await chrome.storage.local.get(['history', 'kept']);
+    app.give_stored(JSON.stringify({ ...kept, tz }));
+    // a chooser may only be opened soon after a press, so it is asked about often
+    setInterval(() => {
+      if (app.wants_file()) {
+        const pick = Object.assign(document.createElement('input'), { type: 'file', accept: '.json,.zip,application/json,application/zip' });
+        pick.onchange = async () => { const f = pick.files[0]; if (f) app.give_file(f.name, /\.zip$/i.test(f.name) ? await history(f) : await f.text()); };
+        pick.click();
+      }
+      const out = app.saving();
+      if (out) {
+        const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([out], { type: 'application/json' })), download: 'turboviewer-backup.json' });
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+      }
+      const keep = app.storing();
+      if (keep) chrome.storage.local.set(JSON.parse(keep));
+    }, 200);
     if (home) app.give_home(home);
     if (video && !onShorts) askTalk('');
     if (video || onShorts) { watch(); place(); }
