@@ -76,9 +76,9 @@ class MainActivity : ComponentActivity() {
     /** A new one each time: it reports only a change of angle and remembers the last one, so one used before says nothing about a phone held still. */
     private fun listener() = object : OrientationEventListener(this) {
         override fun onOrientationChanged(deg: Int) {
-            if (deg < 0) { turn.removeCallbacks(turnNow); return }
-            if (Policy.sideways(deg)) { wide = true; if (!turn.hasCallbacks(turnNow)) turn.postDelayed(turnNow, TURN_HELD) }
-            else { turn.removeCallbacks(turnNow); if (Policy.upright(deg)) { val was = wide; wide = false; free = true; stood = true; if (was && model.full) model.fullScreen(false) } }
+            if (deg < 0) { turn.removeCallbacks(turnNow); turn.removeCallbacks(backNow); return }
+            if (Policy.sideways(deg)) { wide = true; turn.removeCallbacks(backNow); if (!turn.hasCallbacks(turnNow)) turn.postDelayed(turnNow, TURN_HELD) }
+            else { turn.removeCallbacks(turnNow); if (!Policy.upright(deg)) turn.removeCallbacks(backNow) else if (!turn.hasCallbacks(backNow)) turn.postDelayed(backNow, BACK_HELD) }
         }
     }
     /** The phone lies on its side; and it may take the video along (not when the person has just left full screen that way). */
@@ -90,6 +90,8 @@ class MainActivity : ComponentActivity() {
     private var stood = false
     private val turn = Handler(Looper.getMainLooper())
     private val turnNow = Runnable { if (stood && free && !model.full && model.place == Place.WATCH && !model.pip && !model.twitching && !tall() && turns()) { free = false; model.fullScreen(true) } }
+    /** Upright has to last too: a phone tipped in the hand or watched lying down passes through it, and full screen must not drop for that. */
+    private val backNow = Runnable { val was = wide; wide = false; free = true; stood = true; if (was && model.full) model.fullScreen(false) }
     private fun turns() = android.provider.Settings.System.getInt(contentResolver, android.provider.Settings.System.ACCELEROMETER_ROTATION, 1) == 1
 
     override fun onCreate(saved: Bundle?) {
@@ -150,7 +152,7 @@ class MainActivity : ComponentActivity() {
         }
         if (wide) free = false
         requestedOrientation = if (full && !tall()) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-        if (model.place == Place.WATCH) { if (turning == null) turning = listener().also { it.enable() } } else { turning?.disable(); turning = null; turn.removeCallbacks(turnNow); wide = false; free = true; stood = false }
+        if (model.place == Place.WATCH) { if (turning == null) turning = listener().also { it.enable() } } else { turning?.disable(); turning = null; turn.removeCallbacks(turnNow); turn.removeCallbacks(backNow); wide = false; free = true; stood = false }
         pipChanged()
     }
     private fun tall() = tube.videoH > tube.videoW && tube.videoW > 0
@@ -184,5 +186,5 @@ class MainActivity : ComponentActivity() {
         if (!now) barsChanged()
     }
 
-    private companion object { const val PLAY = "app.turboviewer.PLAYPAUSE"; const val PREV = "app.turboviewer.PREV"; const val NEXT = "app.turboviewer.NEXT"; /** how long the phone is held on its side before the video follows (ms) */ const val TURN_HELD = 350L }
+    private companion object { const val PLAY = "app.turboviewer.PLAYPAUSE"; const val PREV = "app.turboviewer.PREV"; const val NEXT = "app.turboviewer.NEXT"; /** how long the phone is held on its side before the video follows (ms) */ const val TURN_HELD = 350L; /** and how long upright before full screen is left */ const val BACK_HELD = 600L }
 }

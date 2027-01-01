@@ -37,7 +37,7 @@ public final class Policy {
     /** The phone held on its side, or upright, from the sensor's degrees (0 = upright), with room between them so it never flickers. */
     static boolean sideways(int deg) { return (deg >= 60 && deg <= 120) || (deg >= 240 && deg <= 300); }
 
-    static boolean upright(int deg) { return deg <= 25 || deg >= 335; }
+    static boolean upright(int deg) { return deg <= 20 || deg >= 340; }
 
     /** The corner player in a window of w x h: {page width, page height, player width, player height, gap}; the page is always taller than wide. */
     static int[] miniBox(int w, int h, int gap) {

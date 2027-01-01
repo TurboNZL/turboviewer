@@ -27,7 +27,7 @@ import { findPhones, listenForPhone, type Phone, readSafetyCopy, safetyCopy, typ
 import { qrSvg } from './qr.ts';
 import { cleanAct, cleanDone } from './yt-acts.ts';
 import { cardPath, initialDataFromHtml, parseFeed, type FeedCard } from '../core/feed.ts';
-import { navItems, placeIndicator, setActive, type Screen } from './shell.ts';
+import { calmBelt, navItems, placeIndicator, setActive, type Screen } from './shell.ts';
 import { wirePreviews, type PreviewProbe } from './preview.ts';
 import { calendar, clockChart, esc, hourChart, series, split, weekdayChart } from './charts.ts';
 
@@ -1873,7 +1873,7 @@ function drawNav(screen: Screen): void {
   if (!inExtension()) return;
   for (const [id, kind] of [['sideNav', 'nav'], ['tabbar', 'tab']] as const) {
     const box = $(id);
-    if (!box.querySelector('[data-screen]')) { box.insertAdjacentHTML('beforeend', navItems(kind, screen)); placeIndicator(box); }
+    if (!box.querySelector('[data-screen]')) { box.insertAdjacentHTML('beforeend', navItems(kind, screen)); placeIndicator(box); if (kind === 'nav') calmBelt($('side')); }
     else setActive(box, screen);
   }
 }

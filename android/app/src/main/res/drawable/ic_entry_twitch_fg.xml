@@ -3,7 +3,12 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
     <path android:fillColor="#ffffff" android:pathData="M36,34h38v26l-10,10h-9l-6,6v-6h-13Z" />
     <path android:fillColor="#9146ff" android:pathData="M50,43h4v11h-4ZM60,43h4v11h-4Z" />
-    <path android:fillColor="#101015" android:pathData="M64,72a8,8 0 1,0 16,0a8,8 0 1,0 -16,0Z" />
-    <path android:fillColor="#e10600" android:fillType="evenOdd" android:pathData="M64,72a8,8 0 1,0 16,0a8,8 0 1,0 -16,0ZM66,72a6,6 0 1,0 12,0a6,6 0 1,0 -12,0Z" />
-    <path android:fillColor="#e10600" android:pathData="M69.5,72a2.5,2.5 0 1,0 5,0a2.5,2.5 0 1,0 -5,0Z" />
+    <!-- badge -->
+    <path android:fillColor="#141518" android:pathData="M63,72a9,9 0 1,0 18,0a9,9 0 1,0 -18,0Z" />
+    <group android:translateX="64.6" android:translateY="64.1" android:scaleX="0.15" android:scaleY="0.15">
+        <path android:fillColor="#f0479c" android:fillType="evenOdd" android:pathData="M47,13H91V37H81.5C84.5,42 86,47 86,52A39,39 0 1 1 47,13ZM18,52a29,29 0 1,0 58,0a29,29 0 1,0 -58,0Z" />
+        <group android:translateX="30.0" android:translateY="35.0" android:scaleX="0.34" android:scaleY="0.34">
+            <path android:fillColor="#f0479c" android:fillType="evenOdd" android:pathData="M3,50C18,24 33,16 50,16S82,24 97,50C82,76 67,84 50,84S18,76 3,50ZM40,34V66L69,50Z" />
+        </group>
+    </group>
 </vector>

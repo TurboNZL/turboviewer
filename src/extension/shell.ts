@@ -33,6 +33,23 @@ export function navItems(kind: 'tab' | 'nav', active: string | null, screens: [s
 }
 
 /** Lights one entry without rebuilding the bar (so the styles' transitions run), then moves the indicator. */
+/** Liquid Glass's band of light round the side bar moves 20 px a second, but as a CSS animation it redraws 60 times a second and was most of an idle Home's work. Held still and moved by us a pixel at a time, it looks the same. */
+export function calmBelt(box: HTMLElement): void {
+  if (typeof box.getAnimations !== 'function') return;
+  let at = 0, last = performance.now();
+  const step = () => {
+    const now = performance.now(), gone = now - last;
+    last = now;
+    let found = false;
+    if (!document.hidden && box.checkVisibility({ visibilityProperty: true, opacityProperty: true })) for (const a of box.getAnimations({ subtree: true })) {
+      if ((a as CSSAnimation).animationName !== 'lg-belt-v') continue;
+      found = true; at += gone; a.pause(); a.currentTime = at;
+    }
+    setTimeout(step, found ? 50 : 1000);
+  };
+  step();
+}
+
 export function setActive(box: HTMLElement, active: string | null): void {
   box.querySelectorAll<HTMLElement>('[data-screen]').forEach((b) => { if (b.dataset.screen === active) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   placeIndicator(box);
