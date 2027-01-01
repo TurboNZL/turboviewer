@@ -79,7 +79,7 @@ impl Try {
                 }
                 "tube" if self.real && matches!(text("what").as_str(), "more" | "moreComments") => real::more(),
                 "tube" if self.real && matches!(text("what").as_str(), "next" | "previous") => real::step(if text("what") == "next" { 1 } else { -1 }),
-                "tube" if self.real && matches!(text("what").as_str(), "like" | "dislike" | "subscribe") => real::act(text("what")),
+                "tube" if self.real && matches!(text("what").as_str(), "like" | "dislike" | "subscribe" | "likeComment" | "post" | "replies" | "moreReplies") => real::act(json!({ "what": text("what"), "id": text("id") }).to_string()),
                 "tube" if self.real => self.painter.say(say("Not in this test version yet", None)),
                 "tube" => if let Some(words) = self.site.tube(&text("what"), &text("id")) { self.painter.say(say(words, None)); },
                 other => self.painter.say(say(format!("Not in this try-out: {other}"), None)),
@@ -121,6 +121,7 @@ impl Try {
         }
         for w in real::watched() { if let Ok(w) = serde_json::from_str::<Value>(&w) { self.ask("put", json!({ "watch": w })); } }
         if let Some(words) = real::said() { self.painter.say(say(words, None)); }
+        if real::sent() { self.ask("sent", json!({})); }
         if let Some((name, text)) = real::file() { self.take_file(ctx, name, text, ""); }
         // the page moved on without loading again: a video, a Short or back from one
         let on = real::video();

@@ -40,14 +40,48 @@
   window.addEventListener('popstate', starting);
 
   // comments: asked for once, then again for each "More comments"
-  let talk = { state: 'loading', items: [] }, asking = false;
-  const askTalk = (next) => { if (asking) return; asking = true; document.dispatchEvent(new CustomEvent('tv-talk', { detail: JSON.stringify({ video, next }) })); };
+  let talk = { state: 'loading', items: [], threads: {} }, asking = false;
+  // `rt`: a comment's replies, kept beside the list under that name
+  const askTalk = (next, rt = '') => {
+    if (rt) talk.threads[rt] = { items: [], ...talk.threads[rt], busy: true };
+    else { if (asking) return; asking = true; }
+    document.dispatchEvent(new CustomEvent('tv-talk', { detail: JSON.stringify({ video, next, rt }) }));
+  };
   document.addEventListener('tv-talk-done', (e) => {
     const got = JSON.parse(String(e.detail));
     if (got.video !== video) return;
+    const t = talk.threads[got.rt];
+    if (got.rt) {
+      if (t) talk.threads[got.rt] = { items: t.items.concat(got.items), next: got.failed ? t.next : got.next, busy: false };
+      return;
+    }
     asking = false;
-    talk = got.failed && talk.items.length ? talk : { ...got, count: got.count || talk.count || '', items: talk.items.concat(got.items) };
+    talk = got.failed && talk.items.length ? talk : { ...got, count: got.count || talk.count || '', items: talk.items.concat(got.items), threads: talk.threads };
   });
+
+  // comment likes, replies and new comments: YouTube's own buttons, pressed by acts.ts
+  const wanted = new Map();
+  const no = { signin: 'Sign in to YouTube first', gone: 'YouTube no longer shows that comment', off: 'YouTube does not allow that here' };
+  document.addEventListener('tv-comment-done', (e) => {
+    const got = JSON.parse(String(e.detail)), a = wanted.get(got.n);
+    if (!a) return;
+    wanted.delete(got.n);
+    if (!got.ok) {
+      // YouTube offers an account with no channel a link to make one where the button would be
+      const bare = got.why === 'off' && document.querySelector('ytd-comments a[href^="/create_channel"]');
+      app.give_say(bare ? 'Make a YouTube channel first' : no[got.why] || 'YouTube did not take that');
+      return;
+    }
+    if (a.act !== 'like') { app.give_sent(); app.give_say('Sent'); return; }
+    for (const c of talk.items.concat(...Object.values(talk.threads).map((t) => t.items))) {
+      if (c.cid === a.cid) { c.liked = !!got.liked; if (got.likes !== undefined) c.likes = got.likes || '0'; }
+    }
+  });
+  function comment(a) {
+    const n = ++acts;
+    wanted.set(n, a);
+    document.dispatchEvent(new CustomEvent('tv-comment', { detail: JSON.stringify({ ...a, n }) }));
+  }
 
   const read = (name) => { try { return JSON.parse(html.getAttribute(name) || '{}'); } catch { return {}; } };
   const short = (n) => (n ? new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(Number(n)) : '');
@@ -75,8 +109,15 @@
     else app.give_say(got.why === 'signin' ? 'Sign in to YouTube first' : 'YouTube did not take that');
     subbing = null;
   });
-  function act(what) {
+  function act({ what, id }) {
+    if (what === 'replies' || what === 'moreReplies') {
+      const t = talk.threads[id];
+      if (!t) askTalk(id, id); else if (what === 'moreReplies' && !t.busy && t.next) askTalk(t.next, id);
+      return;
+    }
     if (document.querySelector('ytd-masthead a[href*="ServiceLogin"]')) { app.give_say('Sign in to YouTube first'); return; }
+    if (what === 'likeComment') { comment({ act: 'like', cid: id }); return; }
+    if (what === 'post') { const { cid, text } = JSON.parse(id); app.give_say('Sending…'); comment({ act: cid ? 'reply' : 'new', cid, text }); return; }
     if (what !== 'subscribe') {
       const b = thumb(what === 'dislike');
       if (b) b.click(); else app.give_say('YouTube shows no such button here');
@@ -199,8 +240,8 @@
         if (by) { steps = Math.max(0, steps + by); document.querySelector(`#navigation-button-${by > 0 ? 'down' : 'up'} button`)?.click(); }
         if (app.reading_talk() && talk.state === 'loading') askTalk('');
       }
-      const what = app.acting();
-      if (what && video) act(what);
+      const press = app.acting();
+      if (press && video) act(JSON.parse(press));
       if (video) watch();
       if (app.wants_more()) video ? askTalk(talk.next) : document.dispatchEvent(new CustomEvent('tv-home-more'));
       const to = app.going();
@@ -229,8 +270,9 @@
     video = r.video;
     mark();
     if (!between) { steps = 0; if (feedAt < navAt) related = []; }
-    talk = { state: 'loading', items: [] };
+    talk = { state: 'loading', items: [], threads: {} };
     asking = false;
+    wanted.clear();
     sent = '';
     put = '?';
     if (video && !onShorts) askTalk('');

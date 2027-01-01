@@ -6,7 +6,8 @@ use turbo_screens::*;
 
 /// Which way the Shorts' comments are.
 #[derive(Default)]
-pub struct State { comments: bool }
+/// `replying`: the comment whose reply box is open; `open`: reply threads shown; `sent`: comments sent, so that a box starts empty again.
+pub struct State { comments: bool, replying: Option<String>, open: std::collections::BTreeSet<String>, sent: u32 }
 
 /// A video, Short or playlist in one of YouTube's lists, as the page scripts hand it over.
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -18,7 +19,7 @@ struct Card { id: String, kind: String, title: String, channel: String, channel_
 struct About { id: String, title: String, channel: String, channel_id: String, avatar: String, views: String, likes: String, date: String, desc: String, liked: bool, disliked: bool, sub: Option<bool> }
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
-struct Comment { author: String, text: String, likes: String, when: String, avatar: String, replies: String, pinned: bool, hearted: bool, creator: bool, cid: String, liked: bool }
+struct Comment { author: String, text: String, likes: String, when: String, avatar: String, replies: String, pinned: bool, hearted: bool, creator: bool, cid: String, liked: bool, rt: String }
 
 /// How many videos stand before the row of Shorts.
 const FIRST: usize = 8;
@@ -106,25 +107,51 @@ fn seconds(s: &str) -> Option<u64> {
     Some(p.iter().fold(0, |n, x| n * 60 + x.parse::<u64>().unwrap_or(0)))
 }
 
-fn comments(talk: &Value) -> Vec<Part> {
+/// A comment, and its reply box when that is open. `st`: None where nothing can be pressed (a Short's comments).
+fn remark(c: Comment, st: Option<&State>, inset: bool, out: &mut Vec<Part>) {
+    let mut signs = vec![]; if c.hearted { signs.push(Sign { icon: Icon::Heart, label: "Loved by the creator".into(), mark: Mark::Bad, shown: false }); }
+    let count = if c.likes == "0" { String::new() } else { c.likes.clone() };
+    let mut note = c.when.clone();
+    let mut keys = vec![];
+    if st.is_some() && !c.cid.is_empty() {
+        keys.push(Key { word: count, ..key(Icon::ThumbsUp, "Like", tube("likeComment", &c.cid)).lit(c.liked) });
+        keys.push(key(Icon::Reply, "Reply", tube("reply", &c.cid)));
+    } else if !count.is_empty() { note = format!("{note} · {count} {}", if count == "1" { "like" } else { "likes" }); }
+    let open = st.is_some_and(|s| s.open.contains(&c.rt));
+    let fold = (st.is_some() && !c.rt.is_empty() && !c.replies.is_empty() && c.replies != "0").then(|| Fold { label: if c.replies == "1" { "1 reply".into() } else { format!("{} replies", c.replies) }, open: Some(open), act: tube("replies", &c.rt) });
+    let boxed = st.filter(|s| !c.cid.is_empty() && s.replying.as_deref() == Some(c.cid.as_str())).map(|s| write(format!("re{} {}", s.sent, c.cid), &format!("Reply to {}", c.author), "Reply", &c.cid));
+    out.push(Remark {
+        id: if c.cid.is_empty() { format!("{}{}", c.author, c.text) } else { c.cid.clone() }, by: By { picture: face(&c.avatar, &c.author), label: c.author.clone(), act: act("tube").of(json!({ "what": "author", "id": c.author })) }, name: c.author.clone(), strong: c.creator, note,
+        above: c.pinned.then(|| Sign { icon: Icon::Pin, label: "Pinned".into(), mark: Mark::None, shown: true }), spans: spans(&c.text), keys, signs, fold, inset, menu: vec![],
+    }.into());
+    out.extend(boxed);
+}
+/// A box to write in; its button shows once something is typed.
+fn write(id: String, label: &str, yes: &str, cid: &str) -> Part {
+    Part::Field { field: Input { id, label: label.into(), text: String::new(), lines: 1, kind: Typing::Words }, save: Some(button(yes, tube("post", cid)).strong()), live: None, left: None }
+}
+fn comments(talk: &Value, st: Option<&State>) -> Vec<Part> {
+    let mut out: Vec<Part> = vec![];
+    if let Some(s) = st.filter(|_| talk["state"] == "done") { out.push(write(format!("new{}", s.sent), "Add a comment", "Comment", "")); }
     let l: Vec<Comment> = list(&clean(&talk["items"]));
-    let mut out: Vec<Part> = l.into_iter().map(|c| {
-        let mut signs = vec![]; if c.hearted { signs.push(Sign { icon: Icon::Heart, label: "Loved by the creator".into(), mark: Mark::Bad, shown: false }); }
-        let like = Key { word: if c.likes == "0" { String::new() } else { c.likes.clone() }, ..key(Icon::ThumbsUp, "Like", tube("likeComment", &c.cid)).lit(c.liked) };
-        Remark {
-            id: if c.cid.is_empty() { format!("{}{}", c.author, c.text) } else { c.cid.clone() }, by: By { picture: face(&c.avatar, &c.author), label: c.author.clone(), act: act("tube").of(json!({ "what": "author", "id": c.author })) }, name: c.author.clone(), strong: c.creator, note: c.when.clone(),
-            above: c.pinned.then(|| Sign { icon: Icon::Pin, label: "Pinned".into(), mark: Mark::None, shown: true }), spans: spans(&c.text), keys: vec![like, key(Icon::Reply, "Reply", tube("reply", &c.cid))], signs,
-            fold: (!c.replies.is_empty() && c.replies != "0").then(|| Fold { label: if c.replies == "1" { "1 reply".into() } else { format!("{} replies", c.replies) }, open: None, act: tube("replies", &c.cid) }), inset: false, menu: vec![],
-        }.into()
-    }).collect();
-    if out.is_empty() { out.push(if talk["state"] == "off" { quiet("Comments are turned off.") } else if talk["state"] == "done" { quiet("No comments yet.") } else { Part::Busy { text: "Loading".into() } }); }
+    let none = l.is_empty();
+    for c in l {
+        let thread = (!c.rt.is_empty() && st.is_some_and(|s| s.open.contains(&c.rt))).then(|| &talk["threads"][c.rt.as_str()]);
+        let rt = c.rt.clone();
+        remark(c, st, false, &mut out);
+        let Some(t) = thread else { continue };
+        for r in list::<Comment>(&clean(&t["items"])) { remark(r, st, true, &mut out); }
+        if t["busy"] != false { out.push(Part::Busy { text: "Loading".into() }); }
+        else if s(t, "next") != "" { out.push(button("More replies", tube("moreReplies", &rt)).part()); }
+    }
+    if none { out.push(if talk["state"] == "off" { quiet("Comments are turned off.") } else if talk["state"] == "done" { quiet("No comments yet.") } else { Part::Busy { text: "Loading".into() } }); }
     else if s(talk, "next") != "" { out.push(button("More comments", act("moreComments")).wide().part()); }
     out
 }
 fn count(talk: &Value) -> String { s(talk, "count").to_string() }
 
 /// The video page. `a.about`, `a.queue`, `a.related`, `a.talk`; `a.opening`: the card that was pressed, for until the page says.
-pub fn watch(a: &Value) -> Screen {
+pub fn watch(state: &State, a: &Value) -> Screen {
     let opening: Card = read(&a["opening"]); let mut about: About = read(&a["about"]);
     if about.title.is_empty() { about = About { id: opening.id.clone(), title: opening.title.clone(), channel: opening.channel.clone(), channel_id: opening.channel_id.clone(), avatar: opening.avatar.clone(), views: opening.views.clone(), date: opening.age.clone(), ..About::default() }; }
     let mut under = vec![text(Tone::Title, about.title.clone())];
@@ -146,7 +173,7 @@ pub fn watch(a: &Value) -> Screen {
     let mut n = section("next", "Up next", Set::Lines, next); n.area = Area::Side; out.push(n);
     if !shorts.is_empty() { let mut x = shelf(&shorts); x.area = Area::Side; out.push(x); }
     let n = count(&a["talk"]);
-    out.push(section("talk", if n.is_empty() { "Comments".into() } else { format!("Comments {n}") }, Set::Bare, comments(&a["talk"])));
+    out.push(section("talk", if n.is_empty() { "Comments".into() } else { format!("Comments {n}") }, Set::Bare, comments(&a["talk"], Some(state))));
     Screen { sections: out, ..Screen::default() }
 }
 
@@ -162,11 +189,13 @@ pub fn shorts(state: &State, a: &Value) -> Screen {
         beside.push(Part::Buttons { buttons: vec![button("Previous", tube("previous", &about.id)).icon(Icon::ChevronUp).when(a["back"] == true), button("Next", tube("next", &about.id)).icon(Icon::ChevronDown)] });
     }
     let mut side = section("short", "", Set::Card, beside); side.area = Area::Side;
-    let sheet = state.comments.then(|| { let n = count(&a["talk"]); Sheet { key: format!("comments {}", about.id), title: if n.is_empty() { "Comments".into() } else { format!("Comments {n}") }, button: None, parts: comments(&a["talk"]), foot: vec![], close: act("comments") } });
+    let sheet = state.comments.then(|| { let n = count(&a["talk"]); Sheet { key: format!("comments {}", about.id), title: if n.is_empty() { "Comments".into() } else { format!("Comments {n}") }, button: None, parts: comments(&a["talk"], None), foot: vec![], close: act("comments") } });
     Screen { title: "Shorts".into(), sections: vec![section("player", "", Set::Bare, vec![own(OwnPart::Short)]), side], sheet, ..Screen::default() }
 }
 
 impl State {
+    /// What was written got to YouTube: the boxes are empty again and the reply box is shut.
+    pub fn sent(&mut self) { self.sent += 1; self.replying = None; }
     pub fn act(&mut self, u: &Value) -> Result<Vec<Deed>, String> {
         let of = &u["of"]; let word = |k: &str| s(of, k).to_string();
         Ok(match s(u, "act") {
@@ -176,7 +205,20 @@ impl State {
             "link" => vec![Deed::Play { path: of.as_str().unwrap_or("").into() }],
             "more" => vec![Deed::Tube { what: "more".into(), id: String::new() }],
             "moreComments" => vec![Deed::Tube { what: "moreComments".into(), id: String::new() }],
-            "tube" => { let what = word("what"); if what == "next" || what == "previous" { self.comments = false; } vec![Deed::Tube { what, id: word("id") }] }
+            "tube" => {
+                let (what, id) = (word("what"), word("id"));
+                match what.as_str() {
+                    "next" | "previous" => self.comments = false,
+                    "reply" => { self.replying = (self.replying.as_deref() != Some(id.as_str())).then_some(id); return Ok(vec![]); }
+                    "replies" => if self.open.remove(&id) { return Ok(vec![]); } else { self.open.insert(id.clone()); }
+                    "post" => {
+                        let text = u["value"].as_str().unwrap_or("").trim();
+                        return Ok(if text.is_empty() { vec![] } else { vec![Deed::Tube { what, id: json!({ "cid": id, "text": text }).to_string() }] });
+                    }
+                    _ => {}
+                }
+                vec![Deed::Tube { what, id }]
+            }
             x => return Err(format!("This page has no \"{x}\"")),
         })
     }

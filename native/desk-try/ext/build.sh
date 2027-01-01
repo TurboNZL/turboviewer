@@ -7,3 +7,4 @@ rm -rf dist-ext && mkdir dist-ext
 cp ext/manifest.json ext/host.js ../../dist/extension/main-desk.js ../../extension/meta.js dist/tv-desk-try.js dist/tv-desk-try_bg.wasm dist-ext/
 ../../node_modules/.bin/esbuild ext/talk.ts --bundle --format=iife --outfile=dist-ext/talk.js --log-level=warning
 node ext/record.build.mjs
+../../node_modules/.bin/esbuild ext/acts.ts --bundle --format=iife --outfile=dist-ext/acts.js --log-level=warning

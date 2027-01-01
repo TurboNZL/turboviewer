@@ -7,7 +7,7 @@
   "permissions": ["storage", "unlimitedStorage"],
   "content_scripts": [
     { "matches": ["https://www.youtube.com/*"], "js": ["meta.js", "main-desk.js", "talk.js"], "run_at": "document_start", "world": "MAIN" },
-    { "matches": ["https://www.youtube.com/*"], "js": ["host.js", "record.js"], "run_at": "document_start" }
+    { "matches": ["https://www.youtube.com/*"], "js": ["host.js", "record.js", "acts.js"], "run_at": "document_start" }
   ],
   "web_accessible_resources": [{ "resources": ["tv-desk-try.js", "tv-desk-try_bg.wasm"], "matches": ["https://www.youtube.com/*"] }]
 }

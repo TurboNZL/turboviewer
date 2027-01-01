@@ -30,7 +30,7 @@ fn home_puts_the_shorts_after_the_first_videos() {
 fn a_video_has_its_player_what_is_next_and_comments() {
     let mut c = Core::default();
     let a = json!({ "name": "watch", "opening": card(1, "video"), "about": { "id": "abcdefgh001", "title": "Title 1", "channel": "A channel", "channelId": "UCa", "sub": false, "date": null, "desc": "See 2:15 and https://example.com/x." },
-        "related": [card(2, "video"), card(3, "short")], "queue": [card(4, "video")], "talk": { "state": "done", "count": "2", "items": [{ "cid": "c1", "author": "@a", "text": "At 1:02:03", "replies": "1" }] } });
+        "related": [card(2, "video"), card(3, "short")], "queue": [card(4, "video")], "talk": { "state": "done", "count": "2", "items": [{ "cid": "c1", "author": "@a", "text": "At 1:02:03", "replies": "1", "rt": "r1" }] } });
     let s = call(&mut c, "screen", a);
     assert_eq!(section(&s, "player")["parts"][0], json!({ "part": "own", "name": "video" }));
     for id in ["queue", "next", "shorts"] { assert_eq!(section(&s, id)["area"], "side", "{id}"); }
@@ -38,6 +38,24 @@ fn a_video_has_its_player_what_is_next_and_comments() {
     let words = s.to_string();
     assert!(words.contains("\"seek\"") && words.contains("\"135\"") && words.contains("https://example.com/x") && words.contains("\"3723\"") && words.contains("1 reply"), "{words}");
     every_act_is_answered(&mut c, "watch", &s);
+}
+
+#[test]
+fn comments_are_liked_replied_to_and_written() {
+    let mut c = Core::default();
+    let a = json!({ "name": "watch", "about": { "id": "abcdefgh001", "title": "T" }, "talk": { "state": "done", "items": [{ "cid": "c1", "author": "@a", "text": "x", "replies": "2", "rt": "r1" }],
+        "threads": { "r1": { "busy": false, "next": "more", "items": [{ "cid": "c1.a", "author": "@b", "text": "an answer" }] } } } });
+    let tube = |c: &mut Core, what: &str, id: &str, value: Value| call(c, "act", json!({ "name": "watch", "act": "tube", "of": { "what": what, "id": id }, "value": value }))["deeds"].clone();
+    assert!(!call(&mut c, "screen", a.clone()).to_string().contains("an answer"));
+    assert_eq!(tube(&mut c, "replies", "r1", Value::Null)[0]["do"], "tube");
+    assert_eq!(tube(&mut c, "reply", "c1", Value::Null), json!([]));
+    let open = call(&mut c, "screen", a.clone()).to_string();
+    assert!(open.contains("an answer") && open.contains("More replies") && open.contains("Reply to @a"), "{open}");
+    assert_eq!(tube(&mut c, "post", "c1", json!("  ")), json!([]));
+    assert_eq!(tube(&mut c, "post", "c1", json!(" hello "))[0]["id"], json!({ "cid": "c1", "text": "hello" }).to_string());
+    call(&mut c, "sent", json!({}));
+    let shut = call(&mut c, "screen", a).to_string();
+    assert!(!shut.contains("Reply to @a") && shut.contains("new1"), "{shut}");
 }
 
 #[test]
