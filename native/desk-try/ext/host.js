@@ -1,24 +1,43 @@
 // Home and the video page: on any other page YouTube is left as it is.
 (() => {
-  const onShorts = /^\/shorts(\/|$)/.test(location.pathname);
-  const shortNow = () => location.pathname.split('/')[2] || '';
-  let video = onShorts ? shortNow() : location.pathname === '/watch' ? new URLSearchParams(location.search).get('v') || '' : '';
-  if (window.top !== window || (location.pathname !== '/' && !video && !onShorts)) return;
+  // which of our screens this address is: Home, a video or a Short; null where YouTube's page is left as it is
+  const routeNow = () => {
+    const path = location.pathname;
+    if (/^\/shorts(\/|$)/.test(path)) return { shorts: true, video: path.split('/')[2] || '' };
+    const v = path === '/watch' ? new URLSearchParams(location.search).get('v') || '' : '';
+    return v || path === '/' ? { shorts: false, video: v } : null;
+  };
+  const first = routeNow();
+  if (window.top !== window || !first) return;
+  let onShorts = first.shorts, video = first.video;
   const html = document.documentElement;
-  html.setAttribute('data-tv-try', onShorts ? 's:' + video : video);
+  const mark = () => html.setAttribute('data-tv-try', onShorts ? 's:' + video : video);
+  mark();
   const style = document.createElement('style');
   // The painter covers the page; the one thing of YouTube's that stays is its player, above the painter, where the painter left room.
   style.textContent = 'html,body{overflow:hidden!important;background:#0b0b0e!important}body>*{visibility:hidden!important}'
     + 'body>canvas{visibility:visible!important;position:fixed!important;inset:0!important;z-index:2147483000!important;width:100vw!important;height:100vh!important}'
     + '[data-tv-up]{transform:none!important;filter:none!important;contain:none!important;perspective:none!important;will-change:auto!important;z-index:auto!important;opacity:1!important;container-type:normal!important;view-transition-name:none!important}'
     + '#movie_player,#shorts-player{visibility:hidden!important;position:fixed!important;z-index:2147483001!important;left:var(--tvp-l,0)!important;top:var(--tvp-t,-2000px)!important;width:var(--tvp-w,640px)!important;height:var(--tvp-h,360px)!important}'
-    + 'html[data-tv-shown] :is(#movie_player,#shorts-player){visibility:visible!important}'
+    + 'html[data-tv-shown=m] #movie_player,html[data-tv-shown=s] #shorts-player{visibility:visible!important}'
     + ':is(#movie_player,#shorts-player) :is(.html5-video-container,video){width:100%!important;height:100%!important;left:0!important;top:0!important}:is(#movie_player,#shorts-player) video{object-fit:contain!important}';
   html.appendChild(style);
 
   let home = '', related = [], sent = '', app = null;
   document.addEventListener('tv-home', (e) => { home = String(e.detail || ''); app?.give_home(home); });
-  document.addEventListener('tv-feed', (e) => { try { related = JSON.parse(String(e.detail)).cards || []; } catch { /* none */ } });
+  // Up next stays as it is while you are on a video: what YouTube sends again (after a like, say) only adds to its end
+  let feedAt = 0, navAt = 0;
+  document.addEventListener('tv-feed', (e) => {
+    let cards = [];
+    try { cards = JSON.parse(String(e.detail)).cards || []; } catch { return; }
+    if (feedAt < navAt) related = [];
+    feedAt = performance.now();
+    const had = new Set(related.map((c) => c.id));
+    related = related.concat(cards.filter((c) => !had.has(c.id)));
+  });
+  const starting = () => { navAt = performance.now(); };
+  document.addEventListener('yt-navigate-start', starting);
+  window.addEventListener('popstate', starting);
 
   // comments: asked for once, then again for each "More comments"
   let talk = { state: 'loading', items: [] }, asking = false;
@@ -33,13 +52,48 @@
   const read = (name) => { try { return JSON.parse(html.getAttribute(name) || '{}'); } catch { return {}; } };
   const short = (n) => (n ? new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(Number(n)) : '');
   const day = (d) => (d ? new Date(d + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
-  const pressed = (sel) => document.querySelector(sel)?.getAttribute('aria-pressed') === 'true';
+  // the buttons of what is on screen: the video's own, or those of the Short that plays
+  const own = () => (onShorts
+    ? document.querySelector('ytd-reel-video-renderer[is-active]') || document.getElementById('shorts-player')?.closest('ytd-reel-video-renderer')
+    : document.querySelector('ytd-watch-metadata'));
+  const thumb = (dis) => own()?.querySelector((dis ? 'dis' : '') + 'like-button-view-model button');
+  const pressed = (b) => b?.getAttribute('aria-pressed') === 'true';
+  // Subscribing goes by YouTube's own call (yt-acts.ts), after which its button still shows the old answer: ours is remembered
+  const subSaid = {};
+  function subscribed(channel) {
+    if (channel in subSaid) return subSaid[channel];
+    const old = own()?.querySelector('ytd-subscribe-button-renderer');
+    if (old) return old.hasAttribute('subscribed');
+    const look = own()?.querySelector('yt-subscribe-button-view-model button')?.className || '';
+    return look.includes('ShapeNextTonal') ? true : look.includes('ShapeNextFilled') ? false : null;
+  }
+  let acts = 0, subbing = null;
+  document.addEventListener('tv-act-done', (e) => {
+    const got = JSON.parse(String(e.detail));
+    if (!subbing || got.n !== subbing.n) return;
+    if (got.ok) subSaid[subbing.channel] = subbing.on;
+    else app.give_say(got.why === 'signin' ? 'Sign in to YouTube first' : 'YouTube did not take that');
+    subbing = null;
+  });
+  function act(what) {
+    if (document.querySelector('ytd-masthead a[href*="ServiceLogin"]')) { app.give_say('Sign in to YouTube first'); return; }
+    if (what !== 'subscribe') {
+      const b = thumb(what === 'dislike');
+      if (b) b.click(); else app.give_say('YouTube shows no such button here');
+      return;
+    }
+    const channel = read('data-tv-videos')[video]?.channelId;
+    const now = channel ? subscribed(channel) : null;
+    if (now === null || subbing) return;
+    subbing = { n: ++acts, channel, on: !now };
+    document.dispatchEvent(new CustomEvent('tv-act', { detail: JSON.stringify({ a: 'sub', id: channel, on: !now, n: acts }) }));
+  }
   function watch() {
     const m = read('data-tv-videos')[video];
     const about = m && {
       id: video, kind: onShorts ? 'short' : 'video', title: m.title, channel: m.channel, channelId: m.channelId, avatar: read('data-tv-avatars')[m.channelId] || '',
       views: m.views ? short(m.views) + ' views' : '', likes: short(m.likes), date: day(m.date), desc: m.desc,
-      liked: pressed('like-button-view-model button'), disliked: pressed('dislike-button-view-model button'),
+      liked: pressed(thumb(false)), disliked: pressed(thumb(true)), sub: subscribed(m.channelId),
     };
     const j = JSON.stringify({ back: steps > 0, opening: { id: video }, about: about || {}, related: related.filter((c) => c.kind !== 'playlist').slice(0, 40), talk });
     if (j !== sent) { sent = j; app.give_watch(j); }
@@ -53,8 +107,8 @@
     for (let e = p?.parentElement; e && e !== document.body; e = e.parentElement) if (!e.hasAttribute('data-tv-up')) { e.setAttribute('data-tv-up', ''); put = '?'; }
     if (next !== put) {
       put = next;
-      html.toggleAttribute('data-tv-shown', !!next);
-      if (next) { next.split(',').forEach((v, i) => html.style.setProperty('--tvp-' + 'ltwh'[i], v + 'px')); window.dispatchEvent(new Event('resize')); }
+      if (!next) html.removeAttribute('data-tv-shown');
+      if (next) { html.setAttribute('data-tv-shown', onShorts ? 's' : 'm'); next.split(',').forEach((v, i) => html.style.setProperty('--tvp-' + 'ltwh'[i], v + 'px')); window.dispatchEvent(new Event('resize')); }
     }
     requestAnimationFrame(place);
   }
@@ -135,24 +189,52 @@
     }, 200);
     if (home) app.give_home(home);
     if (video && !onShorts) askTalk('');
-    if (video || onShorts) { watch(); place(); }
+    if (video || onShorts) watch();
+    place();
     setInterval(() => {
       for (const url of app.wanted().split('\n')) if (url) void picture(url);
-      if (onShorts && shortNow() && shortNow() !== video) {
-        video = shortNow();
-        talk = { state: 'loading', items: [] };
-        asking = false;
-      }
+      follow();
       if (onShorts) {
         const by = app.stepped();
         if (by) { steps = Math.max(0, steps + by); document.querySelector(`#navigation-button-${by > 0 ? 'down' : 'up'} button`)?.click(); }
         if (app.reading_talk() && talk.state === 'loading') askTalk('');
       }
+      const what = app.acting();
+      if (what && video) act(what);
       if (video) watch();
       if (app.wants_more()) video ? askTalk(talk.next) : document.dispatchEvent(new CustomEvent('tv-home-more'));
       const to = app.going();
-      if (to === '/' || to === '/shorts' || /^\/(watch\?v=|shorts\/)[\w-]{6,20}/.test(to)) location.assign(to);
+      if (to === '/' || to === '/shorts' || /^\/(watch\?v=|shorts\/)[\w-]{6,20}/.test(to)) go(to);
     }, 100);
+  }
+  // YouTube's own move to another page, so nothing is loaded again; the ordinary way only if that did not take
+  const ask = (c) => { document.dispatchEvent(new CustomEvent('tv-main', { detail: JSON.stringify(c) })); return read('data-tv-player'); };
+  function go(to) {
+    const here = () => location.pathname + location.search;
+    if (here() === to) return;
+    const from = here();
+    navAt = performance.now();
+    if (!ask({ a: 'nav', url: to }).nav) { location.assign(to); return; }
+    setTimeout(() => { if (here() === from) location.assign(to); }, 2500);
+  }
+  function follow() {
+    const r = routeNow();
+    if (!r) { location.reload(); return; } // somewhere we have no screen for
+    // an empty id is YouTube still on its way to the first Short
+    if (r.shorts === onShorts && (r.video === video || (r.shorts && !r.video))) return;
+    const between = onShorts && r.shorts, left = video && !between ? document.getElementById(onShorts ? 'shorts-player' : 'movie_player') : null;
+    // YouTube would carry on in its own corner player, which is hidden here: heard and not seen
+    if (left && !r.video) ask({ a: 'call', m: 'pauseVideo' });
+    onShorts = r.shorts;
+    video = r.video;
+    mark();
+    if (!between) { steps = 0; if (feedAt < navAt) related = []; }
+    talk = { state: 'loading', items: [] };
+    asking = false;
+    sent = '';
+    put = '?';
+    if (video && !onShorts) askTalk('');
+    if (video) watch();
   }
   const ready = () => void start().catch((e) => { style.remove(); console.error('TurboViewer test could not start', e); });
   document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', ready, { once: true }) : ready();

@@ -16,7 +16,7 @@ const HISTORY: &str = include_str!("../history.json");
 /// The made-up history ends here, so "today" has something in it.
 const NOW: u64 = 1_798_534_800_000;
 
-struct Try { waiting: Option<(String, String)>, painter: Painter, core: tv_core::Core, tab: &'static str, above: Vec<(String, String, String)>, kept: Value, app: Value, site: site::Site, real: bool }
+struct Try { on_page: Option<String>, waiting: Option<(String, String)>, painter: Painter, core: tv_core::Core, tab: &'static str, above: Vec<(String, String, String)>, kept: Value, app: Value, site: site::Site, real: bool }
 
 const TABS: [&str; 5] = ["home", "shorts", "you", "stats", "settings"];
 
@@ -42,7 +42,12 @@ impl Try {
     fn hear(&mut self, ctx: &Context, s: Sent) {
         // leaving a video page is leaving YouTube's page for it
         if self.real && s.act == "tab" && s.value.as_str() == Some("shorts") { real::go("/shorts".into()); return; }
-        if self.real && real::video().is_some() && (s.act == "close" || s.act == "tab") { real::go("/".into()); return; }
+        if self.real && real::video().is_some() && (s.act == "close" || s.act == "tab") {
+            if let Some(t) = TABS.into_iter().find(|t| Some(*t) == s.value.as_str()) { self.tab = t; }
+            self.above.clear();
+            real::go("/".into());
+            return;
+        }
         if s.act == "close" { self.above.pop(); return; }
         let word = s.value.as_str().unwrap_or("");
         if s.act == "tab" { if let Some(t) = TABS.into_iter().find(|t| *t == word) { self.tab = t; self.above.clear(); return; } }
@@ -74,6 +79,7 @@ impl Try {
                 }
                 "tube" if self.real && matches!(text("what").as_str(), "more" | "moreComments") => real::more(),
                 "tube" if self.real && matches!(text("what").as_str(), "next" | "previous") => real::step(if text("what") == "next" { 1 } else { -1 }),
+                "tube" if self.real && matches!(text("what").as_str(), "like" | "dislike" | "subscribe") => real::act(text("what")),
                 "tube" if self.real => self.painter.say(say("Not in this test version yet", None)),
                 "tube" => if let Some(words) = self.site.tube(&text("what"), &text("id")) { self.painter.say(say(words, None)); },
                 other => self.painter.say(say(format!("Not in this try-out: {other}"), None)),
@@ -114,7 +120,18 @@ impl Try {
             if v["history"].is_object() { self.ask("restore", json!({ "text": v["history"].to_string(), "kept": self.kept })); }
         }
         for w in real::watched() { if let Ok(w) = serde_json::from_str::<Value>(&w) { self.ask("put", json!({ "watch": w })); } }
+        if let Some(words) = real::said() { self.painter.say(say(words, None)); }
         if let Some((name, text)) = real::file() { self.take_file(ctx, name, text, ""); }
+        // the page moved on without loading again: a video, a Short or back from one
+        let on = real::video();
+        if on != self.on_page {
+            match on.as_deref() {
+                Some(v) if v.starts_with("s:") => { self.tab = "shorts"; self.above.clear(); }
+                Some(v) => self.above = vec![("watch".into(), v.into(), String::new())],
+                None => { self.above.retain(|a| a.0 != "watch"); if self.tab == "shorts" { self.tab = "home"; } }
+            }
+            self.on_page = on;
+        }
     }
     fn dress(&mut self, ctx: &Context, palette: &str) {
         if Palette::all().iter().any(|p| p.0 == palette && p.1.dark) { self.painter.k = Kit::new(palette); self.painter.k.dress(ctx); }
@@ -198,8 +215,9 @@ fn start(ctx: &Context) -> Try {
     let painter = Painter::new(ctx, "red", Kitchen { icon: app_icon, photo: Box::new(covers()), own: Box::new(player), ..Kitchen::new(words) });
     let video = real::video();
     let short = video.as_deref().is_some_and(|v| v.starts_with("s:"));
+    let on_page = video.clone();
     let above = video.filter(|_| !short).map(|id| ("watch".into(), id, String::new())).into_iter().collect();
-    Try { waiting: None, painter, core, real, site: site::Site::default(), tab: if short { "shorts" } else { "home" }, above, kept: json!({ "nativeLook": { "style": "liquid", "palette": "red", "follow": false } }), app }
+    Try { on_page, waiting: None, painter, core, real, site: site::Site::default(), tab: if short { "shorts" } else { "home" }, above, kept: json!({ "nativeLook": { "style": "liquid", "palette": "red", "follow": false } }), app }
 }
 
 fn main() {

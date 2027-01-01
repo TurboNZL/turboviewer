@@ -5,7 +5,7 @@ use serde_json::Value;
 use std::{cell::RefCell, collections::HashMap};
 
 #[derive(Default)]
-struct Held { ctx: Option<Context>, feed: Value, go: Option<String>, more: bool, step: i32, reading: bool, choose: bool, file: Option<(String, String)>, watched: Vec<String>, save: String, store: String, stored: Option<String>, watch: Value, at: Option<[f32; 4]>, wanted: Vec<String>, pictures: HashMap<String, Option<egui::TextureHandle>> }
+struct Held { act: Option<String>, said: Option<String>, ctx: Option<Context>, feed: Value, go: Option<String>, more: bool, step: i32, reading: bool, choose: bool, file: Option<(String, String)>, watched: Vec<String>, save: String, store: String, stored: Option<String>, watch: Value, at: Option<[f32; 4]>, wanted: Vec<String>, pictures: HashMap<String, Option<egui::TextureHandle>> }
 thread_local!(static HELD: RefCell<Held> = Default::default());
 fn held<T>(f: impl FnOnce(&mut Held) -> T) -> T { HELD.with_borrow_mut(f) }
 
@@ -31,6 +31,10 @@ pub fn keep(ctx: &Context) { held(|h| h.ctx = Some(ctx.clone())) }
 pub fn feed() -> Value { held(|h| if h.feed.is_array() { h.feed.clone() } else { Value::Array(Vec::new()) }) }
 pub fn go(path: String) { held(|h| h.go = Some(path)) }
 pub fn more() { held(|h| h.more = true) }
+/// A press the page carries out on YouTube: like, dislike or subscribe.
+pub fn act(what: String) { held(|h| h.act = Some(what)) }
+/// What the page has to tell the person, once.
+pub fn said() -> Option<String> { held(|h| h.said.take()) }
 /// The next Short, or the one before.
 pub fn step(by: i32) { held(|h| h.step = by) }
 /// Whether a Short's comments are open.
@@ -80,6 +84,10 @@ mod page {
     #[wasm_bindgen]
     pub fn reading_talk() -> bool { held(|h| h.reading) }
     fn wake(h: &mut super::Held) { if let Some(c) = &h.ctx { c.request_repaint(); } }
+    #[wasm_bindgen]
+    pub fn acting() -> String { held(|h| h.act.take().unwrap_or_default()) }
+    #[wasm_bindgen]
+    pub fn give_say(text: &str) { held(|h| { h.said = Some(text.into()); wake(h); }) }
     #[wasm_bindgen]
     pub fn wants_file() -> bool { held(|h| std::mem::take(&mut h.choose)) }
     #[wasm_bindgen]
