@@ -4,4 +4,4 @@ set -e
 cd "$(dirname "$0")/.."
 sh build.sh
 rm -rf dist-ext && mkdir dist-ext
-cp ext/manifest.json ext/host.js ../../dist/extension/main-desk.js dist/tv-desk-try.js dist/tv-desk-try_bg.wasm dist-ext/
+cp ext/manifest.json ext/host.js ../../dist/extension/main-desk.js ../../extension/meta.js dist/tv-desk-try.js dist/tv-desk-try_bg.wasm dist-ext/

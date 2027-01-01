@@ -5,10 +5,21 @@ use serde_json::Value;
 use std::{cell::RefCell, collections::HashMap};
 
 #[derive(Default)]
-struct Held { ctx: Option<Context>, feed: Value, go: Option<String>, more: bool, wanted: Vec<String>, pictures: HashMap<String, Option<egui::TextureHandle>> }
+struct Held { ctx: Option<Context>, feed: Value, go: Option<String>, more: bool, watch: Value, at: Option<[f32; 4]>, wanted: Vec<String>, pictures: HashMap<String, Option<egui::TextureHandle>> }
 thread_local!(static HELD: RefCell<Held> = Default::default());
 fn held<T>(f: impl FnOnce(&mut Held) -> T) -> T { HELD.with_borrow_mut(f) }
 
+/// The video the page is on, when it is a video page.
+pub fn video() -> Option<String> {
+    #[cfg(target_arch = "wasm32")]
+    return web_sys::window().and_then(|w| w.document()).and_then(|d| d.document_element()).and_then(|e| e.get_attribute("data-tv-try")).filter(|v| !v.is_empty());
+    #[cfg(not(target_arch = "wasm32"))]
+    None
+}
+/// What is known of that video: `opening`, `about`, `related`, `talk`.
+pub fn watch() -> Value { held(|h| h.watch.clone()) }
+/// Where the real player goes in this picture, if it shows at all.
+pub fn put(at: Option<[f32; 4]>) { held(|h| h.at = at) }
 /// Whether the page asked for YouTube's own data.
 pub fn on() -> bool {
     #[cfg(target_arch = "wasm32")]
@@ -39,6 +50,14 @@ mod page {
         let Ok(mut v) = serde_json::from_str::<serde_json::Value>(json) else { return };
         held(|h| { h.feed = v["cards"].take(); if let Some(c) = &h.ctx { c.request_repaint(); } });
     }
+    #[wasm_bindgen]
+    pub fn give_watch(json: &str) {
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else { return };
+        held(|h| { h.watch = v; if let Some(c) = &h.ctx { c.request_repaint(); } });
+    }
+    /// Where the player goes: left, top, width and height, or nothing.
+    #[wasm_bindgen]
+    pub fn player_at() -> Vec<f32> { held(|h| h.at.map_or_else(Vec::new, |a| a.to_vec())) }
     #[wasm_bindgen]
     pub fn give_picture(url: &str, width: usize, height: usize, rgba: &[u8]) {
         if width == 0 || height == 0 || rgba.len() != width * height * 4 { return; }

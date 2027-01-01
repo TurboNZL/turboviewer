@@ -26,7 +26,10 @@ impl Try {
     fn window(&mut self) -> Window {
         let (name, id) = self.at();
         let mut args = json!({ "id": id, "now": NOW, "kept": self.kept, "app": self.app });
-        if self.real { if name == "home" { args["feed"] = real::feed(); } }
+        if self.real {
+            if name == "home" { args["feed"] = real::feed(); }
+            if name == "watch" { for (k, v) in real::watch().as_object().into_iter().flatten() { args[k] = v.clone(); } }
+        }
         else if matches!(name.as_str(), "home" | "watch" | "shorts") { for (k, v) in self.site.args(&name, &id).as_object().into_iter().flatten() { args[k] = v.clone(); } }
         let mut screen: Screen = self.core.screen(&name, &args).unwrap_or_else(|e| Screen { title: e, ..Screen::default() });
         if !self.above.is_empty() {
@@ -37,6 +40,8 @@ impl Try {
         Window { key: format!("{name} {id}"), depth: self.above.len() as i32 as _, tab: self.tab.into(), tabs: vec![tab("home", "Home", Icon::House), tab("shorts", "Shorts", Icon::ListVideo), tab("you", "You", Icon::UserRound), tab("stats", "Stats", Icon::ChartColumn), tab("settings", "Settings", Icon::Settings)], screen, running: Vec::new(), again: None }
     }
     fn hear(&mut self, ctx: &Context, s: Sent) {
+        // leaving a video page is leaving YouTube's page for it
+        if self.real && real::video().is_some() && (s.act == "close" || s.act == "tab") { real::go("/".into()); return; }
         if s.act == "close" { self.above.pop(); return; }
         let word = s.value.as_str().unwrap_or("");
         if s.act == "tab" { if let Some(t) = TABS.into_iter().find(|t| *t == word) { self.tab = t; self.above.clear(); return; } }
@@ -76,6 +81,7 @@ impl Page for Try {
     fn palette(&self) -> &Palette { &self.painter.k.p }
     fn draw(&mut self, ui: &mut egui::Ui) -> Glass {
         let window = self.window();
+        real::put(None);
         let (glass, sent) = self.painter.draw(ui, &window);
         if !sent.is_empty() { ui.ctx().request_repaint(); }
         for s in sent { self.hear(ui.ctx(), s); }
@@ -105,6 +111,11 @@ fn player(ui: &mut egui::Ui, at: egui::Rect, part: OwnPart) -> f32 {
     let high = match part { OwnPart::Video => at.width() * 9.0 / 16.0, OwnPart::Short => (ui.ctx().content_rect().height() - 190.0).clamp(280.0, 760.0).min(at.width() * 16.0 / 9.0), _ => return 0.0 };
     let wide = if part == OwnPart::Short { high * 9.0 / 16.0 } else { at.width() };
     let r = egui::Rect::from_min_size(egui::pos2(at.center().x - wide / 2.0, at.top()), egui::vec2(wide, high));
+    if real::on() && part == OwnPart::Video {
+        let seen = ui.clip_rect();
+        if seen.intersects(r) { real::put(Some([r.left(), r.top(), r.width(), r.height()])); }
+        return high;
+    }
     let p = ui.painter();
     p.rect_filled(r, 18.0, egui::Color32::from_rgb(16, 16, 18));
     let c = r.center();
@@ -127,7 +138,8 @@ fn start(ctx: &Context) -> Try {
     core.call("load", &json!({ "watches": watches, "tz": [[0, 46_800_000]] }).to_string());
     let words = Words::of("TurboViewer");
     let painter = Painter::new(ctx, "red", Kitchen { icon: app_icon, photo: Box::new(covers()), own: Box::new(player), ..Kitchen::new(words) });
-    Try { painter, core, real, site: site::Site::default(), tab: "home", above: Vec::new(), kept: json!({ "nativeLook": { "style": "liquid", "palette": "red", "follow": false } }), app }
+    let above = real::video().map(|id| ("watch".into(), id, String::new())).into_iter().collect();
+    Try { painter, core, real, site: site::Site::default(), tab: "home", above, kept: json!({ "nativeLook": { "style": "liquid", "palette": "red", "follow": false } }), app }
 }
 
 fn main() {
