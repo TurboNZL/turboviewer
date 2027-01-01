@@ -317,4 +317,5 @@ function start(): void {
   window.addEventListener('popstate', () => setTimeout(apply, 0));
 }
 
-if ((embed || (!tvOff && window.top === window)) && location.hostname === 'www.youtube.com') start();
+// desk.js (the new viewer, before this in the manifest) sets __tvNew when it has this tab: then only embedded players are ours here
+if ((embed || (!tvOff && window.top === window && !(globalThis as unknown as { __tvNew?: boolean }).__tvNew)) && location.hostname === 'www.youtube.com') start();

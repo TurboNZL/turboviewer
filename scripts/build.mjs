@@ -58,6 +58,16 @@ function manifestFor() {
   return m;
 }
 
+/** The new viewer's place in the manifest: its script before host.js, its reading of comments in YouTube's own world, and leave to run WebAssembly. */
+function withDesk(m) {
+  const mine = m.content_scripts.find((c) => c.js.includes('host.js'));
+  mine.js.unshift('desk.js');
+  m.content_scripts.find((c) => c.js.includes('main-desk.js')).js.push('desk-talk.js');
+  m.content_security_policy.extension_pages = m.content_security_policy.extension_pages.replace("script-src 'self'", "script-src 'self' 'wasm-unsafe-eval'");
+  m.web_accessible_resources.push({ resources: ['desk/*'], matches: ['https://www.youtube.com/*'] });
+  return m;
+}
+
 for (const [target, out] of [['chrome', 'dist/extension']]) {
   mkdirSync(out, { recursive: true });
   await build({ ...common, entryPoints: { background: 'src/extension/background.ts', stats: 'src/extension/stats.ts' }, outdir: out, format: 'iife' });
@@ -86,7 +96,13 @@ for (const [target, out] of [['chrome', 'dist/extension']]) {
   cpSync('android/app/src/main/assets/adblock.js', `${out}/adblock.js`);
   cpSync('extension/meta.js', `${out}/meta.js`);
   cpSync('extension/icons', `${out}/icons`, { recursive: true });
-  writeFileSync(`${out}/manifest.json`, JSON.stringify(manifestFor(), null, 2));
+  // the computer's new viewer (desktop/): Rust, so only a release builds it (the Android job runs this script too, without --zip); `--desk` for a local one
+  const desk = process.argv.includes('--zip') || process.argv.includes('--desk');
+  if (desk) {
+    execFileSync('sh', ['desktop/app/build.sh', `${process.cwd()}/${out}/desk`], { stdio: 'inherit' });
+    await build({ ...common, entryPoints: { desk: 'desktop/app/ext/desk.ts', 'desk-talk': 'desktop/app/ext/talk.ts' }, outdir: out, format: 'iife' });
+  }
+  writeFileSync(`${out}/manifest.json`, JSON.stringify(desk ? withDesk(manifestFor()) : manifestFor(), null, 2));
   // the install script and the updater helper (Linux, Chromium browsers): see extension/native/install.sh
   if (target === 'chrome') cpSync('extension/native', `${out}/native`, { recursive: true, filter: (p) => !p.includes('__pycache__') });
   // the Rust helper (native/helper), built by helper.yml for Linux and Windows; a build without it ships the older helpers alone

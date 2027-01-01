@@ -32,6 +32,16 @@ jobs:
           prefix="$(date -u +%Y.%-m)."
           last=$(git tag -l "v${prefix}*" | sed "s/^v${prefix}//" | sort -n | tail -1)
           echo "version=${prefix}$(( ${last:--1} + 1 ))" >> "$GITHUB_OUTPUT"
+      # the computer's new viewer is Rust (desktop/), built into the extension zip
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/wasm-bindgen
+            ~/.cargo/registry
+            desktop/app/target
+          key: desk-${{ runner.os }}-wb0.2.131-${{ hashFiles('desktop/app/Cargo.lock') }}
+      - run: rustup target add wasm32-unknown-unknown
+      - run: command -v wasm-bindgen || cargo install wasm-bindgen-cli --version 0.2.131 --locked
       - name: Build and zip the extension
         run: TV_VERSION="${{ steps.pick.outputs.version }}" node scripts/build.mjs --zip
       - name: Publish the release

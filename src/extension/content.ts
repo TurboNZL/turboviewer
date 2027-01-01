@@ -131,9 +131,11 @@ if (typeof document !== 'undefined' && (globalThis as unknown as { __TV_TEST__?:
     }
   };
   let account = '';
-  const send = (w: Watch) => { pending.push(account ? { ...w, account } : w); void flush(); };
+  const desk = globalThis as unknown as { __tvNew?: boolean; __tvDeskWatched?: (w: Watch) => void };
+  const send = (w: Watch) => { const one = account ? { ...w, account } : w; pending.push(one); void flush(); desk.__tvDeskWatched?.(one); };
   if (embed) { const hush = () => { for (const v of document.querySelectorAll('video')) if (!v.muted) v.muted = true; }; document.addEventListener('play', hush, true); document.addEventListener('volumechange', hush, true); hush(); wearLook(); } // the player screen turns the sound on when a video starts silent: a preview stays quiet
   else if (tvOff) { void Promise.resolve(api.runtime.sendMessage({ type: 'cover', on: false })).catch(() => undefined); offButton(); } // ?tv=off: nothing restyled, only our button; its network rules go, the history is still recorded
+  else if (desk.__tvNew) offButton(); // the new viewer draws the page itself: nothing of the old one's is put on it
   else wearLook();
   api.runtime.onMessage?.addListener(((m: unknown, _s: unknown, answer: (v: unknown) => void) => { if ((m as { type?: string } | null)?.type === 'tv-off?') answer(tvOff); }) as (m: unknown) => void);
   if (!embed) Promise.resolve(api.runtime.sendMessage({ type: 'device' })).then((r) => { account = (r as { account?: string } | undefined)?.account ?? ''; start(document, send, (r as { device?: string } | undefined)?.device ?? null); }).catch(() => start(document, send, null));

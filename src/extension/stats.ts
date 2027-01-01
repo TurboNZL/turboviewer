@@ -1262,11 +1262,15 @@ async function packAdd(what: string): Promise<void> {
   packs.busy = false; render();
 }
 
+/** The computer's new viewer (desktop/): only where the extension has it. */
+const hasNewViewer = () => { try { return !!(globalThis as unknown as { chrome?: { runtime?: { getManifest?: () => { content_scripts?: { js?: string[] }[] } } } }).chrome?.runtime?.getManifest?.().content_scripts?.some((c) => c.js?.includes('desk.js')); } catch { return false; } };
+const viewerCard = (): string => (hasNewViewer() ? `<h2>Viewer</h2><div class="card"><p class="muted">You are using the old viewer. Alt+Shift+C on youtube.com switches too.</p><div class="form"><button class="btn" id="newViewer">Use the new viewer</button></div></div>` : '');
+
 function appTab(): string {
   const settings = `  <h2>Appearance</h2><div class="card"><turbo-themes-picker sections="ui,theme"></turbo-themes-picker><p class="muted">These looks are built in. Nothing is downloaded unless you add a pack below.</p></div>${packsCard()}
   <h2>Settings</h2><div class="card">
     <div class="form"><label for="device">This device is called</label><input class="input" type="text" id="device" value="${esc(state.device)}" maxlength="40"></div></div>`;
-  return `${state.notice ? `<div class="notice ${state.notice.kind}" role="status">${esc(state.notice.text)}</div>` : ''}${accountCard()}${settings}${opensCard()}${updatesCard()}${syncCard()}`;
+  return `${state.notice ? `<div class="notice ${state.notice.kind}" role="status">${esc(state.notice.text)}</div>` : ''}${viewerCard()}${accountCard()}${settings}${opensCard()}${updatesCard()}${syncCard()}`;
 }
 
 /** The YouTube tab: how YouTube looks and plays here. */
@@ -2100,7 +2104,7 @@ function wire(): void {
     if ((e.target as HTMLElement).closest('#feedRetry')) { state.feed = null; void fetchHomeExt(); return; }
     const fb = (e.target as HTMLElement).closest<HTMLElement>('#feedMore,#feedReload');
     if (fb) { if (fb.id === 'feedMore') { const b = fb as HTMLButtonElement; b.textContent = 'Loading…'; b.disabled = true; b.dataset.busy = String(state.feed?.cards.length ?? 0); setTimeout(() => { if (b.disabled) { b.textContent = 'Nothing new yet. Try again'; b.disabled = false; } }, 8000); /* (16 Dec) it used to go back to "Load more" silently, which looked broken */ homeMoreAt = Date.now(); homeTries = 0; const up = upNextMore(); if (upNextFresh().length < 12) (window as unknown as { __tvUpNextMore?: () => void }).__tvUpNextMore?.(); /* (24 Dec) and more of Up next for the next time */ if (up) { b.textContent = 'Load more'; b.disabled = false; } else if (framed) toHost({ tvHomeMore: 1 }); else appNative()?.feedMore?.(); } else { state.feed = null; render(); appNative()?.feedReload?.(); } return; }
-    const t = (e.target as HTMLElement).closest<HTMLElement>('#syncFind,#qrScan,#qrShow,#qrStop,#pairAccept,#pairDecline,#askYes,#askNo,#twChatGo,#twChatStop,[data-phone],[data-peer-sync],[data-peer-forget],#safetyRestore,#syncServe,#syncStop,#syncNow,#updCheck,#updNow,#updCopy,#updRetry,#updApk,#updPick,#updInstall,[data-tab],[data-go],[data-kind],[data-by],[data-metric],[data-del],[data-imp-hide],[data-imp-del],[data-acctdel],#lk-reset-cap,#acctAdd,#more,#export,#exportEnc,#wipe,#clear');
+    const t = (e.target as HTMLElement).closest<HTMLElement>('#newViewer,#syncFind,#qrScan,#qrShow,#qrStop,#pairAccept,#pairDecline,#askYes,#askNo,#twChatGo,#twChatStop,[data-phone],[data-peer-sync],[data-peer-forget],#safetyRestore,#syncServe,#syncStop,#syncNow,#updCheck,#updNow,#updCopy,#updRetry,#updApk,#updPick,#updInstall,[data-tab],[data-go],[data-kind],[data-by],[data-metric],[data-del],[data-imp-hide],[data-imp-del],[data-acctdel],#lk-reset-cap,#acctAdd,#more,#export,#exportEnc,#wipe,#clear');
     // <body data-tab=…> (set for the CSS) matched [data-tab], so a click on anything unhandled switched to the current tab, scrolled to the top and moved focus (owner: "clicking anything snaps me to the top")
     if (!t || t === document.body || t === document.documentElement) return;
     const d = t.dataset;
@@ -2157,6 +2161,7 @@ function wire(): void {
         notice('ok', `Removed the file "${g.name}" and its ${g.count} watches.`);
       }
     }
+    else if (t.id === 'newViewer') { await (globalThis as unknown as { chrome: { storage: { local: { set: (v: Record<string, unknown>) => Promise<void> } } } }).chrome.storage.local.set({ desk: '' }); }
     else if (t.id === 'updCheck') { state.updateBusy = true; state.updateMsg = 'Checking…'; render(); state.update = await checkNow(); state.updateBusy = false; state.updateMsg = state.update.error ? '' : isUpdate(state.update) ? '' : 'You are up to date.'; render(); }
     else if (t.id === 'updNow' && isUpdate(state.update)) { state.updateBusy = true; state.updateProblem = ''; render(); try { await installViaHelper((m) => { state.updateMsg = m; render(); }); } catch (err) { state.updateMsg = (err as Error).message; } state.updateBusy = false; render(); }
     else if (t.id === 'updCopy' && isUpdate(state.update)) { try { await navigator.clipboard.writeText(installCommand(state.update.latest)); state.copied = true; } catch { state.updateMsg = 'Copying was blocked: select the command and copy it.'; } render(); }
