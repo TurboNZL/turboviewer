@@ -4,9 +4,10 @@
   "version": "0.1",
   "description": "A test: youtube.com drawn by the new painter. Keeps its own history. Switch the usual TurboViewer off while trying it.",
   "content_security_policy": { "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'" },
-  "permissions": ["storage", "unlimitedStorage"],
+  "permissions": ["storage", "unlimitedStorage", "declarativeNetRequest"],
+  "declarative_net_request": { "rule_resources": [{ "id": "ads", "enabled": true, "path": "ads-rules.json" }] },
   "content_scripts": [
-    { "matches": ["https://www.youtube.com/*"], "js": ["meta.js", "main-desk.js", "talk.js"], "run_at": "document_start", "world": "MAIN" },
+    { "matches": ["https://www.youtube.com/*"], "js": ["adblock.js", "meta.js", "main-desk.js", "talk.js"], "run_at": "document_start", "world": "MAIN" },
     { "matches": ["https://www.youtube.com/*"], "js": ["host.js", "record.js", "acts.js"], "run_at": "document_start" }
   ],
   "web_accessible_resources": [{ "resources": ["tv-desk-try.js", "tv-desk-try_bg.wasm"], "matches": ["https://www.youtube.com/*"] }]

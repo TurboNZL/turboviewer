@@ -235,6 +235,7 @@
     setInterval(() => {
       for (const url of app.wanted().split('\n')) if (url) void picture(url);
       follow();
+      skipAd();
       if (onShorts) {
         const by = app.stepped();
         if (by) { steps = Math.max(0, steps + by); document.querySelector(`#navigation-button-${by > 0 ? 'down' : 'up'} button`)?.click(); }
@@ -247,6 +248,15 @@
       const to = app.going();
       if (to === '/' || to === '/shorts' || /^\/(watch\?v=|shorts\/)[\w-]{6,20}/.test(to)) go(to);
     }, 100);
+  }
+  // an ad that got past the blocking: silent, run to its end, and skipped as soon as it can be (as the released version does)
+  let hushed = null; // the video we muted for an ad: its sound comes back after it
+  function skipAd() {
+    const ad = document.querySelector('.html5-video-player.ad-showing'), v = ad?.querySelector('video');
+    if (!v) { if (hushed) { hushed.muted = false; hushed = null; } return; }
+    if (!v.muted) { hushed = v; v.muted = true; }
+    if (isFinite(v.duration) && v.duration > 0 && v.currentTime < v.duration - 0.3) v.currentTime = v.duration - 0.1;
+    ad.querySelector('.ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button')?.click();
   }
   // YouTube's own move to another page, so nothing is loaded again; the ordinary way only if that did not take
   const ask = (c) => { document.dispatchEvent(new CustomEvent('tv-main', { detail: JSON.stringify(c) })); return read('data-tv-player'); };
