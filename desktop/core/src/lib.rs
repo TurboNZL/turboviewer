@@ -34,6 +34,9 @@ impl Core {
         self.run(name, &a).unwrap_or_else(|e| json!({ "error": e })).to_string()
     }
 
+    /// "load" without writing the history out as text a second time.
+    pub fn load(&mut self, a: &Value) { let _ = self.run("load", a); }
+
     /// Puts merged watches in place and says what the host has to store.
     fn take(&mut self, incoming: Vec<Watch>) -> (Vec<Watch>, Vec<String>, usize) {
         let before: HashMap<String, f64> = self.watches.iter().map(|w| (w.id.clone(), w.ms.0)).collect();

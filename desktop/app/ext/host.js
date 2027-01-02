@@ -258,7 +258,7 @@ import * as store from './store.js';
     }
     const read = await store.read();
     app = m;
-    app.give_stored(JSON.stringify({ ...read, tz, tab, version: chrome.runtime.getManifest().version }));
+    app.give_stored(JSON.stringify({ ...read, tz, tab, version: chrome.runtime.getManifest().version, signedIn: /(^|; )(__Secure-3P)?SAPISID=/.test(document.cookie) }));
     const open = (what) => (what === 'classic' ? chrome.storage.local.set({ desk: 'classic' }) : chrome.runtime.sendMessage({ type: 'open-ext', tab: 'app' }));
     // what the recorder saw waits until the history is in (the painter says so by handing back what it read)
     let loaded = false;
@@ -274,7 +274,7 @@ import * as store from './store.js';
       const text = app.storing();
       if (!text) return;
       store.keep(text, open, (e) => { console.error('TurboViewer could not save', e); app.give_say('Could not save that'); });
-      if (!loaded && text.includes('{"baseline"')) { loaded = true; for (const w of early.splice(0)) add(w); }
+      if (!loaded && text.includes('{"loaded"')) { loaded = true; for (const w of early.splice(0)) add(w); }
     };
     // a chooser may only be opened soon after a press, so it is asked about often
     setInterval(() => {

@@ -16,12 +16,12 @@ const HISTORY: &str = "[]";
 /// The made-up history ends here, so "today" has something in it.
 const NOW: u64 = 1_798_534_800_000;
 
-struct Try { on_page: Option<String>, waiting: Option<(String, String)>, painter: Painter, core: tv_core::Core, tab: &'static str, above: Vec<(String, String, String)>, kept: Value, app: Value, site: site::Site, real: bool }
+struct Try { made: Option<(String, Screen)>, changes: u32, based: bool, on_page: Option<String>, waiting: Option<(String, String)>, painter: Painter, core: tv_core::Core, tab: &'static str, above: Vec<(String, String, String)>, kept: Value, app: Value, site: site::Site, real: bool }
 
 const TABS: [&str; 5] = ["home", "shorts", "you", "stats", "settings"];
 
 impl Try {
-    fn ask(&mut self, name: &str, args: Value) -> Value { serde_json::from_str(&self.core.call(name, &args.to_string())).unwrap_or_default() }
+    fn ask(&mut self, name: &str, args: Value) -> Value { self.changes += 1; serde_json::from_str(&self.core.call(name, &args.to_string())).unwrap_or_default() }
     fn at(&self) -> (String, String) { self.above.last().map_or_else(|| (self.tab.to_string(), String::new()), |(n, id, _)| (n.clone(), id.clone())) }
     fn window(&mut self) -> Window {
         let (name, id) = self.at();
@@ -39,13 +39,35 @@ impl Try {
             if name == "watch" || name == "shorts" { for (k, v) in real::watch().as_object().into_iter().flatten() { args[k] = v.clone(); } }
         }
         else if matches!(name.as_str(), "home" | "watch" | "shorts") { for (k, v) in self.site.args(&name, &id).as_object().into_iter().flatten() { args[k] = v.clone(); } }
-        let mut screen: Screen = self.core.screen(&name, &args).unwrap_or_else(|e| Screen { title: e, ..Screen::default() });
+        let mut screen: Screen = self.screen(&name, &args);
         if !self.above.is_empty() {
             if screen.title.is_empty() { screen.title = self.above.last().unwrap().2.clone(); }
             screen.back = Some(turbo_screens::act("close"));
         }
         let tab = |id: &str, label: &str, icon| Tab { id: id.into(), label: label.into(), icon, count: String::new() };
         Window { key: format!("{name} {id}"), depth: self.above.len() as i32 as _, tab: self.tab.into(), tabs: vec![tab("home", "Home", Icon::House), tab("shorts", "Shorts", Icon::ListVideo), tab("you", "You", Icon::UserRound), tab("stats", "Stats", Icon::ChartColumn), tab("settings", "Settings", Icon::Settings)], screen, running: Vec::new(), again: None }
+    }
+    /// A screen counted from the history takes far longer than a picture may, so it is kept until something it was
+    /// counted from changes: any call of the core, what it was asked with, or (for "2 min ago") half a minute passing.
+    fn screen(&mut self, name: &str, args: &Value) -> Screen {
+        let counted = !matches!(name, "home" | "watch" | "shorts" | "list");
+        let key = counted.then(|| {
+            let mut asked = args.clone();
+            asked["now"] = json!((args["now"].as_f64().unwrap_or(0.0) / 30_000.0).floor());
+            format!("{name} {} {asked}", self.changes)
+        });
+        if let (Some(key), Some((had, screen))) = (&key, &self.made) { if key == had { return screen.clone(); } }
+        let screen = self.core.screen(name, args).unwrap_or_else(|e| Screen { title: e, ..Screen::default() });
+        if let Some(key) = key { self.made = Some((key, screen.clone())); }
+        screen
+    }
+    /// What the store holds, as the core reads it: only what differs from this is ever written back. Reading it all
+    /// out is slow with a long history, so it is done before the first change to the history, not at every load.
+    fn baseline(&mut self) {
+        if !self.real || self.based { return; }
+        let read = self.ask("backup", json!({ "kept": self.kept, "app": self.app, "pass": "", "now": now(true) }));
+        real::store(json!({ "baseline": read }).to_string());
+        self.based = true;
     }
     fn hear(&mut self, ctx: &Context, s: Sent) {
         // leaving a video page is leaving YouTube's page for it
@@ -76,8 +98,8 @@ impl Try {
                 "chooseFile" => real::choose(),
                 "saveBackup" => { let v = self.ask("backup", json!({ "kept": self.kept, "app": self.app, "pass": text("pass"), "now": now(self.real) })); real::save(v.to_string()); }
                 "unlock" => { let waiting = self.waiting.take(); self.app["locked"] = json!(false); if let (Some((name, file)), Some(pass)) = (waiting, d["pass"].as_str().map(String::from)) { self.take_file(ctx, name, file, &pass); } }
-                "change" => { let r = self.ask(&text("name"), d["args"].clone()); if let Some(e) = r["error"].as_str() { self.painter.say(say(e, None)); } else { if !text("said").is_empty() { self.painter.say(say(text("said"), None)); } self.save_history(); } }
-                "clear" => { self.ask("clear", json!({})); self.save_history(); }
+                "change" => { self.baseline(); let r = self.ask(&text("name"), d["args"].clone()); if let Some(e) = r["error"].as_str() { self.painter.say(say(e, None)); } else { if !text("said").is_empty() { self.painter.say(say(text("said"), None)); } self.save_history(); } }
+                "clear" => { self.baseline(); self.ask("clear", json!({})); self.save_history(); }
                 "say" => self.painter.say(say(text("text"), None)),
                 "screen" => self.above.push((text("name"), text("id"), text("title"))),
                 "list" if self.real => self.list(text("path"), text("title")),
@@ -105,6 +127,7 @@ impl Try {
     fn take_file(&mut self, ctx: &Context, name: String, text: String, pass: &str) {
         let backup = serde_json::from_str::<Value>(&text).is_ok_and(|v| v["format"].as_str().is_some_and(|f| f.starts_with("turboviewer")));
         let args = json!({ "text": text, "pass": pass, "name": name, "size": text.len(), "account": "", "kept": self.kept, "app": self.app, "now": now(self.real) });
+        self.baseline();
         let answer = self.ask(if backup { "restore" } else { "takeout" }, args);
         self.app["locked"] = json!(false);
         self.app["error"] = json!("");
@@ -131,15 +154,15 @@ impl Try {
     fn take_in(&mut self, ctx: &Context) {
         if let Some(v) = real::stored().and_then(|s| serde_json::from_str::<Value>(&s).ok()) {
             self.ask("tz", json!({ "tz": v["tz"] }));
+            if let Some(on) = v["signedIn"].as_bool() { self.app["signedIn"] = json!(on); }
             if let Some(version) = v["version"].as_str() { self.app["version"] = json!(version); }
             if let Some(t) = TABS.into_iter().find(|t| v["tab"] == *t) { self.tab = t; }
             for (k, value) in v["kept"].as_object().into_iter().flatten() { self.kept[k.as_str()] = value.clone(); }
             if let Some(id) = self.kept["nativeLook"]["palette"].as_str().map(String::from) { self.dress(ctx, &id); }
             if v["watches"].is_array() {
-                self.ask("load", json!({ "watches": v["watches"], "imports": v["imports"], "tz": v["tz"] }));
-                // what the store holds, as the core reads it: only what differs from this is ever written back
-                let read = self.ask("backup", json!({ "kept": self.kept, "app": self.app, "pass": "", "now": now(true) }));
-                real::store(json!({ "baseline": read }).to_string());
+                self.core.load(&v);
+                self.changes += 1;
+                real::store(json!({ "loaded": true }).to_string());
             }
         }
         for w in real::watched() { if let Ok(w) = serde_json::from_str::<Value>(&w) { self.ask("put", json!({ "watch": w })); } }
@@ -246,7 +269,7 @@ fn start(ctx: &Context) -> Try {
     let short = video.as_deref().is_some_and(|v| v.starts_with("s:"));
     let on_page = video.clone();
     let above = video.filter(|_| !short).map(|id| ("watch".into(), id, String::new())).into_iter().collect();
-    Try { on_page, waiting: None, painter, core, real, site: site::Site::default(), tab: if short { "shorts" } else { "home" }, above, kept: json!({ "nativeLook": { "style": "liquid", "palette": "red", "follow": false } }), app }
+    Try { made: None, changes: 0, based: false, on_page, waiting: None, painter, core, real, site: site::Site::default(), tab: if short { "shorts" } else { "home" }, above, kept: json!({ "nativeLook": { "style": "liquid", "palette": "red", "follow": false } }), app }
 }
 
 fn main() {

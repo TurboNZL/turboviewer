@@ -37,6 +37,7 @@ let base = null, baseImports = '', queue = Promise.resolve();
 export const known = (id) => { base?.set(id, null); };
 
 async function write(one, open) {
+  if (one.loaded) return;
   if (one.baseline) {
     base = new Map((one.baseline.watches || []).map((w) => [w.id, JSON.stringify(w)]));
     baseImports = JSON.stringify(one.baseline.imports || []);

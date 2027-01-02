@@ -3,7 +3,7 @@
 **Older history** (24 December 2026 and earlier, rounds 7 to 13, session log) is in `docs/HANDOFF-HISTORY.md`. Do not read it whole: search it. Add new notes here briefly, and move old ones there.
 
 **1 Jan 2027:** the owner asked for the native computer version to replace the old desktop one ("push it over the old desktop viewer i dont really mind testing early"). That supersedes the 28 December "browser pages stay web code" note below.
-It is `desktop/` (see its README). Traps: history is only written once a baseline from the store is in; `desk` in extension storage picks the viewer (`classic` is the old one), mirrored to `localStorage['tv-classic']`; if the program cannot start the old viewer shows. Any button in stats.ts's click handler must be named in its `closest()` list.
+It is `desktop/` (see its README). Traps: history is only written once a baseline from the store is in; `desk` in extension storage picks the viewer (`classic` is the old one), mirrored to `localStorage['tv-classic']`; if the program cannot start the old viewer shows. Any button in stats.ts's click handler must be named in its `closest()` list. Nothing that reads the whole history may run for each picture or at every load (`Try::screen`, `Try::baseline`).
 
 
 Read this first, then `PROJECT_BRIEF.md`. This file is the running state and decision log: update it whenever a decision or the state changes.
