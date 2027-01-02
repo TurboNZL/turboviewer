@@ -61,7 +61,9 @@ import * as store from './store.js';
 
   // How fast each screen draws while it is in use (the 1.5 s after a wheel, press or key). Kept here; Alt+Shift+M shows it.
   let speed = {}, used = 0, last = 0, meter = null, dirty = false;
-  chrome.storage.local.get('speed').then((got) => { speed = { ...got.speed, ...speed }; });
+  // only this version's figures: an old version's longest pause would stay on show for good
+  const { version } = chrome.runtime.getManifest();
+  chrome.storage.local.get(['speed', 'speedOf']).then((got) => { if (got.speedOf === version) speed = { ...got.speed, ...speed }; });
   for (const type of ['wheel', 'pointerdown', 'pointermove', 'keydown']) window.addEventListener(type, () => { used = performance.now(); }, { capture: true, passive: true });
   const frame = (at) => {
     const gap = at - last;
@@ -77,7 +79,7 @@ import * as store from './store.js';
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
-  setInterval(() => { if (dirty) { dirty = false; chrome.storage.local.set({ speed }); } }, 5000);
+  setInterval(() => { if (dirty) { dirty = false; chrome.storage.local.set({ speed, speedOf: version }); } }, 5000);
   const lines = () => 'Screen: pictures a second, longest pause\n' + Object.entries(speed).map(([k, s]) => `${k}: ${Math.round(1000 * s.frames / s.ms)}, ${Math.round(s.longest)} ms`).join('\n');
   window.addEventListener('keydown', (e) => {
     if (!e.altKey || !e.shiftKey || e.code !== 'KeyM') return;
